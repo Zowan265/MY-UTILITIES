@@ -98,11 +98,13 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 ## Prioritized Backlog
 
 ### P0 - Critical
-- [ ] Real PayChangu payment integration (requires API keys)
+- [x] Real PayChangu payment integration (COMPLETED with live keys)
 - [ ] Real Twilio SMS integration (requires API keys)
 - [ ] Real SendGrid Email integration (requires API keys)
 
 ### P1 - High Priority
+- [x] Subscription renewal reminders (COMPLETED)
+- [x] Expiring subscriptions alerts on dashboard (COMPLETED)
 - [ ] Transaction receipt download (PDF)
 - [ ] Push notifications for payment status
 - [ ] Transaction search and filtering
@@ -121,14 +123,17 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - [ ] In-app support chat
 
 ## Next Tasks
-1. Integrate real payment gateway credentials
-2. Set up Twilio for actual SMS OTP delivery
-3. Configure SendGrid for email receipts
-4. Add transaction receipt PDF generation
-5. Implement push notifications
+1. Set up Twilio for actual SMS OTP delivery
+2. Configure SendGrid for email receipts
+3. Add transaction receipt PDF generation
+4. Implement push notifications
+5. Add Airtime/Data bundles for Airtel/TNM
 
 ## Technical Notes
-- PayChangu, Twilio, and SendGrid are in Demo mode
+- PayChangu is LIVE with real API keys (pub-live-xxx, sec-live-xxx)
+- Users are redirected to checkout.paychangu.com for payment
+- Webhooks update transaction status after payment
+- TV subscriptions have 30-day expiry tracking
+- Renewal reminders can be configured per account
+- Twilio and SendGrid are in Demo mode
 - OTP codes are returned in API response for testing
-- Tokens are mock-generated (20-digit random numbers)
-- Phone numbers auto-convert to +265 (Malawi) format
