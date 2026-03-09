@@ -82,24 +82,32 @@ class UtilitiesAPITester:
             return self.log_result("Health Check", False, f"Health endpoint failed - Status: {response.status_code if response else 'No Response'}")
 
     def test_providers_endpoint(self):
-        """Test providers listing"""
+        """Test providers listing including TV providers"""
         print("\n🏢 Testing Providers...")
         
         response, success = self.make_request('GET', '/providers')
         if success:
             providers = response.json()
-            expected_providers = ['ESCOM', 'LWB', 'BWB', 'NRWB']
+            expected_providers = ['ESCOM', 'LWB', 'BWB', 'NRWB', 'DSTV', 'GOTV']
             
-            if isinstance(providers, list) and len(providers) >= 4:
+            if isinstance(providers, list) and len(providers) >= 6:
                 provider_codes = [p.get('code') for p in providers]
                 missing = [code for code in expected_providers if code not in provider_codes]
                 
+                # Check TV providers specifically
+                tv_providers = [p for p in providers if p.get('type') == 'tv']
+                dstv_provider = next((p for p in providers if p.get('code') == 'DSTV'), None)
+                gotv_provider = next((p for p in providers if p.get('code') == 'GOTV'), None)
+                
                 if not missing:
-                    return self.log_result("Providers List", True, f"Found all {len(providers)} providers: {', '.join(provider_codes)}", providers)
+                    success_msg = f"Found all {len(providers)} providers: {', '.join(provider_codes)}"
+                    if tv_providers:
+                        success_msg += f" (including {len(tv_providers)} TV providers)"
+                    return self.log_result("Providers List", True, success_msg, providers)
                 else:
                     return self.log_result("Providers List", False, f"Missing providers: {missing}")
             else:
-                return self.log_result("Providers List", False, f"Expected list of providers, got: {type(providers)}")
+                return self.log_result("Providers List", False, f"Expected at least 6 providers, got {len(providers) if isinstance(providers, list) else 0}")
         else:
             return self.log_result("Providers List", False, f"Failed to fetch providers - Status: {response.status_code if response else 'No Response'}")
 
@@ -109,11 +117,57 @@ class UtilitiesAPITester:
         if success:
             provider = response.json()
             if provider.get('code') == 'ESCOM' and provider.get('type') == 'electricity':
-                return self.log_result("Individual Provider", True, f"ESCOM provider details retrieved", provider)
+                self.log_result("Individual Provider (ESCOM)", True, f"ESCOM provider details retrieved", provider)
             else:
-                return self.log_result("Individual Provider", False, f"Invalid provider data")
+                self.log_result("Individual Provider (ESCOM)", False, f"Invalid ESCOM provider data")
         else:
-            return self.log_result("Individual Provider", False, f"Failed to fetch ESCOM provider - Status: {response.status_code if response else 'No Response'}")
+            self.log_result("Individual Provider (ESCOM)", False, f"Failed to fetch ESCOM provider - Status: {response.status_code if response else 'No Response'}")
+
+    def test_tv_providers(self):
+        """Test TV providers specifically"""
+        print("\n📺 Testing TV Providers...")
+        
+        # Test DStv provider
+        response, success = self.make_request('GET', '/providers/DSTV')
+        if success:
+            dstv = response.json()
+            if (dstv.get('code') == 'DSTV' and 
+                dstv.get('type') == 'tv' and 
+                dstv.get('account_label') == 'Smart Card Number' and
+                isinstance(dstv.get('packages'), list) and
+                len(dstv.get('packages')) == 6):
+                
+                packages = [pkg.get('name') for pkg in dstv.get('packages')]
+                expected_dstv_packages = ['DStv Premium', 'DStv Compact Plus', 'DStv Compact', 'DStv Family', 'DStv Access', 'DStv Lite']
+                if all(pkg in packages for pkg in expected_dstv_packages):
+                    self.log_result("DStv Provider", True, f"DStv provider with 6 packages: {', '.join(packages)}", dstv)
+                else:
+                    self.log_result("DStv Provider", False, f"Missing DStv packages. Found: {packages}")
+            else:
+                self.log_result("DStv Provider", False, f"Invalid DStv provider structure")
+        else:
+            self.log_result("DStv Provider", False, f"Failed to fetch DStv provider - Status: {response.status_code if response else 'No Response'}")
+        
+        # Test GOtv provider
+        response, success = self.make_request('GET', '/providers/GOTV')
+        if success:
+            gotv = response.json()
+            if (gotv.get('code') == 'GOTV' and 
+                gotv.get('type') == 'tv' and 
+                gotv.get('account_label') == 'IUC Number' and
+                isinstance(gotv.get('packages'), list) and
+                len(gotv.get('packages')) == 5):
+                
+                packages = [pkg.get('name') for pkg in gotv.get('packages')]
+                expected_gotv_packages = ['GOtv Supa', 'GOtv Max', 'GOtv Plus', 'GOtv Value', 'GOtv Lite']
+                if all(pkg in packages for pkg in expected_gotv_packages):
+                    self.log_result("GOtv Provider", True, f"GOtv provider with 5 packages: {', '.join(packages)}", gotv)
+                else:
+                    self.log_result("GOtv Provider", False, f"Missing GOtv packages. Found: {packages}")
+            else:
+                self.log_result("GOtv Provider", False, f"Invalid GOtv provider structure")
+        else:
+            self.log_result("GOtv Provider", False, f"Failed to fetch GOtv provider - Status: {response.status_code if response else 'No Response'}")
 
     def test_otp_flow(self):
         """Test OTP authentication flow"""
@@ -357,6 +411,9 @@ class UtilitiesAPITester:
         
         self.test_individual_provider()
         
+        # Test TV providers specifically
+        self.test_tv_providers()
+        
         # Test authentication flow
         if not self.test_otp_flow():
             print("❌ Authentication failed, stopping authenticated tests")
@@ -370,7 +427,100 @@ class UtilitiesAPITester:
         
         # Test transaction flow (includes payment and sharing)
         self.test_transaction_flow()
+        self.test_tv_subscription_flow()
         self.test_transaction_history()
+        
+        # Print summary
+        print("\n" + "=" * 60)
+        print(f"📊 TEST SUMMARY")
+        print("=" * 60)
+        print(f"Tests Run: {self.tests_run}")
+        print(f"Tests Passed: {self.tests_passed}")
+        print(f"Tests Failed: {self.tests_run - self.tests_passed}")
+        print(f"Success Rate: {(self.tests_passed/self.tests_run*100):.1f}%" if self.tests_run > 0 else "No tests run")
+        
+        # Print failed tests
+        failed_tests = [result for result in self.test_results if result["status"] == "FAIL"]
+        if failed_tests:
+            print(f"\n❌ FAILED TESTS:")
+            for test in failed_tests:
+                print(f"  • {test['test']}: {test['message']}")
+        else:
+            print(f"\n✅ ALL TESTS PASSED!")
+        
+        return self.tests_passed == self.tests_run
+    def test_tv_subscription_flow(self):
+        """Test TV subscription transaction flow"""
+        print("\n📺 Testing TV Subscription Flow...")
+        
+        if not self.token:
+            return self.log_result("TV Subscription Flow", False, "No authentication token available")
+        
+        # Test DStv subscription
+        tx_data = {
+            "provider_code": "DSTV",
+            "account_number": "9876543210",  # Smart card number
+            "amount": 35000.0,  # DStv Compact price
+        }
+        
+        response, success = self.make_request('POST', '/transactions', tx_data)
+        if not success:
+            return self.log_result("Create DStv Transaction", False, f"Failed to create DStv transaction - Status: {response.status_code if response else 'No Response'}")
+        
+        transaction = response.json()
+        tx_id = transaction.get('id')
+        self.log_result("Create DStv Transaction", True, f"DStv transaction created with ID: {tx_id}")
+        
+        # Initiate payment (demo mode)
+        response, success = self.make_request('POST', f'/payments/initiate?transaction_id={tx_id}')
+        if success:
+            payment_response = response.json()
+            if payment_response.get('success') and payment_response.get('demo_mode'):
+                updated_tx = payment_response.get('transaction', {})
+                token = updated_tx.get('token')
+                token_units = updated_tx.get('token_units')
+                if token:
+                    # For TV subscriptions, token_units should represent days
+                    self.log_result("DStv Payment Processing", True, f"DStv payment successful, confirmation: {token}, days: {token_units}")
+                    return True
+                else:
+                    return self.log_result("DStv Payment Processing", False, "No confirmation code generated for DStv")
+            else:
+                return self.log_result("DStv Payment Processing", False, "DStv payment processing failed")
+        else:
+            return self.log_result("DStv Payment Processing", False, f"Failed to initiate DStv payment - Status: {response.status_code if response else 'No Response'}")
+
+        # Test GOtv subscription
+        tx_data = {
+            "provider_code": "GOTV",
+            "account_number": "1234567890",  # IUC number
+            "amount": 6500.0,  # GOtv Plus price
+        }
+        
+        response, success = self.make_request('POST', '/transactions', tx_data)
+        if not success:
+            return self.log_result("Create GOtv Transaction", False, f"Failed to create GOtv transaction - Status: {response.status_code if response else 'No Response'}")
+        
+        transaction = response.json()
+        tx_id = transaction.get('id')
+        self.log_result("Create GOtv Transaction", True, f"GOtv transaction created with ID: {tx_id}")
+        
+        # Initiate payment (demo mode)
+        response, success = self.make_request('POST', f'/payments/initiate?transaction_id={tx_id}')
+        if success:
+            payment_response = response.json()
+            if payment_response.get('success') and payment_response.get('demo_mode'):
+                updated_tx = payment_response.get('transaction', {})
+                token = updated_tx.get('token')
+                if token:
+                    self.log_result("GOtv Payment Processing", True, f"GOtv payment successful, confirmation: {token}")
+                    return True
+                else:
+                    return self.log_result("GOtv Payment Processing", False, "No confirmation code generated for GOtv")
+            else:
+                return self.log_result("GOtv Payment Processing", False, "GOtv payment processing failed")
+        else:
+            return self.log_result("GOtv Payment Processing", False, f"Failed to initiate GOtv payment - Status: {response.status_code if response else 'No Response'}")
         
         # Print summary
         print("\n" + "=" * 60)

@@ -7,7 +7,7 @@ import { Toaster, toast } from "sonner";
 import {
   Zap, Droplets, Home, History, Wallet, User, LogOut, Share2, Copy,
   MapPin, Phone, Mail, ChevronRight, Plus, Trash2, Check, X, Loader2,
-  CreditCard, RefreshCw, Settings, Menu, ArrowLeft, Send
+  CreditCard, RefreshCw, Settings, Menu, ArrowLeft, Send, Tv, Monitor
 } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -463,8 +463,8 @@ const Dashboard = () => {
   const quickActions = [
     { icon: Zap, label: "Electricity", color: "bg-yellow-500", path: "/buy?provider=ESCOM" },
     { icon: Droplets, label: "Water", color: "bg-cyan-500", path: "/buy?provider=LWB" },
+    { icon: Tv, label: "DStv", color: "bg-blue-600", path: "/buy?provider=DSTV" },
     { icon: History, label: "History", color: "bg-purple-500", path: "/history" },
-    { icon: Wallet, label: "Accounts", color: "bg-emerald-500", path: "/accounts" },
   ];
 
   if (loading) {
@@ -577,6 +577,7 @@ const BuyTokenPage = () => {
     amount: "",
     location: null,
     useGPS: false,
+    package: null,
   });
   const [transaction, setTransaction] = useState(null);
   const navigate = useNavigate();
@@ -616,7 +617,7 @@ const BuyTokenPage = () => {
         (position) => {
           const { latitude, longitude } = position.coords;
           // Find nearest location from provider
-          if (selectedProvider?.locations) {
+          if (selectedProvider?.locations && selectedProvider.locations.length > 0) {
             let nearest = selectedProvider.locations[0];
             let minDist = Infinity;
             
@@ -643,10 +644,19 @@ const BuyTokenPage = () => {
     }
   };
 
+  const handleSelectPackage = (pkg) => {
+    setFormData((prev) => ({ ...prev, package: pkg, amount: pkg.price.toString() }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.account_number || !formData.amount) {
       toast.error("Please fill all required fields");
+      return;
+    }
+
+    if (selectedProvider?.type === "tv" && !formData.package) {
+      toast.error("Please select a package");
       return;
     }
 
@@ -689,6 +699,26 @@ const BuyTokenPage = () => {
     }));
   };
 
+  const getProviderIcon = (provider) => {
+    if (provider.type === "electricity") return <Zap className="w-6 h-6 text-yellow-500" />;
+    if (provider.type === "water") return <Droplets className="w-6 h-6 text-cyan-500" />;
+    if (provider.type === "tv") return <Tv className="w-6 h-6 text-blue-500" />;
+    return <CreditCard className="w-6 h-6 text-gray-500" />;
+  };
+
+  const getProviderColor = (provider) => {
+    if (provider.type === "electricity") return "bg-yellow-500/20";
+    if (provider.type === "water") return "bg-cyan-500/20";
+    if (provider.type === "tv") return "bg-blue-500/20";
+    return "bg-gray-500/20";
+  };
+
+  const getAccountLabel = (provider) => {
+    if (provider?.account_label) return provider.account_label;
+    if (provider?.type === "tv") return "Smart Card / IUC Number";
+    return "Meter Number";
+  };
+
   if (loading) {
     return (
       <PageTransition>
@@ -727,31 +757,96 @@ const BuyTokenPage = () => {
         {/* Step 1: Select Provider */}
         {step === 1 && (
           <div className="space-y-6">
-            <h2 className="text-xl font-semibold">Select Utility Provider</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {providers.map((provider) => (
-                <button
-                  key={provider.code}
-                  onClick={() => {
-                    setSelectedProvider(provider);
-                    setStep(2);
-                  }}
-                  className={`provider-card ${provider.type} p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all`}
-                  data-testid={`provider-${provider.code}`}
-                >
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${
-                    provider.type === "electricity" ? "bg-yellow-500/20" : "bg-cyan-500/20"
-                  }`}>
-                    {provider.type === "electricity" ? (
-                      <Zap className="w-6 h-6 text-yellow-500" />
-                    ) : (
-                      <Droplets className="w-6 h-6 text-cyan-500" />
-                    )}
-                  </div>
-                  <h3 className="font-semibold mb-1">{provider.code}</h3>
-                  <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
-                </button>
-              ))}
+            <h2 className="text-xl font-semibold">Select Service Provider</h2>
+            
+            {/* Group by type */}
+            <div className="space-y-6">
+              {/* Electricity */}
+              <div>
+                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-yellow-500" /> Electricity
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {providers.filter(p => p.type === "electricity").map((provider) => (
+                    <button
+                      key={provider.code}
+                      onClick={() => {
+                        setSelectedProvider(provider);
+                        setFormData(prev => ({ ...prev, package: null, amount: "" }));
+                        setStep(2);
+                      }}
+                      className="provider-card electricity p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all"
+                      data-testid={`provider-${provider.code}`}
+                    >
+                      <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-yellow-500/20">
+                        <Zap className="w-6 h-6 text-yellow-500" />
+                      </div>
+                      <h3 className="font-semibold mb-1">{provider.code}</h3>
+                      <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Water */}
+              <div>
+                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
+                  <Droplets className="w-4 h-4 text-cyan-500" /> Water
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {providers.filter(p => p.type === "water").map((provider) => (
+                    <button
+                      key={provider.code}
+                      onClick={() => {
+                        setSelectedProvider(provider);
+                        setFormData(prev => ({ ...prev, package: null, amount: "" }));
+                        setStep(2);
+                      }}
+                      className="provider-card water p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all"
+                      data-testid={`provider-${provider.code}`}
+                    >
+                      <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-cyan-500/20">
+                        <Droplets className="w-6 h-6 text-cyan-500" />
+                      </div>
+                      <h3 className="font-semibold mb-1">{provider.code}</h3>
+                      <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* TV Services */}
+              <div>
+                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
+                  <Tv className="w-4 h-4 text-blue-500" /> TV Subscriptions
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {providers.filter(p => p.type === "tv").map((provider) => (
+                    <button
+                      key={provider.code}
+                      onClick={() => {
+                        setSelectedProvider(provider);
+                        setFormData(prev => ({ ...prev, package: null, amount: "" }));
+                        setStep(2);
+                      }}
+                      className="provider-card p-6 bg-card border border-border/50 rounded-xl text-left hover:border-blue-500/50 transition-all relative overflow-hidden"
+                      data-testid={`provider-${provider.code}`}
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-transparent" />
+                      <div className="relative z-10">
+                        <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-blue-500/20">
+                          <Tv className="w-6 h-6 text-blue-500" />
+                        </div>
+                        <h3 className="font-semibold mb-1">{provider.code}</h3>
+                        <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
+                        {provider.packages && (
+                          <p className="text-xs text-blue-400 mt-2">{provider.packages.length} packages available</p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -763,6 +858,7 @@ const BuyTokenPage = () => {
               onClick={() => {
                 setStep(1);
                 setSelectedProvider(null);
+                setFormData({ account_number: "", amount: "", location: null, useGPS: false, package: null });
               }}
               className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
             >
@@ -770,14 +866,8 @@ const BuyTokenPage = () => {
             </button>
 
             <div className="flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-                selectedProvider.type === "electricity" ? "bg-yellow-500/20" : "bg-cyan-500/20"
-              }`}>
-                {selectedProvider.type === "electricity" ? (
-                  <Zap className="w-6 h-6 text-yellow-500" />
-                ) : (
-                  <Droplets className="w-6 h-6 text-cyan-500" />
-                )}
+              <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${getProviderColor(selectedProvider)}`}>
+                {getProviderIcon(selectedProvider)}
               </div>
               <div>
                 <h2 className="text-xl font-semibold">{selectedProvider.code}</h2>
@@ -788,7 +878,7 @@ const BuyTokenPage = () => {
             {/* Saved Accounts */}
             {savedAccounts.filter((a) => a.provider_code === selectedProvider.code).length > 0 && (
               <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-2">Saved Meters</h3>
+                <h3 className="text-sm font-medium text-muted-foreground mb-2">Saved {selectedProvider.type === "tv" ? "Accounts" : "Meters"}</h3>
                 <div className="flex flex-wrap gap-2">
                   {savedAccounts
                     .filter((a) => a.provider_code === selectedProvider.code)
@@ -811,76 +901,107 @@ const BuyTokenPage = () => {
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-sm font-medium mb-2">Meter Number</label>
+                <label className="block text-sm font-medium mb-2">{getAccountLabel(selectedProvider)}</label>
                 <input
                   type="text"
                   value={formData.account_number}
                   onChange={(e) => setFormData((prev) => ({ ...prev, account_number: e.target.value }))}
-                  placeholder="Enter meter number"
+                  placeholder={`Enter ${getAccountLabel(selectedProvider).toLowerCase()}`}
                   className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                   data-testid="meter-input"
                 />
               </div>
 
-              <div>
-                <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
-                <input
-                  type="number"
-                  value={formData.amount}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
-                  placeholder="Enter amount"
-                  min="100"
-                  step="100"
-                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                  data-testid="amount-input"
-                />
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {[1000, 2000, 5000, 10000].map((amt) => (
-                    <button
-                      key={amt}
-                      type="button"
-                      onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))}
-                      className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all"
-                    >
-                      MWK {amt.toLocaleString()}
-                    </button>
-                  ))}
+              {/* Package Selection for TV */}
+              {selectedProvider.type === "tv" && selectedProvider.packages && (
+                <div>
+                  <label className="block text-sm font-medium mb-2">Select Package</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {selectedProvider.packages.map((pkg) => (
+                      <button
+                        key={pkg.code}
+                        type="button"
+                        onClick={() => handleSelectPackage(pkg)}
+                        className={`p-4 rounded-xl border text-left transition-all ${
+                          formData.package?.code === pkg.code
+                            ? "bg-blue-500/20 border-blue-500 text-blue-400"
+                            : "bg-card border-border hover:border-blue-500/50"
+                        }`}
+                        data-testid={`package-${pkg.code}`}
+                      >
+                        <p className="font-medium">{pkg.name}</p>
+                        <p className="text-lg font-bold mt-1">MWK {pkg.price.toLocaleString()}</p>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div>
-                <label className="block text-sm font-medium mb-2">Location</label>
-                <div className="flex gap-2 mb-2">
-                  <button
-                    type="button"
-                    onClick={handleGetLocation}
-                    className="flex items-center gap-2 px-4 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all"
-                  >
-                    <MapPin className="w-4 h-4" />
-                    Detect Location
-                  </button>
+              {/* Amount for non-TV providers */}
+              {selectedProvider.type !== "tv" && (
+                <div>
+                  <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
+                  <input
+                    type="number"
+                    value={formData.amount}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
+                    placeholder="Enter amount"
+                    min="100"
+                    step="100"
+                    className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                    data-testid="amount-input"
+                  />
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {[1000, 2000, 5000, 10000].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))}
+                        className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all"
+                      >
+                        MWK {amt.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <select
-                  value={formData.location?.code || ""}
-                  onChange={(e) => {
-                    const loc = selectedProvider.locations.find((l) => l.code === e.target.value);
-                    setFormData((prev) => ({ ...prev, location: loc, useGPS: false }));
-                  }}
-                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                  data-testid="location-select"
-                >
-                  <option value="">Select location manually</option>
-                  {selectedProvider.locations.map((loc) => (
-                    <option key={loc.code} value={loc.code}>{loc.name}</option>
-                  ))}
-                </select>
-                {formData.location && (
-                  <p className="text-sm text-emerald-500 mt-2 flex items-center gap-1">
-                    <MapPin className="w-4 h-4" />
-                    {formData.useGPS ? "GPS: " : ""}{formData.location.name}
-                  </p>
-                )}
-              </div>
+              )}
+
+              {/* Location for utilities (not TV) */}
+              {selectedProvider.type !== "tv" && selectedProvider.locations && selectedProvider.locations.length > 0 && (
+                <div>
+                  <label className="block text-sm font-medium mb-2">Location</label>
+                  <div className="flex gap-2 mb-2">
+                    <button
+                      type="button"
+                      onClick={handleGetLocation}
+                      className="flex items-center gap-2 px-4 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all"
+                    >
+                      <MapPin className="w-4 h-4" />
+                      Detect Location
+                    </button>
+                  </div>
+                  <select
+                    value={formData.location?.code || ""}
+                    onChange={(e) => {
+                      const loc = selectedProvider.locations.find((l) => l.code === e.target.value);
+                      setFormData((prev) => ({ ...prev, location: loc, useGPS: false }));
+                    }}
+                    className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                    data-testid="location-select"
+                  >
+                    <option value="">Select location manually</option>
+                    {selectedProvider.locations.map((loc) => (
+                      <option key={loc.code} value={loc.code}>{loc.name}</option>
+                    ))}
+                  </select>
+                  {formData.location && (
+                    <p className="text-sm text-emerald-500 mt-2 flex items-center gap-1">
+                      <MapPin className="w-4 h-4" />
+                      {formData.useGPS ? "GPS: " : ""}{formData.location.name}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -911,9 +1032,15 @@ const BuyTokenPage = () => {
                 <span className="font-medium">{selectedProvider.code}</span>
               </div>
               <div className="flex justify-between items-center pb-4 border-b border-border/50">
-                <span className="text-muted-foreground">Meter Number</span>
+                <span className="text-muted-foreground">{getAccountLabel(selectedProvider)}</span>
                 <span className="font-mono">{formData.account_number}</span>
               </div>
+              {formData.package && (
+                <div className="flex justify-between items-center pb-4 border-b border-border/50">
+                  <span className="text-muted-foreground">Package</span>
+                  <span className="text-blue-400">{formData.package.name}</span>
+                </div>
+              )}
               {formData.location && (
                 <div className="flex justify-between items-center pb-4 border-b border-border/50">
                   <span className="text-muted-foreground">Location</span>
@@ -956,18 +1083,24 @@ const BuyTokenPage = () => {
 
             <div>
               <h2 className="text-2xl font-bold mb-2">Payment Successful!</h2>
-              <p className="text-muted-foreground">Your token has been generated</p>
+              <p className="text-muted-foreground">
+                {selectedProvider?.type === "tv" ? "Your subscription has been renewed" : "Your token has been generated"}
+              </p>
             </div>
 
             <div className="token-card rounded-2xl p-6 space-y-4">
               <div className="text-center">
-                <p className="text-sm text-muted-foreground mb-2">Your Token</p>
+                <p className="text-sm text-muted-foreground mb-2">
+                  {selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}
+                </p>
                 <p className="token-value" data-testid="token-value">{transaction.token}</p>
               </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Units</span>
-                <span className="font-medium">{transaction.token_units}</span>
-              </div>
+              {transaction.token_units && (
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">{selectedProvider?.type === "tv" ? "Days" : "Units"}</span>
+                  <span className="font-medium">{transaction.token_units}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Reference</span>
                 <span className="font-mono text-xs">{transaction.reference}</span>
@@ -984,7 +1117,7 @@ const BuyTokenPage = () => {
                 data-testid="copy-token-btn"
               >
                 <Copy className="w-4 h-4" />
-                Copy Token
+                Copy
               </button>
               <button
                 onClick={() => navigate(`/history?share=${transaction.id}`)}
@@ -1017,16 +1150,30 @@ const TransactionItem = ({ transaction, compact = false, onShare }) => {
     failed: "status-failed",
   };
 
+  const getIcon = () => {
+    if (transaction.provider_code === "ESCOM") {
+      return <Zap className="w-5 h-5 text-yellow-500" />;
+    } else if (["DSTV", "GOTV"].includes(transaction.provider_code)) {
+      return <Tv className="w-5 h-5 text-blue-500" />;
+    } else {
+      return <Droplets className="w-5 h-5 text-cyan-500" />;
+    }
+  };
+
+  const getIconBg = () => {
+    if (transaction.provider_code === "ESCOM") {
+      return "bg-yellow-500/20";
+    } else if (["DSTV", "GOTV"].includes(transaction.provider_code)) {
+      return "bg-blue-500/20";
+    } else {
+      return "bg-cyan-500/20";
+    }
+  };
+
   return (
     <div className={`flex items-center gap-4 ${compact ? "py-3" : "p-4 bg-card border border-border/50 rounded-xl"}`}>
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-        transaction.provider_code === "ESCOM" ? "bg-yellow-500/20" : "bg-cyan-500/20"
-      }`}>
-        {transaction.provider_code === "ESCOM" ? (
-          <Zap className="w-5 h-5 text-yellow-500" />
-        ) : (
-          <Droplets className="w-5 h-5 text-cyan-500" />
-        )}
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${getIconBg()}`}>
+        {getIcon()}
       </div>
       <div className="flex-1 min-w-0">
         <p className="font-medium truncate">{transaction.provider_code}</p>
@@ -1303,6 +1450,22 @@ const SavedAccountsPage = () => {
     }
   };
 
+  const getProviderIcon = (provider) => {
+    if (!provider) return <CreditCard className="w-6 h-6 text-gray-500" />;
+    if (provider.type === "electricity") return <Zap className="w-6 h-6 text-yellow-500" />;
+    if (provider.type === "water") return <Droplets className="w-6 h-6 text-cyan-500" />;
+    if (provider.type === "tv") return <Tv className="w-6 h-6 text-blue-500" />;
+    return <CreditCard className="w-6 h-6 text-gray-500" />;
+  };
+
+  const getProviderColor = (provider) => {
+    if (!provider) return "bg-gray-500/20";
+    if (provider.type === "electricity") return "bg-yellow-500/20";
+    if (provider.type === "water") return "bg-cyan-500/20";
+    if (provider.type === "tv") return "bg-blue-500/20";
+    return "bg-gray-500/20";
+  };
+
   if (loading) {
     return (
       <PageTransition>
@@ -1340,14 +1503,8 @@ const SavedAccountsPage = () => {
                   key={account.id}
                   className="flex items-center gap-4 p-4 bg-card border border-border/50 rounded-xl"
                 >
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-                    provider?.type === "electricity" ? "bg-yellow-500/20" : "bg-cyan-500/20"
-                  }`}>
-                    {provider?.type === "electricity" ? (
-                      <Zap className="w-6 h-6 text-yellow-500" />
-                    ) : (
-                      <Droplets className="w-6 h-6 text-cyan-500" />
-                    )}
+                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${getProviderColor(provider)}`}>
+                    {getProviderIcon(provider)}
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-medium">{account.nickname || "Unnamed"}</p>

@@ -74,9 +74,11 @@ class Provider(BaseModel):
     model_config = ConfigDict(extra="ignore")
     code: str
     name: str
-    type: str  # electricity, water
+    type: str  # electricity, water, tv
     is_active: bool = True
     locations: List[dict] = []
+    packages: Optional[List[dict]] = None
+    account_label: Optional[str] = None
 
 class SavedAccount(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -212,6 +214,37 @@ async def seed_providers():
                     {"name": "Karonga", "code": "KRG", "latitude": -9.9333, "longitude": 33.9333},
                     {"name": "Chitipa", "code": "CTP", "latitude": -9.7000, "longitude": 33.2667},
                 ]
+            },
+            {
+                "code": "DSTV",
+                "name": "DStv (MultiChoice Malawi)",
+                "type": "tv",
+                "is_active": True,
+                "account_label": "Smart Card Number",
+                "packages": [
+                    {"name": "DStv Premium", "code": "PREMIUM", "price": 89000},
+                    {"name": "DStv Compact Plus", "code": "COMPACT_PLUS", "price": 55000},
+                    {"name": "DStv Compact", "code": "COMPACT", "price": 35000},
+                    {"name": "DStv Family", "code": "FAMILY", "price": 19000},
+                    {"name": "DStv Access", "code": "ACCESS", "price": 9500},
+                    {"name": "DStv Lite", "code": "LITE", "price": 5500},
+                ],
+                "locations": []
+            },
+            {
+                "code": "GOTV",
+                "name": "GOtv (MultiChoice Malawi)",
+                "type": "tv",
+                "is_active": True,
+                "account_label": "IUC Number",
+                "packages": [
+                    {"name": "GOtv Supa", "code": "SUPA", "price": 15000},
+                    {"name": "GOtv Max", "code": "MAX", "price": 9500},
+                    {"name": "GOtv Plus", "code": "PLUS", "price": 6500},
+                    {"name": "GOtv Value", "code": "VALUE", "price": 4500},
+                    {"name": "GOtv Lite", "code": "LITE", "price": 2500},
+                ],
+                "locations": []
             }
         ]
         await db.providers.insert_many(providers)
