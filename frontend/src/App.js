@@ -1190,6 +1190,7 @@ const PaymentCallbackPage = () => {
   const [status, setStatus] = useState("checking");
   const [transaction, setTransaction] = useState(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   useEffect(() => {
     checkPaymentStatus();
@@ -1200,40 +1201,68 @@ const PaymentCallbackPage = () => {
     const txId = params.get("tx");
     const payStatus = params.get("status");
     
+    console.log("Payment callback - txId:", txId, "status:", payStatus);
+    
     if (!txId) {
-      setStatus("error");
+      // No transaction ID, check if status indicates success
+      if (payStatus === "successful" || payStatus === "success") {
+        setStatus("success");
+      } else {
+        setStatus("error");
+      }
       return;
     }
 
     try {
-      // Poll for transaction status
+      // Use public status endpoint (no auth required)
       let attempts = 0;
       const maxAttempts = 10;
       
       const pollStatus = async () => {
-        const response = await api.get(`/transactions/${txId}`);
-        const tx = response.data;
-        
-        if (tx.status === "success") {
-          setTransaction(tx);
-          setStatus("success");
-          return true;
-        } else if (tx.status === "failed") {
-          setStatus("failed");
-          return true;
-        } else if (attempts >= maxAttempts) {
-          // Check query param status as fallback
-          if (payStatus === "successful" || payStatus === "success") {
+        try {
+          // Try public endpoint first (no auth required)
+          const response = await axios.get(`${API}/transactions/status/${txId}`);
+          const tx = response.data;
+          
+          console.log("Transaction status:", tx.status);
+          
+          if (tx.status === "success") {
             setTransaction(tx);
             setStatus("success");
-          } else {
-            setStatus("pending");
+            return true;
+          } else if (tx.status === "failed") {
+            setStatus("failed");
+            return true;
+          } else if (attempts >= maxAttempts) {
+            // Check query param status as fallback
+            if (payStatus === "successful" || payStatus === "success") {
+              setTransaction(tx);
+              setStatus("success");
+            } else {
+              setStatus("pending");
+            }
+            return true;
           }
-          return true;
+          
+          attempts++;
+          return false;
+        } catch (error) {
+          console.log("Public endpoint error:", error.message);
+          
+          // If public endpoint fails, check URL status param
+          if (attempts >= maxAttempts) {
+            if (payStatus === "successful" || payStatus === "success") {
+              setStatus("success");
+            } else if (payStatus === "failed" || payStatus === "cancelled") {
+              setStatus("failed");
+            } else {
+              setStatus("pending");
+            }
+            return true;
+          }
+          attempts++;
+          return false;
         }
-        
-        attempts++;
-        return false;
       };
 
       // Initial check
@@ -1248,31 +1277,59 @@ const PaymentCallbackPage = () => {
         }, 2000);
         
         // Cleanup after 20 seconds
-        setTimeout(() => clearInterval(interval), 20000);
+        setTimeout(() => {
+          clearInterval(interval);
+          // If still checking, use URL status
+          if (status === "checking") {
+            if (payStatus === "successful" || payStatus === "success") {
+              setStatus("success");
+            } else {
+              setStatus("pending");
+            }
+          }
+        }, 20000);
       }
     } catch (error) {
-      setStatus("error");
+      console.error("Payment status check error:", error);
+      // Check URL status param as last resort
+      if (payStatus === "successful" || payStatus === "success") {
+        setStatus("success");
+      } else {
+        setStatus("error");
+      }
+    }
+  };
+
+  const handleGoToDashboard = () => {
+    if (user) {
+      navigate("/");
+    } else {
+      navigate("/login");
     }
   };
 
   return (
-    <PageTransition>
-      <div className="min-h-screen flex items-center justify-center p-4">
-        <div className="w-full max-w-md text-center space-y-6">
-          {status === "checking" && (
-            <>
-              <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" />
-              <h2 className="text-xl font-semibold">Verifying Payment...</h2>
-              <p className="text-muted-foreground">Please wait while we confirm your payment</p>
-            </>
-          )}
+    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="w-full max-w-md text-center space-y-6"
+      >
+        {status === "checking" && (
+          <>
+            <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" />
+            <h2 className="text-xl font-semibold text-foreground">Verifying Payment...</h2>
+            <p className="text-muted-foreground">Please wait while we confirm your payment</p>
+          </>
+        )}
 
-          {status === "success" && transaction && (
-            <>
-              <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
-                <Check className="w-10 h-10 text-emerald-500" />
-              </div>
-              <h2 className="text-2xl font-bold">Payment Successful!</h2>
+        {status === "success" && (
+          <>
+            <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
+              <Check className="w-10 h-10 text-emerald-500" />
+            </div>
+            <h2 className="text-2xl font-bold text-foreground">Payment Successful!</h2>
+            {transaction?.token ? (
               <div className="token-card rounded-2xl p-6 space-y-4">
                 <div className="text-center">
                   <p className="text-sm text-muted-foreground mb-2">Your Token</p>
@@ -1281,81 +1338,92 @@ const PaymentCallbackPage = () => {
                 {transaction.token_units && (
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Units</span>
-                    <span className="font-medium">{transaction.token_units}</span>
+                    <span className="font-medium text-foreground">{transaction.token_units}</span>
                   </div>
                 )}
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(transaction.token);
+                      toast.success("Token copied!");
+                    }}
+                    className="flex-1 py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 flex items-center justify-center gap-2 text-foreground"
+                  >
+                    <Copy className="w-4 h-4" />
+                    Copy
+                  </button>
+                  {user && (
+                    <button
+                      onClick={() => navigate(`/history?share=${transaction.id}`)}
+                      className="flex-1 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 flex items-center justify-center gap-2"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      Share
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(transaction.token);
-                    toast.success("Token copied!");
-                  }}
-                  className="flex-1 py-3 bg-muted rounded-xl font-medium hover:bg-muted/80"
-                >
-                  <Copy className="w-4 h-4 inline mr-2" />
-                  Copy
-                </button>
-                <button
-                  onClick={() => navigate("/")}
-                  className="flex-1 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-                >
-                  Dashboard
-                </button>
-              </div>
-            </>
-          )}
+            ) : (
+              <p className="text-muted-foreground">Your payment was successful! Check your history for the token details.</p>
+            )}
+            <button
+              onClick={handleGoToDashboard}
+              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+            >
+              {user ? "Go to Dashboard" : "Login to View Dashboard"}
+            </button>
+          </>
+        )}
 
-          {status === "failed" && (
-            <>
-              <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
-                <X className="w-10 h-10 text-red-500" />
-              </div>
-              <h2 className="text-2xl font-bold">Payment Failed</h2>
-              <p className="text-muted-foreground">Your payment could not be processed. Please try again.</p>
-              <button
-                onClick={() => navigate("/buy")}
-                className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-              >
-                Try Again
-              </button>
-            </>
-          )}
+        {status === "failed" && (
+          <>
+            <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
+              <X className="w-10 h-10 text-red-500" />
+            </div>
+            <h2 className="text-2xl font-bold text-foreground">Payment Failed</h2>
+            <p className="text-muted-foreground">Your payment could not be processed. Please try again.</p>
+            <button
+              onClick={() => user ? navigate("/buy") : navigate("/login")}
+              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+            >
+              {user ? "Try Again" : "Login & Try Again"}
+            </button>
+          </>
+        )}
 
-          {status === "pending" && (
-            <>
-              <div className="w-20 h-20 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto">
-                <RefreshCw className="w-10 h-10 text-yellow-500" />
-              </div>
-              <h2 className="text-2xl font-bold">Payment Pending</h2>
-              <p className="text-muted-foreground">Your payment is being processed. Check your history for updates.</p>
-              <button
-                onClick={() => navigate("/history")}
-                className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-              >
-                View History
-              </button>
-            </>
-          )}
+        {status === "pending" && (
+          <>
+            <div className="w-20 h-20 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto">
+              <RefreshCw className="w-10 h-10 text-yellow-500" />
+            </div>
+            <h2 className="text-2xl font-bold text-foreground">Payment Pending</h2>
+            <p className="text-muted-foreground">Your payment is being processed. Check your history for updates.</p>
+            <button
+              onClick={handleGoToDashboard}
+              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+            >
+              {user ? "View History" : "Login to View History"}
+            </button>
+          </>
+        )}
 
-          {status === "error" && (
-            <>
-              <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
-                <X className="w-10 h-10 text-red-500" />
-              </div>
-              <h2 className="text-2xl font-bold">Something Went Wrong</h2>
-              <p className="text-muted-foreground">We couldn't verify your payment status.</p>
-              <button
-                onClick={() => navigate("/")}
-                className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-              >
-                Go to Dashboard
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </PageTransition>
+        {status === "error" && (
+          <>
+            <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
+              <X className="w-10 h-10 text-red-500" />
+            </div>
+            <h2 className="text-2xl font-bold text-foreground">Something Went Wrong</h2>
+            <p className="text-muted-foreground">We couldn't verify your payment status. Please check your transaction history.</p>
+            <button
+              onClick={handleGoToDashboard}
+              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+            >
+              {user ? "Go to Dashboard" : "Login"}
+            </button>
+          </>
+        )}
+      </motion.div>
+    </div>
   );
 };
 
@@ -2087,11 +2155,7 @@ function App() {
             />
             <Route
               path="/payment/callback"
-              element={
-                <ProtectedRoute>
-                  <PaymentCallbackPage />
-                </ProtectedRoute>
-              }
+              element={<PaymentCallbackPage />}
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

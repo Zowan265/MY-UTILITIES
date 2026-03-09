@@ -563,7 +563,7 @@ async def initiate_payment(
             "first_name": current_user.get("full_name", "Customer").split()[0] if current_user.get("full_name") else "Customer",
             "last_name": current_user.get("full_name", "User").split()[-1] if current_user.get("full_name") else "User",
             "callback_url": f"{webhook_url}/api/webhook/paychangu",
-            "return_url": f"{frontend_url}/payment/callback?tx={transaction_id}",
+            "return_url": f"{webhook_url}/api/payment/return?transaction_id={transaction_id}",
             "tx_ref": tx["reference"],
             "customization": {
                 "title": "My Utilities",
@@ -694,6 +694,103 @@ async def handle_paychangu_webhook(payload: dict):
         logger.warning(f"Transaction not found for reference: {reference}")
     
     return {"received": True, "status": new_status}
+
+# Public endpoint for checking transaction status (no auth required for callback)
+@api_router.get("/transactions/status/{tx_id}")
+async def get_transaction_status_public(tx_id: str):
+    """Get transaction status without authentication (for payment callbacks)"""
+    tx = await db.transactions.find_one({"id": tx_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    return {
+        "id": tx["id"],
+        "status": tx["status"],
+        "token": tx.get("token"),
+        "token_units": tx.get("token_units"),
+        "provider_code": tx["provider_code"],
+        "account_number": tx["account_number"],
+        "amount": tx["amount"],
+        "reference": tx["reference"],
+        "completed_at": tx.get("completed_at")
+    }
+
+# Handle PayChangu return redirect (can be GET or POST)
+@api_router.get("/payment/return")
+async def payment_return_get(
+    tx_ref: Optional[str] = None,
+    status: Optional[str] = None,
+    transaction_id: Optional[str] = None
+):
+    """Handle GET redirect from PayChangu after payment"""
+    logger.info(f"Payment return GET: tx_ref={tx_ref}, status={status}, transaction_id={transaction_id}")
+    
+    # Find transaction by reference or ID
+    tx = None
+    if tx_ref:
+        tx = await db.transactions.find_one({"reference": tx_ref}, {"_id": 0})
+    elif transaction_id:
+        tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    
+    if tx and status:
+        status_lower = status.lower()
+        if status_lower in ["successful", "success", "completed"]:
+            # Update transaction if not already updated by webhook
+            if tx["status"] == "pending":
+                update_data = {
+                    "status": "success",
+                    "token": generate_token(),
+                    "token_units": round(tx["amount"] / 50, 2),
+                    "completed_at": datetime.now(timezone.utc).isoformat()
+                }
+                await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+    
+    # Redirect to frontend
+    frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+    tx_id = tx["id"] if tx else (transaction_id or "")
+    redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
+    
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=redirect_url, status_code=302)
+
+@api_router.post("/payment/return")
+async def payment_return_post(
+    payload: dict = None,
+    tx_ref: Optional[str] = None,
+    status: Optional[str] = None
+):
+    """Handle POST redirect from PayChangu after payment"""
+    logger.info(f"Payment return POST: payload={payload}, tx_ref={tx_ref}, status={status}")
+    
+    # Extract from payload if provided
+    if payload:
+        tx_ref = payload.get("tx_ref") or payload.get("data", {}).get("tx_ref") or tx_ref
+        status = payload.get("status") or payload.get("data", {}).get("status") or status
+    
+    # Find transaction
+    tx = None
+    if tx_ref:
+        tx = await db.transactions.find_one({"reference": tx_ref}, {"_id": 0})
+    
+    if tx and status:
+        status_lower = status.lower()
+        if status_lower in ["successful", "success", "completed"]:
+            if tx["status"] == "pending":
+                update_data = {
+                    "status": "success",
+                    "token": generate_token(),
+                    "token_units": round(tx["amount"] / 50, 2),
+                    "completed_at": datetime.now(timezone.utc).isoformat()
+                }
+                await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+    
+    # Redirect to frontend
+    frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+    tx_id = tx["id"] if tx else ""
+    redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
+    
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url=redirect_url, status_code=302)
 
 # ============== TOKEN SHARING ENDPOINTS ==============
 
