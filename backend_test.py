@@ -392,6 +392,183 @@ class UtilitiesAPITester:
         else:
             return self.log_result("Transaction History", False, f"Failed to get transaction history - Status: {response.status_code if response else 'No Response'}")
 
+    def test_paychangu_integration(self):
+        """Test PayChangu payment integration"""
+        print("\n💳 Testing PayChangu Payment Integration...")
+        
+        if not self.token:
+            return self.log_result("PayChangu Integration", False, "No authentication token available")
+        
+        # Create TV transaction for PayChangu payment
+        tx_data = {
+            "provider_code": "DSTV",
+            "account_number": "9876543210",
+            "amount": 35000.0,
+            "package_name": "DStv Compact"
+        }
+        
+        response, success = self.make_request('POST', '/transactions', tx_data)
+        if not success:
+            return self.log_result("PayChangu Transaction", False, f"Failed to create transaction - Status: {response.status_code if response else 'No Response'}")
+        
+        transaction = response.json()
+        tx_id = transaction.get('id')
+        
+        # Check if expires_at is set for TV subscription
+        expires_at = transaction.get('expires_at')
+        if expires_at:
+            self.log_result("TV Expires At Field", True, f"TV subscription expires_at set: {expires_at}")
+        else:
+            self.log_result("TV Expires At Field", False, "No expires_at field for TV subscription")
+        
+        # Test PayChangu payment initiation
+        response, success = self.make_request('POST', f'/payments/initiate?transaction_id={tx_id}')
+        if success:
+            payment_response = response.json()
+            
+            # Check if we get PayChangu URL (when real keys are configured)
+            if payment_response.get('payment_url') and 'paychangu' in payment_response.get('payment_url', '').lower():
+                self.log_result("PayChangu Redirect", True, f"PayChangu checkout URL generated: {payment_response.get('payment_url')}")
+            elif payment_response.get('demo_mode'):
+                self.log_result("PayChangu Demo Mode", True, "PayChangu in demo mode - payment processed instantly")
+            else:
+                self.log_result("PayChangu Integration", False, "No PayChangu URL or demo mode response")
+        else:
+            self.log_result("PayChangu Integration", False, f"Failed PayChangu payment - Status: {response.status_code if response else 'No Response'}")
+        
+        return True
+
+    def test_webhook_endpoint(self):
+        """Test PayChangu webhook handling"""
+        print("\n🔗 Testing PayChangu Webhook...")
+        
+        # Simulate PayChangu webhook payload
+        webhook_payload = {
+            "status": "successful",
+            "tx_ref": "TEST_REF_123",
+            "data": {
+                "status": "successful",
+                "tx_ref": "TEST_REF_123"
+            }
+        }
+        
+        response, success = self.make_request('POST', '/webhook/paychangu', webhook_payload)
+        if success:
+            webhook_response = response.json()
+            if webhook_response.get('received'):
+                return self.log_result("PayChangu Webhook", True, f"Webhook processed successfully")
+            else:
+                return self.log_result("PayChangu Webhook", False, "Webhook not processed correctly")
+        else:
+            return self.log_result("PayChangu Webhook", False, f"Webhook failed - Status: {response.status_code if response else 'No Response'}")
+
+    def test_reminder_settings(self):
+        """Test subscription reminder settings CRUD"""
+        print("\n🔔 Testing Subscription Reminder Settings...")
+        
+        if not self.token:
+            return self.log_result("Reminder Settings", False, "No authentication token available")
+        
+        # Create reminder setting
+        reminder_data = {
+            "provider_code": "DSTV",
+            "account_number": "1234567890",
+            "reminder_days": 3,
+            "reminder_enabled": True
+        }
+        
+        response, success = self.make_request('POST', '/reminders', reminder_data)
+        if not success:
+            return self.log_result("Create Reminder", False, f"Failed to create reminder - Status: {response.status_code if response else 'No Response'}")
+        
+        reminder = response.json()
+        reminder_id = reminder.get('id')
+        self.log_result("Create Reminder", True, f"Reminder created with ID: {reminder_id}")
+        
+        # Get all reminders
+        response, success = self.make_request('GET', '/reminders')
+        if success:
+            reminders = response.json()
+            if isinstance(reminders, list) and len(reminders) > 0:
+                self.log_result("List Reminders", True, f"Retrieved {len(reminders)} reminders")
+            else:
+                self.log_result("List Reminders", False, "No reminders found after creation")
+        else:
+            self.log_result("List Reminders", False, f"Failed to list reminders - Status: {response.status_code if response else 'No Response'}")
+        
+        # Delete reminder
+        if reminder_id:
+            response, success = self.make_request('DELETE', f'/reminders/{reminder_id}')
+            if success:
+                return self.log_result("Delete Reminder", True, "Reminder deleted successfully")
+            else:
+                return self.log_result("Delete Reminder", False, f"Failed to delete reminder - Status: {response.status_code if response else 'No Response'}")
+
+    def test_expiring_subscriptions(self):
+        """Test expiring subscriptions endpoint"""
+        print("\n⏰ Testing Expiring Subscriptions...")
+        
+        if not self.token:
+            return self.log_result("Expiring Subscriptions", False, "No authentication token available")
+        
+        # Test default expiring subscriptions (7 days)
+        response, success = self.make_request('GET', '/subscriptions/expiring')
+        if success:
+            expiring_data = response.json()
+            if 'expiring_subscriptions' in expiring_data and 'total' in expiring_data:
+                total = expiring_data.get('total', 0)
+                self.log_result("Expiring Subscriptions Default", True, f"Found {total} expiring subscriptions")
+            else:
+                self.log_result("Expiring Subscriptions Default", False, "Invalid expiring subscriptions response format")
+        else:
+            self.log_result("Expiring Subscriptions Default", False, f"Failed to get expiring subscriptions - Status: {response.status_code if response else 'No Response'}")
+        
+        # Test with custom days parameter
+        response, success = self.make_request('GET', '/subscriptions/expiring?days=30')
+        if success:
+            expiring_data = response.json()
+            if 'expiring_subscriptions' in expiring_data:
+                return self.log_result("Expiring Subscriptions Custom", True, f"Custom days parameter works")
+            else:
+                return self.log_result("Expiring Subscriptions Custom", False, "Custom days parameter failed")
+        else:
+            return self.log_result("Expiring Subscriptions Custom", False, f"Failed expiring subscriptions custom - Status: {response.status_code if response else 'No Response'}")
+
+    def test_reminder_check_endpoint(self):
+        """Test reminder check/send endpoint"""
+        response, success = self.make_request('POST', '/reminders/check')
+        if success:
+            check_data = response.json()
+            if 'checked' in check_data and 'reminders_sent' in check_data:
+                checked = check_data.get('checked', 0)
+                sent = check_data.get('reminders_sent', 0)
+                return self.log_result("Reminder Check", True, f"Checked {checked} reminders, sent {sent}")
+            else:
+                return self.log_result("Reminder Check", False, "Invalid reminder check response format")
+        else:
+            return self.log_result("Reminder Check", False, f"Failed reminder check - Status: {response.status_code if response else 'No Response'}")
+
+    def test_dashboard_expiring_stats(self):
+        """Test dashboard stats including expiring subscriptions"""
+        print("\n📊 Testing Dashboard Expiring Stats...")
+        
+        if not self.token:
+            return self.log_result("Dashboard Expiring Stats", False, "No authentication token available")
+        
+        response, success = self.make_request('GET', '/dashboard/stats')
+        if success:
+            stats = response.json()
+            required_fields = ['total_spent', 'total_tokens', 'saved_accounts', 'recent_transactions', 'expiring_subscriptions']
+            
+            if all(field in stats for field in required_fields):
+                expiring_subs = stats.get('expiring_subscriptions', [])
+                return self.log_result("Dashboard Expiring Stats", True, f"Dashboard includes {len(expiring_subs)} expiring subscriptions")
+            else:
+                missing = [field for field in required_fields if field not in stats]
+                return self.log_result("Dashboard Expiring Stats", False, f"Missing fields in stats: {missing}")
+        else:
+            return self.log_result("Dashboard Expiring Stats", False, f"Failed to get dashboard stats - Status: {response.status_code if response else 'No Response'}")
+
     def run_all_tests(self):
         """Run all API tests in sequence"""
         print("=" * 60)
@@ -423,12 +600,20 @@ class UtilitiesAPITester:
         self.test_auth_me_endpoint()
         self.test_profile_update()
         self.test_dashboard_stats()
+        self.test_dashboard_expiring_stats()
         self.test_saved_accounts_flow()
         
         # Test transaction flow (includes payment and sharing)
         self.test_transaction_flow()
         self.test_tv_subscription_flow()
         self.test_transaction_history()
+        
+        # Test NEW PayChangu & Reminder Features
+        self.test_paychangu_integration()
+        self.test_webhook_endpoint()
+        self.test_reminder_settings()
+        self.test_expiring_subscriptions()
+        self.test_reminder_check_endpoint()
         
         # Print summary
         print("\n" + "=" * 60)

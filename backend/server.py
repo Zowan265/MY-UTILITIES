@@ -29,6 +29,11 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24 * 7  # 7 days
 
+# PayChangu Config
+PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY')
+PAYCHANGU_PUBLIC_KEY = os.environ.get('PAYCHANGU_PUBLIC_KEY')
+PAYCHANGU_BASE_URL = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu.com')
+
 # Create the main app
 app = FastAPI(title="My Utilities API", version="1.0.0")
 
@@ -109,6 +114,9 @@ class Transaction(BaseModel):
     token_units: Optional[float] = None
     reference: str = Field(default_factory=lambda: ''.join(random.choices(string.ascii_uppercase + string.digits, k=12)))
     payment_url: Optional[str] = None
+    package_name: Optional[str] = None  # For TV subscriptions
+    expires_at: Optional[str] = None  # Subscription expiry date
+    reminder_sent: bool = False  # Track if renewal reminder was sent
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
 
@@ -117,6 +125,7 @@ class TransactionCreate(BaseModel):
     account_number: str
     amount: float
     location: Optional[dict] = None
+    package_name: Optional[str] = None  # For TV subscriptions
 
 class ShareTokenRequest(BaseModel):
     transaction_id: str
@@ -445,11 +454,18 @@ async def create_transaction(
     if not provider:
         raise HTTPException(status_code=400, detail="Invalid provider")
     
+    # Calculate expiry for TV subscriptions (30 days)
+    expires_at = None
+    if provider.get("type") == "tv":
+        expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    
     transaction = Transaction(
         user_id=current_user["id"],
         provider_code=tx.provider_code,
         account_number=tx.account_number,
-        amount=tx.amount
+        amount=tx.amount,
+        package_name=tx.package_name,
+        expires_at=expires_at
     )
     
     await db.transactions.insert_one(transaction.model_dump())
@@ -500,13 +516,19 @@ async def initiate_payment(
     if tx["status"] != "pending":
         raise HTTPException(status_code=400, detail="Transaction already processed")
     
-    paychangu_secret = os.environ.get('PAYCHANGU_SECRET')
-    paychangu_base_url = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu.com')
-    webhook_url = os.environ.get('PUBLIC_WEBHOOK_URL')
+    # Get provider info for description
+    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+    provider_name = provider["name"] if provider else tx["provider_code"]
     
-    # For demo, simulate successful payment
-    if not paychangu_secret:
-        # Generate mock token
+    # Prepare description
+    description = f"{provider_name} - {tx['account_number']}"
+    if tx.get("package_name"):
+        description = f"{tx['package_name']} - {tx['account_number']}"
+    
+    # Check if PayChangu is configured
+    if not PAYCHANGU_SECRET_KEY:
+        # Demo mode - generate mock token
+        logger.info("PayChangu not configured - using demo mode")
         token = generate_token()
         token_units = tx["amount"] / 50  # Assuming 50 MWK per unit
         
@@ -530,60 +552,97 @@ async def initiate_payment(
     
     # Real PayChangu integration
     try:
+        # Get frontend URL for callback
+        frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+        webhook_url = os.environ.get('REACT_APP_BACKEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+        
+        payload = {
+            "amount": str(int(tx["amount"])),  # PayChangu expects string
+            "currency": "MWK",
+            "email": current_user.get("email") or f"{current_user['phone'].replace('+', '')}@myutilities.mw",
+            "first_name": current_user.get("full_name", "Customer").split()[0] if current_user.get("full_name") else "Customer",
+            "last_name": current_user.get("full_name", "User").split()[-1] if current_user.get("full_name") else "User",
+            "callback_url": f"{webhook_url}/api/webhook/paychangu",
+            "return_url": f"{frontend_url}/payment/callback?tx={transaction_id}",
+            "tx_ref": tx["reference"],
+            "customization": {
+                "title": "My Utilities",
+                "description": description
+            },
+            "meta": {
+                "transaction_id": transaction_id,
+                "provider": tx["provider_code"],
+                "account_number": tx["account_number"],
+                "user_id": current_user["id"]
+            }
+        }
+        
+        logger.info(f"Initiating PayChangu payment: {tx['reference']}")
+        
         async with httpx.AsyncClient() as http_client:
             response = await http_client.post(
-                f"{paychangu_base_url}/payment",
+                f"{PAYCHANGU_BASE_URL}/payment",
+                json=payload,
                 headers={
-                    "Authorization": f"Bearer {paychangu_secret}",
-                    "Content-Type": "application/json"
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
                 },
-                json={
-                    "amount": tx["amount"],
-                    "currency": tx["currency"],
-                    "tx_ref": tx["reference"],
-                    "callback_url": webhook_url,
-                    "return_url": os.environ.get('FRONTEND_URL', 'http://localhost:3000') + "/payment/callback",
-                    "customer": {
-                        "phone_number": current_user["phone"]
-                    },
-                    "meta": {
-                        "transaction_id": transaction_id,
-                        "provider": tx["provider_code"],
-                        "account_number": tx["account_number"]
-                    }
-                }
+                timeout=30.0
             )
             
-            if response.status_code == 200:
+            logger.info(f"PayChangu response status: {response.status_code}")
+            logger.info(f"PayChangu response: {response.text[:500]}")
+            
+            if response.status_code in [200, 201]:
                 data = response.json()
-                payment_url = data.get("data", {}).get("checkout_url")
                 
-                await db.transactions.update_one(
-                    {"id": transaction_id},
-                    {"$set": {"payment_url": payment_url}}
-                )
+                # PayChangu returns checkout_url or link
+                payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("link") or data.get("link")
                 
-                return {
-                    "success": True,
-                    "payment_url": payment_url,
-                    "reference": tx["reference"]
-                }
+                if payment_url:
+                    await db.transactions.update_one(
+                        {"id": transaction_id},
+                        {"$set": {"payment_url": payment_url}}
+                    )
+                    
+                    return {
+                        "success": True,
+                        "payment_url": payment_url,
+                        "reference": tx["reference"],
+                        "message": "Redirecting to payment..."
+                    }
+                else:
+                    logger.error(f"No payment URL in response: {data}")
+                    raise HTTPException(status_code=500, detail="No payment URL received")
             else:
-                raise HTTPException(status_code=500, detail="Payment initiation failed")
+                logger.error(f"PayChangu API error: {response.status_code} - {response.text}")
+                raise HTTPException(status_code=response.status_code, detail=f"Payment initiation failed: {response.text}")
                 
+    except httpx.TimeoutException:
+        logger.error("PayChangu request timeout")
+        raise HTTPException(status_code=504, detail="Payment service timeout. Please try again.")
     except httpx.RequestError as e:
         logger.error(f"PayChangu request error: {e}")
         raise HTTPException(status_code=500, detail="Payment service unavailable")
 
 @api_router.post("/webhook")
 async def payment_webhook(payload: dict):
+    """Handle payment webhook from PayChangu (legacy)"""
+    return await handle_paychangu_webhook(payload)
+
+@api_router.post("/webhook/paychangu")
+async def handle_paychangu_webhook(payload: dict):
     """Handle payment webhook from PayChangu"""
-    logger.info(f"Webhook received: {payload}")
+    logger.info(f"PayChangu webhook received: {payload}")
     
-    reference = payload.get("tx_ref") or payload.get("reference")
-    status = payload.get("status", "").lower()
+    # Extract data - PayChangu sends different formats
+    data = payload.get("data", payload)
+    reference = data.get("tx_ref") or data.get("reference") or payload.get("tx_ref")
+    status = (data.get("status") or payload.get("status", "")).lower()
     
     if not reference:
+        logger.warning("Webhook missing reference")
         return {"received": True}
     
     # Log webhook
@@ -594,32 +653,45 @@ async def payment_webhook(payload: dict):
         "created_at": datetime.now(timezone.utc).isoformat()
     })
     
-    # Map status
+    # Map PayChangu status to our status
     status_map = {
         "successful": "success",
         "success": "success",
         "completed": "success",
+        "approved": "success",
         "failed": "failed",
-        "cancelled": "failed"
+        "declined": "failed",
+        "cancelled": "failed",
+        "pending": "pending"
     }
     
     new_status = status_map.get(status, "pending")
+    logger.info(f"Processing webhook: ref={reference}, status={status} -> {new_status}")
     
-    # Update transaction
+    # Find and update transaction
     tx = await db.transactions.find_one({"reference": reference}, {"_id": 0})
     if tx:
         update_data = {"status": new_status}
         
         if new_status == "success":
-            # Generate token
+            # Generate token for successful payment
             update_data["token"] = generate_token()
             update_data["token_units"] = round(tx["amount"] / 50, 2)
             update_data["completed_at"] = datetime.now(timezone.utc).isoformat()
+            
+            # Set expiry for TV subscriptions (30 days from now)
+            provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+            if provider and provider.get("type") == "tv":
+                update_data["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+            
+            logger.info(f"Payment successful: ref={reference}, token={update_data['token']}")
         
         await db.transactions.update_one(
             {"reference": reference},
             {"$set": update_data}
         )
+    else:
+        logger.warning(f"Transaction not found for reference: {reference}")
     
     return {"received": True, "status": new_status}
 
@@ -734,6 +806,170 @@ Shared by: {current_user.get('full_name') or current_user['phone']}
     
     raise HTTPException(status_code=400, detail="Invalid sharing method")
 
+# ============== SUBSCRIPTION REMINDERS ==============
+
+class ReminderSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    provider_code: str
+    account_number: str
+    reminder_days: int = 3  # Days before expiry to send reminder
+    reminder_enabled: bool = True
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class ReminderSettingsCreate(BaseModel):
+    provider_code: str
+    account_number: str
+    reminder_days: int = 3
+    reminder_enabled: bool = True
+
+@api_router.post("/reminders", response_model=ReminderSettings)
+async def create_reminder(
+    reminder: ReminderSettingsCreate,
+    current_user: dict = Depends(get_current_user)
+):
+    """Create subscription renewal reminder"""
+    # Check if reminder already exists
+    existing = await db.reminders.find_one({
+        "user_id": current_user["id"],
+        "provider_code": reminder.provider_code,
+        "account_number": reminder.account_number
+    }, {"_id": 0})
+    
+    if existing:
+        # Update existing
+        await db.reminders.update_one(
+            {"id": existing["id"]},
+            {"$set": {
+                "reminder_days": reminder.reminder_days,
+                "reminder_enabled": reminder.reminder_enabled
+            }}
+        )
+        updated = await db.reminders.find_one({"id": existing["id"]}, {"_id": 0})
+        return ReminderSettings(**updated)
+    
+    # Create new
+    new_reminder = ReminderSettings(
+        user_id=current_user["id"],
+        **reminder.model_dump()
+    )
+    await db.reminders.insert_one(new_reminder.model_dump())
+    return new_reminder
+
+@api_router.get("/reminders", response_model=List[ReminderSettings])
+async def get_reminders(current_user: dict = Depends(get_current_user)):
+    """Get all reminder settings for user"""
+    reminders = await db.reminders.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).to_list(100)
+    return reminders
+
+@api_router.delete("/reminders/{reminder_id}")
+async def delete_reminder(
+    reminder_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Delete a reminder"""
+    result = await db.reminders.delete_one({
+        "id": reminder_id,
+        "user_id": current_user["id"]
+    })
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Reminder not found")
+    return {"success": True}
+
+@api_router.get("/subscriptions/expiring")
+async def get_expiring_subscriptions(
+    days: int = 7,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get subscriptions expiring within specified days"""
+    now = datetime.now(timezone.utc)
+    future_date = now + timedelta(days=days)
+    
+    # Get TV transactions that are expiring soon
+    expiring = await db.transactions.find({
+        "user_id": current_user["id"],
+        "status": "success",
+        "expires_at": {"$ne": None},
+        "provider_code": {"$in": ["DSTV", "GOTV"]}
+    }, {"_id": 0}).to_list(100)
+    
+    # Filter by expiry date
+    expiring_soon = []
+    for tx in expiring:
+        if tx.get("expires_at"):
+            try:
+                expiry = datetime.fromisoformat(tx["expires_at"].replace("Z", "+00:00"))
+                if now <= expiry <= future_date:
+                    days_left = (expiry - now).days
+                    tx["days_until_expiry"] = days_left
+                    expiring_soon.append(tx)
+            except:
+                pass
+    
+    # Sort by days until expiry
+    expiring_soon.sort(key=lambda x: x.get("days_until_expiry", 999))
+    
+    return {
+        "expiring_subscriptions": expiring_soon,
+        "total": len(expiring_soon)
+    }
+
+@api_router.post("/reminders/check")
+async def check_and_send_reminders():
+    """Check for expiring subscriptions and mark reminders (internal/cron endpoint)"""
+    now = datetime.now(timezone.utc)
+    reminder_window = now + timedelta(days=7)
+    
+    # Get all active reminders
+    reminders = await db.reminders.find({"reminder_enabled": True}, {"_id": 0}).to_list(1000)
+    
+    reminders_sent = []
+    
+    for reminder in reminders:
+        # Find latest successful transaction for this account
+        latest_tx = await db.transactions.find_one({
+            "user_id": reminder["user_id"],
+            "provider_code": reminder["provider_code"],
+            "account_number": reminder["account_number"],
+            "status": "success",
+            "expires_at": {"$ne": None}
+        }, {"_id": 0}, sort=[("created_at", -1)])
+        
+        if latest_tx and latest_tx.get("expires_at"):
+            try:
+                expiry = datetime.fromisoformat(latest_tx["expires_at"].replace("Z", "+00:00"))
+                days_left = (expiry - now).days
+                
+                # Check if within reminder window and not already sent
+                if 0 <= days_left <= reminder["reminder_days"] and not latest_tx.get("reminder_sent"):
+                    # Mark reminder as sent
+                    await db.transactions.update_one(
+                        {"id": latest_tx["id"]},
+                        {"$set": {"reminder_sent": True}}
+                    )
+                    
+                    reminders_sent.append({
+                        "user_id": reminder["user_id"],
+                        "provider_code": reminder["provider_code"],
+                        "account_number": reminder["account_number"],
+                        "days_left": days_left,
+                        "expires_at": latest_tx["expires_at"]
+                    })
+                    
+                    logger.info(f"Reminder flagged: {reminder['provider_code']} - {reminder['account_number']} expires in {days_left} days")
+            except Exception as e:
+                logger.error(f"Error processing reminder: {e}")
+    
+    return {
+        "checked": len(reminders),
+        "reminders_sent": len(reminders_sent),
+        "details": reminders_sent
+    }
+
 # ============== DASHBOARD ENDPOINTS ==============
 
 @api_router.get("/dashboard/stats")
@@ -758,11 +994,41 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     # Get saved accounts count
     accounts_count = await db.saved_accounts.count_documents({"user_id": current_user["id"]})
     
+    # Get expiring subscriptions (within 7 days)
+    now = datetime.now(timezone.utc)
+    future_date = now + timedelta(days=7)
+    
+    expiring_txs = await db.transactions.find({
+        "user_id": current_user["id"],
+        "status": "success",
+        "expires_at": {"$ne": None},
+        "provider_code": {"$in": ["DSTV", "GOTV"]}
+    }, {"_id": 0}).to_list(100)
+    
+    expiring_soon = []
+    for tx in expiring_txs:
+        if tx.get("expires_at"):
+            try:
+                expiry = datetime.fromisoformat(tx["expires_at"].replace("Z", "+00:00"))
+                if now <= expiry <= future_date:
+                    days_left = (expiry - now).days
+                    expiring_soon.append({
+                        "id": tx["id"],
+                        "provider_code": tx["provider_code"],
+                        "account_number": tx["account_number"],
+                        "package_name": tx.get("package_name"),
+                        "expires_at": tx["expires_at"],
+                        "days_left": days_left
+                    })
+            except:
+                pass
+    
     return {
         "total_spent": total_spent,
         "total_tokens": total_tokens,
         "saved_accounts": accounts_count,
-        "recent_transactions": recent
+        "recent_transactions": recent,
+        "expiring_subscriptions": expiring_soon
     }
 
 # ============== HEALTH & INIT ==============

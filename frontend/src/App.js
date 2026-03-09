@@ -464,7 +464,7 @@ const Dashboard = () => {
     { icon: Zap, label: "Electricity", color: "bg-yellow-500", path: "/buy?provider=ESCOM" },
     { icon: Droplets, label: "Water", color: "bg-cyan-500", path: "/buy?provider=LWB" },
     { icon: Tv, label: "DStv", color: "bg-blue-600", path: "/buy?provider=DSTV" },
-    { icon: History, label: "History", color: "bg-purple-500", path: "/history" },
+    { icon: Monitor, label: "GOtv", color: "bg-green-600", path: "/buy?provider=GOTV" },
   ];
 
   if (loading) {
@@ -489,6 +489,44 @@ const Dashboard = () => {
           <h1 className="text-2xl font-bold">Welcome back{user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!</h1>
           <p className="text-muted-foreground">Manage your utility tokens</p>
         </div>
+
+        {/* Expiring Subscriptions Alert */}
+        {stats?.expiring_subscriptions?.length > 0 && (
+          <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-4" data-testid="expiring-alert">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 bg-orange-500/20 rounded-lg flex items-center justify-center flex-shrink-0">
+                <RefreshCw className="w-5 h-5 text-orange-500" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-semibold text-orange-500">Subscription Renewal Reminder</h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {stats.expiring_subscriptions.length === 1 
+                    ? "You have a subscription expiring soon"
+                    : `You have ${stats.expiring_subscriptions.length} subscriptions expiring soon`}
+                </p>
+                <div className="mt-3 space-y-2">
+                  {stats.expiring_subscriptions.map((sub, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-sm">
+                      <span className="flex items-center gap-2">
+                        <Tv className="w-4 h-4 text-blue-500" />
+                        {sub.provider_code} - {sub.account_number}
+                      </span>
+                      <span className={`font-medium ${sub.days_left <= 1 ? "text-red-500" : "text-orange-500"}`}>
+                        {sub.days_left === 0 ? "Expires today!" : sub.days_left === 1 ? "1 day left" : `${sub.days_left} days left`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  onClick={() => navigate("/buy?provider=DSTV")}
+                  className="mt-3 px-4 py-2 bg-orange-500 text-white rounded-lg text-sm font-medium hover:bg-orange-600 transition-all"
+                >
+                  Renew Now
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="bento-grid">
           {/* Balance Card */}
@@ -672,21 +710,26 @@ const BuyTokenPage = () => {
         account_number: formData.account_number,
         amount: parseFloat(formData.amount),
         location: formData.location,
+        package_name: formData.package?.name || null,
       });
 
       // Initiate payment
       const payRes = await api.post(`/payments/initiate?transaction_id=${txRes.data.id}`);
       
-      if (payRes.data.success) {
+      if (payRes.data.payment_url) {
+        // Redirect to PayChangu checkout
+        toast.success("Redirecting to payment...");
+        window.location.href = payRes.data.payment_url;
+      } else if (payRes.data.success && payRes.data.transaction) {
+        // Demo mode - instant success
         setTransaction(payRes.data.transaction);
         setStep(4);
         toast.success("Payment successful!");
-      } else if (payRes.data.payment_url) {
-        window.location.href = payRes.data.payment_url;
+      } else {
+        toast.error("Payment initiation failed");
       }
     } catch (error) {
       toast.error(error.response?.data?.detail || "Payment failed");
-    } finally {
       setProcessing(false);
     }
   };
@@ -1137,6 +1180,180 @@ const BuyTokenPage = () => {
             </button>
           </div>
         )}
+      </div>
+    </PageTransition>
+  );
+};
+
+// ===================== PAYMENT CALLBACK PAGE =====================
+const PaymentCallbackPage = () => {
+  const [status, setStatus] = useState("checking");
+  const [transaction, setTransaction] = useState(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    checkPaymentStatus();
+  }, []);
+
+  const checkPaymentStatus = async () => {
+    const params = new URLSearchParams(window.location.search);
+    const txId = params.get("tx");
+    const payStatus = params.get("status");
+    
+    if (!txId) {
+      setStatus("error");
+      return;
+    }
+
+    try {
+      // Poll for transaction status
+      let attempts = 0;
+      const maxAttempts = 10;
+      
+      const pollStatus = async () => {
+        const response = await api.get(`/transactions/${txId}`);
+        const tx = response.data;
+        
+        if (tx.status === "success") {
+          setTransaction(tx);
+          setStatus("success");
+          return true;
+        } else if (tx.status === "failed") {
+          setStatus("failed");
+          return true;
+        } else if (attempts >= maxAttempts) {
+          // Check query param status as fallback
+          if (payStatus === "successful" || payStatus === "success") {
+            setTransaction(tx);
+            setStatus("success");
+          } else {
+            setStatus("pending");
+          }
+          return true;
+        }
+        
+        attempts++;
+        return false;
+      };
+
+      // Initial check
+      const done = await pollStatus();
+      if (!done) {
+        // Poll every 2 seconds
+        const interval = setInterval(async () => {
+          const finished = await pollStatus();
+          if (finished) {
+            clearInterval(interval);
+          }
+        }, 2000);
+        
+        // Cleanup after 20 seconds
+        setTimeout(() => clearInterval(interval), 20000);
+      }
+    } catch (error) {
+      setStatus("error");
+    }
+  };
+
+  return (
+    <PageTransition>
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="w-full max-w-md text-center space-y-6">
+          {status === "checking" && (
+            <>
+              <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" />
+              <h2 className="text-xl font-semibold">Verifying Payment...</h2>
+              <p className="text-muted-foreground">Please wait while we confirm your payment</p>
+            </>
+          )}
+
+          {status === "success" && transaction && (
+            <>
+              <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
+                <Check className="w-10 h-10 text-emerald-500" />
+              </div>
+              <h2 className="text-2xl font-bold">Payment Successful!</h2>
+              <div className="token-card rounded-2xl p-6 space-y-4">
+                <div className="text-center">
+                  <p className="text-sm text-muted-foreground mb-2">Your Token</p>
+                  <p className="token-value">{transaction.token}</p>
+                </div>
+                {transaction.token_units && (
+                  <div className="flex justify-between text-sm">
+                    <span className="text-muted-foreground">Units</span>
+                    <span className="font-medium">{transaction.token_units}</span>
+                  </div>
+                )}
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(transaction.token);
+                    toast.success("Token copied!");
+                  }}
+                  className="flex-1 py-3 bg-muted rounded-xl font-medium hover:bg-muted/80"
+                >
+                  <Copy className="w-4 h-4 inline mr-2" />
+                  Copy
+                </button>
+                <button
+                  onClick={() => navigate("/")}
+                  className="flex-1 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+                >
+                  Dashboard
+                </button>
+              </div>
+            </>
+          )}
+
+          {status === "failed" && (
+            <>
+              <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
+                <X className="w-10 h-10 text-red-500" />
+              </div>
+              <h2 className="text-2xl font-bold">Payment Failed</h2>
+              <p className="text-muted-foreground">Your payment could not be processed. Please try again.</p>
+              <button
+                onClick={() => navigate("/buy")}
+                className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+              >
+                Try Again
+              </button>
+            </>
+          )}
+
+          {status === "pending" && (
+            <>
+              <div className="w-20 h-20 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto">
+                <RefreshCw className="w-10 h-10 text-yellow-500" />
+              </div>
+              <h2 className="text-2xl font-bold">Payment Pending</h2>
+              <p className="text-muted-foreground">Your payment is being processed. Check your history for updates.</p>
+              <button
+                onClick={() => navigate("/history")}
+                className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+              >
+                View History
+              </button>
+            </>
+          )}
+
+          {status === "error" && (
+            <>
+              <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
+                <X className="w-10 h-10 text-red-500" />
+              </div>
+              <h2 className="text-2xl font-bold">Something Went Wrong</h2>
+              <p className="text-muted-foreground">We couldn't verify your payment status.</p>
+              <button
+                onClick={() => navigate("/")}
+                className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
+              >
+                Go to Dashboard
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </PageTransition>
   );
@@ -1865,6 +2082,14 @@ function App() {
                   <Layout>
                     <ProfilePage />
                   </Layout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/payment/callback"
+              element={
+                <ProtectedRoute>
+                  <PaymentCallbackPage />
                 </ProtectedRoute>
               }
             />
