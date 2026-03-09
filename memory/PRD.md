@@ -1,19 +1,20 @@
 # My Utilities - Fintech App PRD
 
 ## Original Problem Statement
-A utilities fintech app and website for managing utility payments (waterboard, ESCOM/electricity) in Malawi. Features needed: save bought tokens, send tokens via SMS and email, OTP authentication for secure login, location tag for waterboard and ESCOM (GPS + predefined dropdown), PayChangu payment integration.
+A utilities fintech app and website for managing utility payments (waterboard, ESCOM/electricity, DStv) in Malawi. Features needed: save bought tokens, send tokens via SMS and email, OTP authentication for secure login, location tag for waterboard and ESCOM (GPS + predefined dropdown), PayChangu payment integration.
 
 ## User Personas
-1. **Malawian Utility Customer** - Primary user who needs to purchase electricity (ESCOM) and water tokens digitally
+1. **Malawian Utility Customer** - Primary user who needs to purchase electricity (ESCOM), water, and TV subscription tokens digitally
 2. **Family Member/Friend** - Recipients of shared tokens via SMS/Email
-3. **Business Owner** - Managing multiple meter accounts across locations
+3. **Business Owner** - Managing multiple meter accounts and DStv decoders across locations
 
 ## Core Requirements (Static)
 - OTP-based phone authentication
 - Buy utility tokens (ESCOM electricity, Waterboard)
-- Save/manage meter accounts
+- Buy TV subscriptions (DStv, GOtv packages)
+- Save/manage meter accounts and smart cards
 - Share tokens via SMS and Email
-- Location tagging (GPS auto-detect + manual dropdown)
+- Location tagging (GPS auto-detect + manual dropdown) for utilities
 - Transaction history
 - Dark theme UI matching Flutter app aesthetic
 
@@ -36,13 +37,13 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 ### Dashboard
 - [x] Bento grid layout with stats
 - [x] Total spent display
-- [x] Quick action cards (Electricity, Water, History, Accounts)
+- [x] Quick action cards (Electricity, Water, DStv, History)
 - [x] Recent transactions widget
 
 ### Buy Token Flow
-- [x] Provider selection (ESCOM, LWB, BWB, NRWB)
+- [x] Provider selection grouped by type (Electricity, Water, TV Subscriptions)
 - [x] Meter number input with saved accounts
-- [x] Amount selection with quick buttons
+- [x] Amount selection with quick buttons (for utilities)
 - [x] GPS location auto-detection
 - [x] Manual location dropdown
 - [x] Confirmation modal
@@ -50,21 +51,30 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - [x] Token generation (20-digit token)
 - [x] Copy token functionality
 
+### TV Subscriptions (NEW)
+- [x] DStv packages (Premium, Compact Plus, Compact, Family, Access, Lite)
+- [x] GOtv packages (Supa, Max, Plus, Value, Lite)
+- [x] Smart Card / IUC Number input
+- [x] Package-based pricing selection
+- [x] Subscription renewal confirmation
+- [x] Days display instead of Units for TV subscriptions
+
 ### Token Sharing
 - [x] Share via SMS endpoint
 - [x] Share via Email endpoint
 - [x] Share modal with method selection
 
 ### Account Management
-- [x] Save meter accounts
-- [x] List saved accounts
+- [x] Save meter accounts and smart cards
+- [x] List saved accounts with provider icons
 - [x] Delete saved accounts
-- [x] Location association
+- [x] Location association (for utilities)
 
 ### Transaction History
 - [x] List all transactions
 - [x] Status badges (pending/success/failed)
 - [x] Share from history
+- [x] TV icon for DStv/GOtv transactions
 
 ### UI/UX
 - [x] Dark theme (Zinc-950 base)
@@ -75,6 +85,15 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - [x] Bottom navigation (mobile)
 - [x] Page transitions with Framer Motion
 - [x] Toast notifications
+- [x] Provider categorization by type
+
+## Providers Available
+1. **ESCOM** - Electricity Supply Corporation of Malawi (5 locations)
+2. **LWB** - Lilongwe Water Board (4 locations)
+3. **BWB** - Blantyre Water Board (4 locations)
+4. **NRWB** - Northern Region Water Board (3 locations)
+5. **DSTV** - DStv MultiChoice Malawi (6 packages)
+6. **GOTV** - GOtv MultiChoice Malawi (5 packages)
 
 ## Prioritized Backlog
 
