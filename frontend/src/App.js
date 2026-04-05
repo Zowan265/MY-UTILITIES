@@ -6,14 +6,16 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Toaster, toast } from "sonner";
 import {
   Zap, Droplets, Home, History, Wallet, User, LogOut, Share2, Copy,
-  MapPin, Phone, Mail, ChevronRight, Plus, Trash2, Check, X, Loader2,
-  CreditCard, RefreshCw, Settings, Menu, ArrowLeft, Send, Tv, Monitor
+  MapPin, Phone, ChevronRight, Plus, Trash2, Check, X, Loader2,
+  CreditCard, RefreshCw, Menu, ArrowLeft, Tv, Monitor, Shield,
+  Users, TrendingUp, BarChart3, Activity, Gauge, AlertTriangle,
+  Calendar, PieChart, ArrowUpRight, ArrowDownRight, Lightbulb, Info
 } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-// Create axios instance with auth
+// Create axios instance
 const api = axios.create({ baseURL: API });
 
 api.interceptors.request.use((config) => {
@@ -38,7 +40,6 @@ api.interceptors.response.use(
 
 // Auth Context
 const AuthContext = createContext(null);
-
 export const useAuth = () => useContext(AuthContext);
 
 const AuthProvider = ({ children }) => {
@@ -81,7 +82,6 @@ const AuthProvider = ({ children }) => {
 // Protected Route
 const ProtectedRoute = ({ children }) => {
   const { user, loading } = useAuth();
-  
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -89,25 +89,24 @@ const ProtectedRoute = ({ children }) => {
       </div>
     );
   }
-  
-  if (!user) {
-    return <Navigate to="/login" replace />;
-  }
-  
+  if (!user) return <Navigate to="/login" replace />;
   return children;
 };
 
-// Page transition wrapper
-const PageTransition = ({ children }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    exit={{ opacity: 0, y: -20 }}
-    transition={{ duration: 0.3 }}
-  >
-    {children}
-  </motion.div>
-);
+// Admin Route
+const AdminRoute = ({ children }) => {
+  const { user, loading } = useAuth();
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+  if (!user) return <Navigate to="/login" replace />;
+  if (!user.is_admin) return <Navigate to="/" replace />;
+  return children;
+};
 
 // ===================== LOGIN PAGE =====================
 const LoginPage = () => {
@@ -130,9 +129,7 @@ const LoginPage = () => {
     try {
       const response = await axios.post(`${API}/auth/send-otp`, { phone });
       toast.success("OTP sent successfully!");
-      if (response.data.dev_otp) {
-        setDevOtp(response.data.dev_otp);
-      }
+      if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       setStep(2);
     } catch (error) {
       toast.error(error.response?.data?.detail || "Failed to send OTP");
@@ -146,17 +143,14 @@ const LoginPage = () => {
     const newOtp = [...otp];
     newOtp[index] = value;
     setOtp(newOtp);
-    
     if (value && index < 5) {
-      const nextInput = document.getElementById(`otp-${index + 1}`);
-      nextInput?.focus();
+      document.getElementById(`otp-${index + 1}`)?.focus();
     }
   };
 
   const handleOtpKeyDown = (index, e) => {
     if (e.key === "Backspace" && !otp[index] && index > 0) {
-      const prevInput = document.getElementById(`otp-${index - 1}`);
-      prevInput?.focus();
+      document.getElementById(`otp-${index - 1}`)?.focus();
     }
   };
 
@@ -173,7 +167,7 @@ const LoginPage = () => {
       const response = await axios.post(`${API}/auth/verify-otp`, { phone, code });
       login(response.data.access_token, response.data.user);
       toast.success("Login successful!");
-      navigate("/");
+      navigate(response.data.user.is_admin ? "/admin" : "/");
     } catch (error) {
       toast.error(error.response?.data?.detail || "Invalid OTP");
     } finally {
@@ -185,11 +179,7 @@ const LoginPage = () => {
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="absolute inset-0 gradient-primary opacity-50" />
       
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="w-full max-w-md relative z-10"
-      >
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-md relative z-10">
         <div className="text-center mb-8">
           <div className="w-16 h-16 bg-primary/20 rounded-2xl flex items-center justify-center mx-auto mb-4">
             <Zap className="w-8 h-8 text-primary" />
@@ -202,7 +192,6 @@ const LoginPage = () => {
           {step === 1 ? (
             <form onSubmit={handleSendOtp}>
               <h2 className="text-xl font-semibold mb-6">Enter your phone number</h2>
-              
               <div className="relative mb-6">
                 <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
@@ -214,26 +203,15 @@ const LoginPage = () => {
                   data-testid="phone-input"
                 />
               </div>
-              
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-                data-testid="send-otp-btn"
-              >
+              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="send-otp-btn">
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Continue"}
               </button>
             </form>
           ) : (
             <form onSubmit={handleVerifyOtp}>
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4"
-              >
+              <button type="button" onClick={() => setStep(1)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4">
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
-              
               <h2 className="text-xl font-semibold mb-2">Verify OTP</h2>
               <p className="text-muted-foreground mb-6">Enter the code sent to {phone}</p>
               
@@ -246,13 +224,7 @@ const LoginPage = () => {
               
               <div className="flex gap-2 justify-center mb-6">
                 {otp.map((digit, index) => (
-                  <input
-                    key={index}
-                    id={`otp-${index}`}
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={1}
-                    value={digit}
+                  <input key={index} id={`otp-${index}`} type="text" inputMode="numeric" maxLength={1} value={digit}
                     onChange={(e) => handleOtpChange(index, e.target.value)}
                     onKeyDown={(e) => handleOtpKeyDown(index, e)}
                     className="w-12 h-14 text-center text-2xl font-mono bg-input/50 border border-border rounded-lg focus:border-primary focus:ring-1 focus:ring-primary transition-all"
@@ -261,12 +233,7 @@ const LoginPage = () => {
                 ))}
               </div>
               
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-                data-testid="verify-otp-btn"
-              >
+              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="verify-otp-btn">
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Verify & Login"}
               </button>
             </form>
@@ -287,10 +254,15 @@ const Layout = ({ children }) => {
   const navItems = [
     { path: "/", icon: Home, label: "Home" },
     { path: "/buy", icon: CreditCard, label: "Buy Token" },
+    { path: "/meters", icon: Gauge, label: "Meters" },
     { path: "/history", icon: History, label: "History" },
     { path: "/accounts", icon: Wallet, label: "Accounts" },
     { path: "/profile", icon: User, label: "Profile" },
   ];
+
+  if (user?.is_admin) {
+    navItems.push({ path: "/admin", icon: Shield, label: "Admin" });
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -310,12 +282,9 @@ const Layout = ({ children }) => {
 
         <nav className="flex-1 p-4 space-y-1">
           {navItems.map((item) => (
-            <button
-              key={item.path}
-              onClick={() => navigate(item.path)}
+            <button key={item.path} onClick={() => navigate(item.path)}
               className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}
-              data-testid={`nav-${item.label.toLowerCase().replace(" ", "-")}`}
-            >
+              data-testid={`nav-${item.label.toLowerCase().replace(" ", "-")}`}>
               <item.icon className="w-5 h-5" />
               {item.label}
             </button>
@@ -325,20 +294,15 @@ const Layout = ({ children }) => {
         <div className="p-4 border-t border-border/50">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center">
-              <User className="w-5 h-5 text-muted-foreground" />
+              {user?.is_admin ? <Shield className="w-5 h-5 text-primary" /> : <User className="w-5 h-5 text-muted-foreground" />}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">{user?.full_name || "User"}</p>
               <p className="text-xs text-muted-foreground truncate">{user?.phone}</p>
             </div>
           </div>
-          <button
-            onClick={logout}
-            className="w-full flex items-center gap-2 px-4 py-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all"
-            data-testid="logout-btn"
-          >
-            <LogOut className="w-4 h-4" />
-            Logout
+          <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all" data-testid="logout-btn">
+            <LogOut className="w-4 h-4" /> Logout
           </button>
         </div>
       </aside>
@@ -351,10 +315,7 @@ const Layout = ({ children }) => {
           </div>
           <h1 className="font-bold">My Utilities</h1>
         </div>
-        <button
-          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="p-2 hover:bg-muted rounded-lg"
-        >
+        <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 hover:bg-muted rounded-lg">
           <Menu className="w-6 h-6" />
         </button>
       </header>
@@ -362,47 +323,26 @@ const Layout = ({ children }) => {
       {/* Mobile Menu */}
       <AnimatePresence>
         {mobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="md:hidden fixed inset-0 bg-black/60 z-50"
-            onClick={() => setMobileMenuOpen(false)}
-          >
-            <motion.div
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 25 }}
-              className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border/50"
-              onClick={(e) => e.stopPropagation()}
-            >
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="md:hidden fixed inset-0 bg-black/60 z-50" onClick={() => setMobileMenuOpen(false)}>
+            <motion.div initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", damping: 25 }}
+              className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border/50" onClick={(e) => e.stopPropagation()}>
               <div className="p-4 border-b border-border/50">
                 <p className="font-medium">{user?.full_name || "User"}</p>
                 <p className="text-sm text-muted-foreground">{user?.phone}</p>
+                {user?.is_admin && <span className="inline-block mt-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded">Admin</span>}
               </div>
               <nav className="p-4 space-y-1">
                 {navItems.map((item) => (
-                  <button
-                    key={item.path}
-                    onClick={() => {
-                      navigate(item.path);
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}
-                  >
-                    <item.icon className="w-5 h-5" />
-                    {item.label}
+                  <button key={item.path} onClick={() => { navigate(item.path); setMobileMenuOpen(false); }}
+                    className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}>
+                    <item.icon className="w-5 h-5" /> {item.label}
                   </button>
                 ))}
               </nav>
               <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-border/50">
-                <button
-                  onClick={logout}
-                  className="w-full flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-500/10 rounded-lg"
-                >
-                  <LogOut className="w-4 h-4" />
-                  Logout
+                <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-500/10 rounded-lg">
+                  <LogOut className="w-4 h-4" /> Logout
                 </button>
               </div>
             </motion.div>
@@ -413,14 +353,9 @@ const Layout = ({ children }) => {
       {/* Mobile Bottom Nav */}
       <nav className="md:hidden mobile-nav">
         <div className="flex items-center justify-around py-2">
-          {navItems.slice(0, 4).map((item) => (
-            <button
-              key={item.path}
-              onClick={() => navigate(item.path)}
-              className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-all ${
-                location.pathname === item.path ? "text-primary" : "text-muted-foreground"
-              }`}
-            >
+          {navItems.slice(0, 5).map((item) => (
+            <button key={item.path} onClick={() => navigate(item.path)}
+              className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-all ${location.pathname === item.path ? "text-primary" : "text-muted-foreground"}`}>
               <item.icon className="w-5 h-5" />
               <span className="text-xs">{item.label}</span>
             </button>
@@ -430,9 +365,7 @@ const Layout = ({ children }) => {
 
       {/* Main Content */}
       <main className="md:ml-64 pt-16 md:pt-0 pb-20 md:pb-0 min-h-screen">
-        <div className="p-4 md:p-8">
-          {children}
-        </div>
+        <div className="p-4 md:p-8">{children}</div>
       </main>
     </div>
   );
@@ -445,9 +378,7 @@ const Dashboard = () => {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
+  useEffect(() => { fetchStats(); }, []);
 
   const fetchStats = async () => {
     try {
@@ -469,136 +400,348 @@ const Dashboard = () => {
 
   if (loading) {
     return (
-      <PageTransition>
-        <div className="space-y-6">
-          <div className="h-8 w-48 loading-shimmer rounded" />
-          <div className="bento-grid">
-            <div className="bento-large h-64 loading-shimmer rounded-xl" />
-            <div className="h-32 loading-shimmer rounded-xl" />
-            <div className="h-32 loading-shimmer rounded-xl" />
-          </div>
+      <div className="space-y-6">
+        <div className="h-8 w-48 loading-shimmer rounded" />
+        <div className="bento-grid">
+          <div className="bento-large h-64 loading-shimmer rounded-xl" />
+          <div className="h-32 loading-shimmer rounded-xl" />
+          <div className="h-32 loading-shimmer rounded-xl" />
         </div>
-      </PageTransition>
+      </div>
     );
   }
 
   return (
-    <PageTransition>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold">Welcome back{user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!</h1>
-          <p className="text-muted-foreground">Manage your utility tokens</p>
-        </div>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Welcome back{user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!</h1>
+        <p className="text-muted-foreground">Manage your utility tokens</p>
+      </div>
 
-        {/* Expiring Subscriptions Alert */}
-        {stats?.expiring_subscriptions?.length > 0 && (
-          <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-4" data-testid="expiring-alert">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 bg-orange-500/20 rounded-lg flex items-center justify-center flex-shrink-0">
-                <RefreshCw className="w-5 h-5 text-orange-500" />
-              </div>
-              <div className="flex-1">
-                <h3 className="font-semibold text-orange-500">Subscription Renewal Reminder</h3>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {stats.expiring_subscriptions.length === 1 
-                    ? "You have a subscription expiring soon"
-                    : `You have ${stats.expiring_subscriptions.length} subscriptions expiring soon`}
-                </p>
-                <div className="mt-3 space-y-2">
-                  {stats.expiring_subscriptions.map((sub, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-sm">
-                      <span className="flex items-center gap-2">
-                        <Tv className="w-4 h-4 text-blue-500" />
-                        {sub.provider_code} - {sub.account_number}
-                      </span>
-                      <span className={`font-medium ${sub.days_left <= 1 ? "text-red-500" : "text-orange-500"}`}>
-                        {sub.days_left === 0 ? "Expires today!" : sub.days_left === 1 ? "1 day left" : `${sub.days_left} days left`}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  onClick={() => navigate("/buy?provider=DSTV")}
-                  className="mt-3 px-4 py-2 bg-orange-500 text-white rounded-lg text-sm font-medium hover:bg-orange-600 transition-all"
-                >
-                  Renew Now
-                </button>
-              </div>
+      {/* Expiring Subscriptions Alert */}
+      {stats?.expiring_subscriptions?.length > 0 && (
+        <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-4" data-testid="expiring-alert">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 bg-orange-500/20 rounded-lg flex items-center justify-center flex-shrink-0">
+              <RefreshCw className="w-5 h-5 text-orange-500" />
             </div>
-          </div>
-        )}
-
-        <div className="bento-grid">
-          {/* Balance Card */}
-          <div className="bento-large bg-card border border-border/50 rounded-2xl p-6 relative overflow-hidden" data-testid="balance-card">
-            <div className="absolute inset-0 gradient-primary opacity-30" />
-            <div className="relative z-10">
-              <p className="text-muted-foreground mb-2">Total Spent</p>
-              <h2 className="text-4xl font-bold balance-display mb-4">
-                MWK {(stats?.total_spent || 0).toLocaleString()}
-              </h2>
-              <div className="flex items-center gap-4 text-sm">
-                <div>
-                  <p className="text-muted-foreground">Tokens Purchased</p>
-                  <p className="text-2xl font-semibold">{stats?.total_tokens || 0}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Saved Meters</p>
-                  <p className="text-2xl font-semibold">{stats?.saved_accounts || 0}</p>
-                </div>
+            <div className="flex-1">
+              <h3 className="font-semibold text-orange-500">Subscription Renewal Reminder</h3>
+              <div className="mt-2 space-y-2">
+                {stats.expiring_subscriptions.map((sub, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2">
+                      <Tv className="w-4 h-4 text-blue-500" />
+                      {sub.provider_code} - {sub.account_number}
+                    </span>
+                    <span className={`font-medium ${sub.days_left <= 1 ? "text-red-500" : "text-orange-500"}`}>
+                      {sub.days_left === 0 ? "Expires today!" : `${sub.days_left} days left`}
+                    </span>
+                  </div>
+                ))}
               </div>
-            </div>
-          </div>
-
-          {/* Quick Actions */}
-          {quickActions.map((action, idx) => (
-            <div
-              key={idx}
-              onClick={() => navigate(action.path)}
-              className="quick-action"
-              data-testid={`quick-action-${action.label.toLowerCase()}`}
-            >
-              <div className={`quick-action-icon ${action.color}`}>
-                <action.icon className="w-6 h-6 text-white" />
-              </div>
-              <span className="font-medium">{action.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {/* Recent Transactions */}
-        <div className="bg-card border border-border/50 rounded-2xl p-6" data-testid="recent-transactions">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold">Recent Transactions</h3>
-            <button
-              onClick={() => navigate("/history")}
-              className="text-sm text-primary hover:underline flex items-center gap-1"
-            >
-              View all <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {stats?.recent_transactions?.length > 0 ? (
-            <div className="space-y-3">
-              {stats.recent_transactions.map((tx) => (
-                <TransactionItem key={tx.id} transaction={tx} compact />
-              ))}
-            </div>
-          ) : (
-            <div className="text-center py-8 text-muted-foreground">
-              <History className="w-12 h-12 mx-auto mb-2 opacity-50" />
-              <p>No transactions yet</p>
-              <button
-                onClick={() => navigate("/buy")}
-                className="mt-2 text-primary hover:underline"
-              >
-                Buy your first token
+              <button onClick={() => navigate("/buy?provider=DSTV")} className="mt-3 px-4 py-2 bg-orange-500 text-white rounded-lg text-sm font-medium hover:bg-orange-600 transition-all">
+                Renew Now
               </button>
             </div>
-          )}
+          </div>
+        </div>
+      )}
+
+      <div className="bento-grid">
+        {/* Balance Card */}
+        <div className="bento-large bg-card border border-border/50 rounded-2xl p-6 relative overflow-hidden" data-testid="balance-card">
+          <div className="absolute inset-0 gradient-primary opacity-30" />
+          <div className="relative z-10">
+            <p className="text-muted-foreground mb-2">Total Spent</p>
+            <h2 className="text-4xl font-bold balance-display mb-4">MWK {(stats?.total_spent || 0).toLocaleString()}</h2>
+            <div className="flex items-center gap-4 text-sm">
+              <div>
+                <p className="text-muted-foreground">Tokens Purchased</p>
+                <p className="text-2xl font-semibold">{stats?.total_tokens || 0}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Saved Meters</p>
+                <p className="text-2xl font-semibold">{stats?.saved_accounts || 0}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Actions */}
+        {quickActions.map((action, idx) => (
+          <div key={idx} onClick={() => navigate(action.path)} className="quick-action" data-testid={`quick-action-${action.label.toLowerCase()}`}>
+            <div className={`quick-action-icon ${action.color}`}>
+              <action.icon className="w-6 h-6 text-white" />
+            </div>
+            <span className="font-medium">{action.label}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Recent Transactions */}
+      <div className="bg-card border border-border/50 rounded-2xl p-6" data-testid="recent-transactions">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-lg font-semibold">Recent Transactions</h3>
+          <button onClick={() => navigate("/history")} className="text-sm text-primary hover:underline flex items-center gap-1">
+            View all <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {stats?.recent_transactions?.length > 0 ? (
+          <div className="space-y-3">
+            {stats.recent_transactions.map((tx) => (
+              <TransactionItem key={tx.id} transaction={tx} compact />
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-8 text-muted-foreground">
+            <History className="w-12 h-12 mx-auto mb-2 opacity-50" />
+            <p>No transactions yet</p>
+            <button onClick={() => navigate("/buy")} className="mt-2 text-primary hover:underline">Buy your first token</button>
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+};
+
+// ===================== ADMIN DASHBOARD =====================
+const AdminDashboard = () => {
+  const [analytics, setAnalytics] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState("overview");
+
+  useEffect(() => { fetchAnalytics(); }, []);
+
+  const fetchAnalytics = async () => {
+    try {
+      const response = await api.get("/admin/analytics");
+      setAnalytics(response.data);
+    } catch (error) {
+      toast.error("Failed to load analytics");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="h-8 w-48 loading-shimmer rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map(i => <div key={i} className="h-32 loading-shimmer rounded-xl" />)}
         </div>
       </div>
-    </PageTransition>
+    );
+  }
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Shield className="w-6 h-6 text-primary" /> Admin Dashboard
+          </h1>
+          <p className="text-muted-foreground">Monitor users and services</p>
+        </div>
+        <button onClick={fetchAnalytics} className="flex items-center gap-2 px-4 py-2 bg-muted rounded-lg hover:bg-muted/80">
+          <RefreshCw className="w-4 h-4" /> Refresh
+        </button>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div className="bg-card border border-border/50 rounded-xl p-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-blue-500/20 rounded-xl flex items-center justify-center">
+              <Users className="w-6 h-6 text-blue-500" />
+            </div>
+            <div>
+              <p className="text-muted-foreground text-sm">Total Users</p>
+              <p className="text-2xl font-bold">{analytics?.users?.total || 0}</p>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground mt-2">+{analytics?.users?.new_last_30_days || 0} in last 30 days</p>
+        </div>
+
+        <div className="bg-card border border-border/50 rounded-xl p-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-emerald-500/20 rounded-xl flex items-center justify-center">
+              <TrendingUp className="w-6 h-6 text-emerald-500" />
+            </div>
+            <div>
+              <p className="text-muted-foreground text-sm">Total Revenue</p>
+              <p className="text-2xl font-bold">MWK {(analytics?.revenue?.total || 0).toLocaleString()}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-card border border-border/50 rounded-xl p-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-purple-500/20 rounded-xl flex items-center justify-center">
+              <Activity className="w-6 h-6 text-purple-500" />
+            </div>
+            <div>
+              <p className="text-muted-foreground text-sm">Transactions</p>
+              <p className="text-2xl font-bold">{analytics?.transactions?.total || 0}</p>
+            </div>
+          </div>
+          <p className="text-xs text-emerald-500 mt-2">{analytics?.transactions?.successful || 0} successful</p>
+        </div>
+
+        <div className="bg-card border border-border/50 rounded-xl p-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 bg-yellow-500/20 rounded-xl flex items-center justify-center">
+              <BarChart3 className="w-6 h-6 text-yellow-500" />
+            </div>
+            <div>
+              <p className="text-muted-foreground text-sm">Success Rate</p>
+              <p className="text-2xl font-bold">
+                {analytics?.transactions?.total > 0 
+                  ? Math.round((analytics.transactions.successful / analytics.transactions.total) * 100) 
+                  : 0}%
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-2 border-b border-border/50">
+        {["overview", "users", "transactions"].map(tab => (
+          <button key={tab} onClick={() => setActiveTab(tab)}
+            className={`px-4 py-2 font-medium transition-all ${activeTab === tab ? "text-primary border-b-2 border-primary" : "text-muted-foreground hover:text-foreground"}`}>
+            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab Content */}
+      {activeTab === "overview" && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Service Breakdown */}
+          <div className="bg-card border border-border/50 rounded-xl p-6">
+            <h3 className="font-semibold mb-4">Service Breakdown</h3>
+            {analytics?.service_breakdown?.length > 0 ? (
+              <div className="space-y-3">
+                {analytics.service_breakdown.map((service, idx) => (
+                  <div key={idx} className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                        service._id === "ESCOM" ? "bg-yellow-500/20" :
+                        ["DSTV", "GOTV"].includes(service._id) ? "bg-blue-500/20" : "bg-cyan-500/20"
+                      }`}>
+                        {service._id === "ESCOM" ? <Zap className="w-4 h-4 text-yellow-500" /> :
+                         ["DSTV", "GOTV"].includes(service._id) ? <Tv className="w-4 h-4 text-blue-500" /> :
+                         <Droplets className="w-4 h-4 text-cyan-500" />}
+                      </div>
+                      <div>
+                        <p className="font-medium">{service._id}</p>
+                        <p className="text-xs text-muted-foreground">{service.count} transactions</p>
+                      </div>
+                    </div>
+                    <p className="font-semibold">MWK {service.revenue.toLocaleString()}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">No data yet</p>
+            )}
+          </div>
+
+          {/* Daily Stats */}
+          <div className="bg-card border border-border/50 rounded-xl p-6">
+            <h3 className="font-semibold mb-4">Last 7 Days</h3>
+            {analytics?.daily_stats?.length > 0 ? (
+              <div className="space-y-2">
+                {analytics.daily_stats.map((day, idx) => (
+                  <div key={idx} className="flex items-center justify-between py-2 border-b border-border/30 last:border-0">
+                    <span className="text-muted-foreground">{day.day} ({day.date})</span>
+                    <div className="text-right">
+                      <p className="font-medium">{day.transactions} txns</p>
+                      <p className="text-xs text-muted-foreground">MWK {day.revenue.toLocaleString()}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">No data yet</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "users" && (
+        <div className="bg-card border border-border/50 rounded-xl p-6">
+          <h3 className="font-semibold mb-4">Recent Users</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border/50">
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Name</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Phone</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Joined</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Role</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics?.recent_users?.map((user, idx) => (
+                  <tr key={idx} className="border-b border-border/30 hover:bg-muted/30">
+                    <td className="py-3 px-4">{user.full_name || "—"}</td>
+                    <td className="py-3 px-4 font-mono text-sm">{user.phone}</td>
+                    <td className="py-3 px-4 text-muted-foreground">{new Date(user.created_at).toLocaleDateString()}</td>
+                    <td className="py-3 px-4">
+                      {user.is_admin ? (
+                        <span className="px-2 py-1 bg-primary/20 text-primary text-xs rounded">Admin</span>
+                      ) : (
+                        <span className="px-2 py-1 bg-muted text-muted-foreground text-xs rounded">User</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === "transactions" && (
+        <div className="bg-card border border-border/50 rounded-xl p-6">
+          <h3 className="font-semibold mb-4">Recent Transactions</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-border/50">
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Reference</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Service</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Amount</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Status</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analytics?.recent_transactions?.map((tx, idx) => (
+                  <tr key={idx} className="border-b border-border/30 hover:bg-muted/30">
+                    <td className="py-3 px-4 font-mono text-sm">{tx.reference}</td>
+                    <td className="py-3 px-4">{tx.provider_code}</td>
+                    <td className="py-3 px-4 font-semibold">MWK {tx.amount.toLocaleString()}</td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-1 text-xs rounded ${
+                        tx.status === "success" ? "bg-emerald-500/20 text-emerald-500" :
+                        tx.status === "failed" ? "bg-red-500/20 text-red-500" :
+                        "bg-yellow-500/20 text-yellow-500"
+                      }`}>{tx.status}</span>
+                    </td>
+                    <td className="py-3 px-4 text-muted-foreground">{new Date(tx.created_at).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </motion.div>
   );
 };
 
@@ -610,26 +753,15 @@ const BuyTokenPage = () => {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
-  const [formData, setFormData] = useState({
-    account_number: "",
-    amount: "",
-    location: null,
-    useGPS: false,
-    package: null,
-  });
+  const [formData, setFormData] = useState({ account_number: "", amount: "", location: null, useGPS: false, package: null });
   const [transaction, setTransaction] = useState(null);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
     try {
-      const [providersRes, accountsRes] = await Promise.all([
-        api.get("/providers"),
-        api.get("/accounts"),
-      ]);
+      const [providersRes, accountsRes] = await Promise.all([api.get("/providers"), api.get("/accounts")]);
       setProviders(providersRes.data);
       setSavedAccounts(accountsRes.data);
       
@@ -637,10 +769,7 @@ const BuyTokenPage = () => {
       const providerCode = params.get("provider");
       if (providerCode) {
         const provider = providersRes.data.find((p) => p.code === providerCode);
-        if (provider) {
-          setSelectedProvider(provider);
-          setStep(2);
-        }
+        if (provider) { setSelectedProvider(provider); setStep(2); }
       }
     } catch (error) {
       toast.error("Failed to load data");
@@ -653,32 +782,19 @@ const BuyTokenPage = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const { latitude, longitude } = position.coords;
-          // Find nearest location from provider
-          if (selectedProvider?.locations && selectedProvider.locations.length > 0) {
+          if (selectedProvider?.locations?.length > 0) {
             let nearest = selectedProvider.locations[0];
             let minDist = Infinity;
-            
             selectedProvider.locations.forEach((loc) => {
-              const dist = Math.sqrt(
-                Math.pow(latitude - loc.latitude, 2) + Math.pow(longitude - loc.longitude, 2)
-              );
-              if (dist < minDist) {
-                minDist = dist;
-                nearest = loc;
-              }
+              const dist = Math.sqrt(Math.pow(position.coords.latitude - loc.latitude, 2) + Math.pow(position.coords.longitude - loc.longitude, 2));
+              if (dist < minDist) { minDist = dist; nearest = loc; }
             });
-            
             setFormData((prev) => ({ ...prev, location: nearest, useGPS: true }));
             toast.success(`Location detected: ${nearest.name}`);
           }
         },
-        (error) => {
-          toast.error("Could not get your location");
-        }
+        () => toast.error("Could not get your location")
       );
-    } else {
-      toast.error("Geolocation not supported");
     }
   };
 
@@ -688,23 +804,14 @@ const BuyTokenPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.account_number || !formData.amount) {
-      toast.error("Please fill all required fields");
-      return;
-    }
-
-    if (selectedProvider?.type === "tv" && !formData.package) {
-      toast.error("Please select a package");
-      return;
-    }
-
+    if (!formData.account_number || !formData.amount) { toast.error("Please fill all required fields"); return; }
+    if (selectedProvider?.type === "tv" && !formData.package) { toast.error("Please select a package"); return; }
     setStep(3);
   };
 
   const handleConfirmPayment = async () => {
     setProcessing(true);
     try {
-      // Create transaction
       const txRes = await api.post("/transactions", {
         provider_code: selectedProvider.code,
         account_number: formData.account_number,
@@ -713,33 +820,20 @@ const BuyTokenPage = () => {
         package_name: formData.package?.name || null,
       });
 
-      // Initiate payment
       const payRes = await api.post(`/payments/initiate?transaction_id=${txRes.data.id}`);
       
       if (payRes.data.payment_url) {
-        // Redirect to PayChangu checkout
         toast.success("Redirecting to payment...");
         window.location.href = payRes.data.payment_url;
       } else if (payRes.data.success && payRes.data.transaction) {
-        // Demo mode - instant success
         setTransaction(payRes.data.transaction);
         setStep(4);
         toast.success("Payment successful!");
-      } else {
-        toast.error("Payment initiation failed");
       }
     } catch (error) {
       toast.error(error.response?.data?.detail || "Payment failed");
       setProcessing(false);
     }
-  };
-
-  const selectSavedAccount = (account) => {
-    setFormData((prev) => ({
-      ...prev,
-      account_number: account.account_number,
-      location: account.location,
-    }));
   };
 
   const getProviderIcon = (provider) => {
@@ -756,726 +850,261 @@ const BuyTokenPage = () => {
     return "bg-gray-500/20";
   };
 
-  const getAccountLabel = (provider) => {
-    if (provider?.account_label) return provider.account_label;
-    if (provider?.type === "tv") return "Smart Card / IUC Number";
-    return "Meter Number";
-  };
-
-  if (loading) {
-    return (
-      <PageTransition>
-        <div className="space-y-6">
-          <div className="h-8 w-48 loading-shimmer rounded" />
-          <div className="grid grid-cols-2 gap-4">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-32 loading-shimmer rounded-xl" />
-            ))}
-          </div>
-        </div>
-      </PageTransition>
-    );
-  }
+  if (loading) return <div className="space-y-6"><div className="h-8 w-48 loading-shimmer rounded" /></div>;
 
   return (
-    <PageTransition>
-      <div className="max-w-2xl mx-auto">
-        {/* Progress Steps */}
-        <div className="flex items-center gap-2 mb-8">
-          {["Provider", "Details", "Confirm", "Done"].map((label, idx) => (
-            <React.Fragment key={idx}>
-              <div className={`flex items-center gap-2 ${step > idx ? "text-primary" : "text-muted-foreground"}`}>
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                  step > idx ? "bg-primary text-white" : step === idx + 1 ? "bg-primary/20 text-primary" : "bg-muted"
-                }`}>
-                  {step > idx + 1 ? <Check className="w-4 h-4" /> : idx + 1}
-                </div>
-                <span className="hidden sm:inline text-sm">{label}</span>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto">
+      {/* Progress */}
+      <div className="flex items-center gap-2 mb-8">
+        {["Provider", "Details", "Confirm", "Done"].map((label, idx) => (
+          <React.Fragment key={idx}>
+            <div className={`flex items-center gap-2 ${step > idx ? "text-primary" : "text-muted-foreground"}`}>
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${step > idx ? "bg-primary text-white" : step === idx + 1 ? "bg-primary/20 text-primary" : "bg-muted"}`}>
+                {step > idx + 1 ? <Check className="w-4 h-4" /> : idx + 1}
               </div>
-              {idx < 3 && <div className={`flex-1 h-0.5 ${step > idx + 1 ? "bg-primary" : "bg-muted"}`} />}
-            </React.Fragment>
-          ))}
-        </div>
-
-        {/* Step 1: Select Provider */}
-        {step === 1 && (
-          <div className="space-y-6">
-            <h2 className="text-xl font-semibold">Select Service Provider</h2>
-            
-            {/* Group by type */}
-            <div className="space-y-6">
-              {/* Electricity */}
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
-                  <Zap className="w-4 h-4 text-yellow-500" /> Electricity
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {providers.filter(p => p.type === "electricity").map((provider) => (
-                    <button
-                      key={provider.code}
-                      onClick={() => {
-                        setSelectedProvider(provider);
-                        setFormData(prev => ({ ...prev, package: null, amount: "" }));
-                        setStep(2);
-                      }}
-                      className="provider-card electricity p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all"
-                      data-testid={`provider-${provider.code}`}
-                    >
-                      <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-yellow-500/20">
-                        <Zap className="w-6 h-6 text-yellow-500" />
-                      </div>
-                      <h3 className="font-semibold mb-1">{provider.code}</h3>
-                      <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Water */}
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
-                  <Droplets className="w-4 h-4 text-cyan-500" /> Water
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {providers.filter(p => p.type === "water").map((provider) => (
-                    <button
-                      key={provider.code}
-                      onClick={() => {
-                        setSelectedProvider(provider);
-                        setFormData(prev => ({ ...prev, package: null, amount: "" }));
-                        setStep(2);
-                      }}
-                      className="provider-card water p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all"
-                      data-testid={`provider-${provider.code}`}
-                    >
-                      <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-cyan-500/20">
-                        <Droplets className="w-6 h-6 text-cyan-500" />
-                      </div>
-                      <h3 className="font-semibold mb-1">{provider.code}</h3>
-                      <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* TV Services */}
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
-                  <Tv className="w-4 h-4 text-blue-500" /> TV Subscriptions
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {providers.filter(p => p.type === "tv").map((provider) => (
-                    <button
-                      key={provider.code}
-                      onClick={() => {
-                        setSelectedProvider(provider);
-                        setFormData(prev => ({ ...prev, package: null, amount: "" }));
-                        setStep(2);
-                      }}
-                      className="provider-card p-6 bg-card border border-border/50 rounded-xl text-left hover:border-blue-500/50 transition-all relative overflow-hidden"
-                      data-testid={`provider-${provider.code}`}
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-blue-500/5 to-transparent" />
-                      <div className="relative z-10">
-                        <div className="w-12 h-12 rounded-xl flex items-center justify-center mb-4 bg-blue-500/20">
-                          <Tv className="w-6 h-6 text-blue-500" />
-                        </div>
-                        <h3 className="font-semibold mb-1">{provider.code}</h3>
-                        <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
-                        {provider.packages && (
-                          <p className="text-xs text-blue-400 mt-2">{provider.packages.length} packages available</p>
-                        )}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <span className="hidden sm:inline text-sm">{label}</span>
             </div>
-          </div>
-        )}
-
-        {/* Step 2: Enter Details */}
-        {step === 2 && selectedProvider && (
-          <div className="space-y-6">
-            <button
-              onClick={() => {
-                setStep(1);
-                setSelectedProvider(null);
-                setFormData({ account_number: "", amount: "", location: null, useGPS: false, package: null });
-              }}
-              className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="w-4 h-4" /> Back
-            </button>
-
-            <div className="flex items-center gap-4">
-              <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${getProviderColor(selectedProvider)}`}>
-                {getProviderIcon(selectedProvider)}
-              </div>
-              <div>
-                <h2 className="text-xl font-semibold">{selectedProvider.code}</h2>
-                <p className="text-sm text-muted-foreground">{selectedProvider.name}</p>
-              </div>
-            </div>
-
-            {/* Saved Accounts */}
-            {savedAccounts.filter((a) => a.provider_code === selectedProvider.code).length > 0 && (
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground mb-2">Saved {selectedProvider.type === "tv" ? "Accounts" : "Meters"}</h3>
-                <div className="flex flex-wrap gap-2">
-                  {savedAccounts
-                    .filter((a) => a.provider_code === selectedProvider.code)
-                    .map((account) => (
-                      <button
-                        key={account.id}
-                        onClick={() => selectSavedAccount(account)}
-                        className={`px-4 py-2 rounded-lg border text-sm transition-all ${
-                          formData.account_number === account.account_number
-                            ? "bg-primary/20 border-primary text-primary"
-                            : "bg-card border-border hover:border-primary/50"
-                        }`}
-                      >
-                        {account.nickname || account.account_number}
-                      </button>
-                    ))}
-                </div>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium mb-2">{getAccountLabel(selectedProvider)}</label>
-                <input
-                  type="text"
-                  value={formData.account_number}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, account_number: e.target.value }))}
-                  placeholder={`Enter ${getAccountLabel(selectedProvider).toLowerCase()}`}
-                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                  data-testid="meter-input"
-                />
-              </div>
-
-              {/* Package Selection for TV */}
-              {selectedProvider.type === "tv" && selectedProvider.packages && (
-                <div>
-                  <label className="block text-sm font-medium mb-2">Select Package</label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {selectedProvider.packages.map((pkg) => (
-                      <button
-                        key={pkg.code}
-                        type="button"
-                        onClick={() => handleSelectPackage(pkg)}
-                        className={`p-4 rounded-xl border text-left transition-all ${
-                          formData.package?.code === pkg.code
-                            ? "bg-blue-500/20 border-blue-500 text-blue-400"
-                            : "bg-card border-border hover:border-blue-500/50"
-                        }`}
-                        data-testid={`package-${pkg.code}`}
-                      >
-                        <p className="font-medium">{pkg.name}</p>
-                        <p className="text-lg font-bold mt-1">MWK {pkg.price.toLocaleString()}</p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Amount for non-TV providers */}
-              {selectedProvider.type !== "tv" && (
-                <div>
-                  <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
-                  <input
-                    type="number"
-                    value={formData.amount}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
-                    placeholder="Enter amount"
-                    min="100"
-                    step="100"
-                    className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                    data-testid="amount-input"
-                  />
-                  <div className="flex flex-wrap gap-2 mt-2">
-                    {[1000, 2000, 5000, 10000].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))}
-                        className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all"
-                      >
-                        MWK {amt.toLocaleString()}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Location for utilities (not TV) */}
-              {selectedProvider.type !== "tv" && selectedProvider.locations && selectedProvider.locations.length > 0 && (
-                <div>
-                  <label className="block text-sm font-medium mb-2">Location</label>
-                  <div className="flex gap-2 mb-2">
-                    <button
-                      type="button"
-                      onClick={handleGetLocation}
-                      className="flex items-center gap-2 px-4 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all"
-                    >
-                      <MapPin className="w-4 h-4" />
-                      Detect Location
-                    </button>
-                  </div>
-                  <select
-                    value={formData.location?.code || ""}
-                    onChange={(e) => {
-                      const loc = selectedProvider.locations.find((l) => l.code === e.target.value);
-                      setFormData((prev) => ({ ...prev, location: loc, useGPS: false }));
-                    }}
-                    className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                    data-testid="location-select"
-                  >
-                    <option value="">Select location manually</option>
-                    {selectedProvider.locations.map((loc) => (
-                      <option key={loc.code} value={loc.code}>{loc.name}</option>
-                    ))}
-                  </select>
-                  {formData.location && (
-                    <p className="text-sm text-emerald-500 mt-2 flex items-center gap-1">
-                      <MapPin className="w-4 h-4" />
-                      {formData.useGPS ? "GPS: " : ""}{formData.location.name}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all"
-                data-testid="continue-btn"
-              >
-                Continue
-              </button>
-            </form>
-          </div>
-        )}
-
-        {/* Step 3: Confirmation */}
-        {step === 3 && (
-          <div className="space-y-6">
-            <button
-              onClick={() => setStep(2)}
-              className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
-            >
-              <ArrowLeft className="w-4 h-4" /> Back
-            </button>
-
-            <h2 className="text-xl font-semibold">Confirm Purchase</h2>
-
-            <div className="bg-card border border-border/50 rounded-2xl p-6 space-y-4">
-              <div className="flex justify-between items-center pb-4 border-b border-border/50">
-                <span className="text-muted-foreground">Provider</span>
-                <span className="font-medium">{selectedProvider.code}</span>
-              </div>
-              <div className="flex justify-between items-center pb-4 border-b border-border/50">
-                <span className="text-muted-foreground">{getAccountLabel(selectedProvider)}</span>
-                <span className="font-mono">{formData.account_number}</span>
-              </div>
-              {formData.package && (
-                <div className="flex justify-between items-center pb-4 border-b border-border/50">
-                  <span className="text-muted-foreground">Package</span>
-                  <span className="text-blue-400">{formData.package.name}</span>
-                </div>
-              )}
-              {formData.location && (
-                <div className="flex justify-between items-center pb-4 border-b border-border/50">
-                  <span className="text-muted-foreground">Location</span>
-                  <span>{formData.location.name}</span>
-                </div>
-              )}
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Amount</span>
-                <span className="text-2xl font-bold text-primary">MWK {parseFloat(formData.amount).toLocaleString()}</span>
-              </div>
-            </div>
-
-            <button
-              onClick={handleConfirmPayment}
-              disabled={processing}
-              className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-              data-testid="confirm-payment-btn"
-            >
-              {processing ? (
-                <>
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                  Processing...
-                </>
-              ) : (
-                <>
-                  <CreditCard className="w-5 h-5" />
-                  Pay Now
-                </>
-              )}
-            </button>
-          </div>
-        )}
-
-        {/* Step 4: Success */}
-        {step === 4 && transaction && (
-          <div className="text-center space-y-6">
-            <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
-              <Check className="w-10 h-10 text-emerald-500" />
-            </div>
-
-            <div>
-              <h2 className="text-2xl font-bold mb-2">Payment Successful!</h2>
-              <p className="text-muted-foreground">
-                {selectedProvider?.type === "tv" ? "Your subscription has been renewed" : "Your token has been generated"}
-              </p>
-            </div>
-
-            <div className="token-card rounded-2xl p-6 space-y-4">
-              <div className="text-center">
-                <p className="text-sm text-muted-foreground mb-2">
-                  {selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}
-                </p>
-                <p className="token-value" data-testid="token-value">{transaction.token}</p>
-              </div>
-              {transaction.token_units && (
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">{selectedProvider?.type === "tv" ? "Days" : "Units"}</span>
-                  <span className="font-medium">{transaction.token_units}</span>
-                </div>
-              )}
-              <div className="flex justify-between text-sm">
-                <span className="text-muted-foreground">Reference</span>
-                <span className="font-mono text-xs">{transaction.reference}</span>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(transaction.token);
-                  toast.success("Token copied to clipboard!");
-                }}
-                className="flex-1 py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2"
-                data-testid="copy-token-btn"
-              >
-                <Copy className="w-4 h-4" />
-                Copy
-              </button>
-              <button
-                onClick={() => navigate(`/history?share=${transaction.id}`)}
-                className="flex-1 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
-                data-testid="share-token-btn"
-              >
-                <Share2 className="w-4 h-4" />
-                Share
-              </button>
-            </div>
-
-            <button
-              onClick={() => navigate("/")}
-              className="text-primary hover:underline"
-            >
-              Back to Dashboard
-            </button>
-          </div>
-        )}
+            {idx < 3 && <div className={`flex-1 h-0.5 ${step > idx + 1 ? "bg-primary" : "bg-muted"}`} />}
+          </React.Fragment>
+        ))}
       </div>
-    </PageTransition>
-  );
-};
 
-// ===================== PAYMENT CALLBACK PAGE =====================
-const PaymentCallbackPage = () => {
-  const [status, setStatus] = useState("checking");
-  const [transaction, setTransaction] = useState(null);
-  const navigate = useNavigate();
-  const { user } = useAuth();
-
-  useEffect(() => {
-    checkPaymentStatus();
-  }, []);
-
-  const checkPaymentStatus = async () => {
-    const params = new URLSearchParams(window.location.search);
-    const txId = params.get("tx");
-    const payStatus = params.get("status");
-    
-    console.log("Payment callback - txId:", txId, "status:", payStatus);
-    
-    if (!txId) {
-      // No transaction ID, check if status indicates success
-      if (payStatus === "successful" || payStatus === "success") {
-        setStatus("success");
-      } else {
-        setStatus("error");
-      }
-      return;
-    }
-
-    try {
-      // Use public status endpoint (no auth required)
-      let attempts = 0;
-      const maxAttempts = 10;
-      
-      const pollStatus = async () => {
-        try {
-          // Try public endpoint first (no auth required)
-          const response = await axios.get(`${API}/transactions/status/${txId}`);
-          const tx = response.data;
+      {/* Step 1: Select Provider */}
+      {step === 1 && (
+        <div className="space-y-6">
+          <h2 className="text-xl font-semibold">Select Service Provider</h2>
           
-          console.log("Transaction status:", tx.status);
-          
-          if (tx.status === "success") {
-            setTransaction(tx);
-            setStatus("success");
-            return true;
-          } else if (tx.status === "failed") {
-            setStatus("failed");
-            return true;
-          } else if (attempts >= maxAttempts) {
-            // Check query param status as fallback
-            if (payStatus === "successful" || payStatus === "success") {
-              setTransaction(tx);
-              setStatus("success");
-            } else {
-              setStatus("pending");
-            }
-            return true;
-          }
-          
-          attempts++;
-          return false;
-        } catch (error) {
-          console.log("Public endpoint error:", error.message);
-          
-          // If public endpoint fails, check URL status param
-          if (attempts >= maxAttempts) {
-            if (payStatus === "successful" || payStatus === "success") {
-              setStatus("success");
-            } else if (payStatus === "failed" || payStatus === "cancelled") {
-              setStatus("failed");
-            } else {
-              setStatus("pending");
-            }
-            return true;
-          }
-          attempts++;
-          return false;
-        }
-      };
-
-      // Initial check
-      const done = await pollStatus();
-      if (!done) {
-        // Poll every 2 seconds
-        const interval = setInterval(async () => {
-          const finished = await pollStatus();
-          if (finished) {
-            clearInterval(interval);
-          }
-        }, 2000);
-        
-        // Cleanup after 20 seconds
-        setTimeout(() => {
-          clearInterval(interval);
-          // If still checking, use URL status
-          if (status === "checking") {
-            if (payStatus === "successful" || payStatus === "success") {
-              setStatus("success");
-            } else {
-              setStatus("pending");
-            }
-          }
-        }, 20000);
-      }
-    } catch (error) {
-      console.error("Payment status check error:", error);
-      // Check URL status param as last resort
-      if (payStatus === "successful" || payStatus === "success") {
-        setStatus("success");
-      } else {
-        setStatus("error");
-      }
-    }
-  };
-
-  const handleGoToDashboard = () => {
-    if (user) {
-      navigate("/");
-    } else {
-      navigate("/login");
-    }
-  };
-
-  return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md text-center space-y-6"
-      >
-        {status === "checking" && (
-          <>
-            <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" />
-            <h2 className="text-xl font-semibold text-foreground">Verifying Payment...</h2>
-            <p className="text-muted-foreground">Please wait while we confirm your payment</p>
-          </>
-        )}
-
-        {status === "success" && (
-          <>
-            <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto">
-              <Check className="w-10 h-10 text-emerald-500" />
-            </div>
-            <h2 className="text-2xl font-bold text-foreground">Payment Successful!</h2>
-            {transaction?.token ? (
-              <div className="token-card rounded-2xl p-6 space-y-4">
-                <div className="text-center">
-                  <p className="text-sm text-muted-foreground mb-2">Your Token</p>
-                  <p className="token-value">{transaction.token}</p>
-                </div>
-                {transaction.token_units && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Units</span>
-                    <span className="font-medium text-foreground">{transaction.token_units}</span>
-                  </div>
-                )}
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => {
-                      navigator.clipboard.writeText(transaction.token);
-                      toast.success("Token copied!");
-                    }}
-                    className="flex-1 py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 flex items-center justify-center gap-2 text-foreground"
-                  >
-                    <Copy className="w-4 h-4" />
-                    Copy
-                  </button>
-                  {user && (
-                    <button
-                      onClick={() => navigate(`/history?share=${transaction.id}`)}
-                      className="flex-1 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 flex items-center justify-center gap-2"
-                    >
-                      <Share2 className="w-4 h-4" />
-                      Share
+          {["electricity", "water", "tv"].map(type => {
+            const typeProviders = providers.filter(p => p.type === type);
+            if (typeProviders.length === 0) return null;
+            return (
+              <div key={type}>
+                <h3 className="text-sm font-medium text-muted-foreground mb-3 flex items-center gap-2">
+                  {type === "electricity" && <><Zap className="w-4 h-4 text-yellow-500" /> Electricity</>}
+                  {type === "water" && <><Droplets className="w-4 h-4 text-cyan-500" /> Water</>}
+                  {type === "tv" && <><Tv className="w-4 h-4 text-blue-500" /> TV Subscriptions</>}
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {typeProviders.map((provider) => (
+                    <button key={provider.code} onClick={() => { setSelectedProvider(provider); setFormData(prev => ({ ...prev, package: null, amount: "" })); setStep(2); }}
+                      className="p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all" data-testid={`provider-${provider.code}`}>
+                      <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${getProviderColor(provider)}`}>
+                        {getProviderIcon(provider)}
+                      </div>
+                      <h3 className="font-semibold mb-1">{provider.code}</h3>
+                      <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
+                      {provider.packages && <p className="text-xs text-blue-400 mt-2">{provider.packages.length} packages</p>}
                     </button>
-                  )}
+                  ))}
                 </div>
               </div>
-            ) : (
-              <p className="text-muted-foreground">Your payment was successful! Check your history for the token details.</p>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Step 2: Enter Details */}
+      {step === 2 && selectedProvider && (
+        <div className="space-y-6">
+          <button onClick={() => { setStep(1); setSelectedProvider(null); setFormData({ account_number: "", amount: "", location: null, useGPS: false, package: null }); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="w-4 h-4" /> Back
+          </button>
+
+          <div className="flex items-center gap-4">
+            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${getProviderColor(selectedProvider)}`}>
+              {getProviderIcon(selectedProvider)}
+            </div>
+            <div>
+              <h2 className="text-xl font-semibold">{selectedProvider.code}</h2>
+              <p className="text-sm text-muted-foreground">{selectedProvider.name}</p>
+            </div>
+          </div>
+
+          {/* Saved Accounts */}
+          {savedAccounts.filter((a) => a.provider_code === selectedProvider.code).length > 0 && (
+            <div>
+              <h3 className="text-sm font-medium text-muted-foreground mb-2">Saved Accounts</h3>
+              <div className="flex flex-wrap gap-2">
+                {savedAccounts.filter((a) => a.provider_code === selectedProvider.code).map((account) => (
+                  <button key={account.id} onClick={() => setFormData((prev) => ({ ...prev, account_number: account.account_number, location: account.location }))}
+                    className={`px-4 py-2 rounded-lg border text-sm transition-all ${formData.account_number === account.account_number ? "bg-primary/20 border-primary text-primary" : "bg-card border-border hover:border-primary/50"}`}>
+                    {account.nickname || account.account_number}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium mb-2">{selectedProvider.account_label || "Meter Number"}</label>
+              <input type="text" value={formData.account_number} onChange={(e) => setFormData((prev) => ({ ...prev, account_number: e.target.value }))}
+                placeholder={`Enter ${(selectedProvider.account_label || "meter number").toLowerCase()}`}
+                className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="meter-input" />
+            </div>
+
+            {/* Package Selection for TV */}
+            {selectedProvider.type === "tv" && selectedProvider.packages && (
+              <div>
+                <label className="block text-sm font-medium mb-2">Select Package</label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {selectedProvider.packages.map((pkg) => (
+                    <button key={pkg.code} type="button" onClick={() => handleSelectPackage(pkg)}
+                      className={`p-4 rounded-xl border text-left transition-all ${formData.package?.code === pkg.code ? "bg-blue-500/20 border-blue-500 text-blue-400" : "bg-card border-border hover:border-blue-500/50"}`} data-testid={`package-${pkg.code}`}>
+                      <p className="font-medium">{pkg.name}</p>
+                      <p className="text-lg font-bold mt-1">MWK {pkg.price.toLocaleString()}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
-            <button
-              onClick={handleGoToDashboard}
-              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-            >
-              {user ? "Go to Dashboard" : "Login to View Dashboard"}
-            </button>
-          </>
-        )}
 
-        {status === "failed" && (
-          <>
-            <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
-              <X className="w-10 h-10 text-red-500" />
-            </div>
-            <h2 className="text-2xl font-bold text-foreground">Payment Failed</h2>
-            <p className="text-muted-foreground">Your payment could not be processed. Please try again.</p>
-            <button
-              onClick={() => user ? navigate("/buy") : navigate("/login")}
-              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-            >
-              {user ? "Try Again" : "Login & Try Again"}
-            </button>
-          </>
-        )}
+            {/* Amount for utilities */}
+            {selectedProvider.type !== "tv" && (
+              <div>
+                <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
+                <input type="number" value={formData.amount} onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
+                  placeholder="Enter amount" min="100" step="100"
+                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="amount-input" />
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {[1000, 2000, 5000, 10000].map((amt) => (
+                    <button key={amt} type="button" onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))} className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all">
+                      MWK {amt.toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-        {status === "pending" && (
-          <>
-            <div className="w-20 h-20 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto">
-              <RefreshCw className="w-10 h-10 text-yellow-500" />
-            </div>
-            <h2 className="text-2xl font-bold text-foreground">Payment Pending</h2>
-            <p className="text-muted-foreground">Your payment is being processed. Check your history for updates.</p>
-            <button
-              onClick={handleGoToDashboard}
-              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-            >
-              {user ? "View History" : "Login to View History"}
-            </button>
-          </>
-        )}
+            {/* Location */}
+            {selectedProvider.type !== "tv" && selectedProvider.locations?.length > 0 && (
+              <div>
+                <label className="block text-sm font-medium mb-2">Location</label>
+                <div className="flex gap-2 mb-2">
+                  <button type="button" onClick={handleGetLocation} className="flex items-center gap-2 px-4 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">
+                    <MapPin className="w-4 h-4" /> Detect Location
+                  </button>
+                </div>
+                <select value={formData.location?.code || ""} onChange={(e) => { const loc = selectedProvider.locations.find((l) => l.code === e.target.value); setFormData((prev) => ({ ...prev, location: loc, useGPS: false })); }}
+                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="location-select">
+                  <option value="">Select location</option>
+                  {selectedProvider.locations.map((loc) => <option key={loc.code} value={loc.code}>{loc.name}</option>)}
+                </select>
+                {formData.location && <p className="text-sm text-emerald-500 mt-2 flex items-center gap-1"><MapPin className="w-4 h-4" />{formData.useGPS ? "GPS: " : ""}{formData.location.name}</p>}
+              </div>
+            )}
 
-        {status === "error" && (
-          <>
-            <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto">
-              <X className="w-10 h-10 text-red-500" />
+            <button type="submit" className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all" data-testid="continue-btn">Continue</button>
+          </form>
+        </div>
+      )}
+
+      {/* Step 3: Confirmation */}
+      {step === 3 && (
+        <div className="space-y-6">
+          <button onClick={() => setStep(2)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Back</button>
+          <h2 className="text-xl font-semibold">Confirm Purchase</h2>
+
+          <div className="bg-card border border-border/50 rounded-2xl p-6 space-y-4">
+            <div className="flex justify-between items-center pb-4 border-b border-border/50">
+              <span className="text-muted-foreground">Provider</span>
+              <span className="font-medium">{selectedProvider.code}</span>
             </div>
-            <h2 className="text-2xl font-bold text-foreground">Something Went Wrong</h2>
-            <p className="text-muted-foreground">We couldn't verify your payment status. Please check your transaction history.</p>
-            <button
-              onClick={handleGoToDashboard}
-              className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90"
-            >
-              {user ? "Go to Dashboard" : "Login"}
-            </button>
-          </>
-        )}
-      </motion.div>
-    </div>
+            <div className="flex justify-between items-center pb-4 border-b border-border/50">
+              <span className="text-muted-foreground">{selectedProvider.account_label || "Meter Number"}</span>
+              <span className="font-mono">{formData.account_number}</span>
+            </div>
+            {formData.package && (
+              <div className="flex justify-between items-center pb-4 border-b border-border/50">
+                <span className="text-muted-foreground">Package</span>
+                <span className="text-blue-400">{formData.package.name}</span>
+              </div>
+            )}
+            {formData.location && (
+              <div className="flex justify-between items-center pb-4 border-b border-border/50">
+                <span className="text-muted-foreground">Location</span>
+                <span>{formData.location.name}</span>
+              </div>
+            )}
+            <div className="flex justify-between items-center">
+              <span className="text-muted-foreground">Amount</span>
+              <span className="text-2xl font-bold text-primary">MWK {parseFloat(formData.amount).toLocaleString()}</span>
+            </div>
+          </div>
+
+          <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
+            {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
+          </button>
+        </div>
+      )}
+
+      {/* Step 4: Success */}
+      {step === 4 && transaction && (
+        <div className="text-center space-y-6">
+          <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto"><Check className="w-10 h-10 text-emerald-500" /></div>
+          <div>
+            <h2 className="text-2xl font-bold mb-2">Payment Successful!</h2>
+            <p className="text-muted-foreground">{selectedProvider?.type === "tv" ? "Your subscription has been renewed" : "Your token has been generated"}</p>
+          </div>
+
+          <div className="token-card rounded-2xl p-6 space-y-4">
+            <div className="text-center">
+              <p className="text-sm text-muted-foreground mb-2">{selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}</p>
+              <p className="token-value" data-testid="token-value">{transaction.token}</p>
+            </div>
+            {transaction.token_units && (
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">{selectedProvider?.type === "tv" ? "Days" : "Units"}</span>
+                <span className="font-medium">{transaction.token_units}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Reference</span>
+              <span className="font-mono text-xs">{transaction.reference}</span>
+            </div>
+          </div>
+
+          <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
+            <Copy className="w-4 h-4" /> Copy Token
+          </button>
+
+          <button onClick={() => navigate("/")} className="text-primary hover:underline">Back to Dashboard</button>
+        </div>
+      )}
+    </motion.div>
   );
 };
 
 // ===================== TRANSACTION ITEM =====================
-const TransactionItem = ({ transaction, compact = false, onShare }) => {
-  const statusColors = {
-    pending: "status-pending",
-    success: "status-success",
-    failed: "status-failed",
-  };
+const TransactionItem = ({ transaction, compact = false }) => {
+  const statusColors = { pending: "status-pending", success: "status-success", failed: "status-failed" };
 
   const getIcon = () => {
-    if (transaction.provider_code === "ESCOM") {
-      return <Zap className="w-5 h-5 text-yellow-500" />;
-    } else if (["DSTV", "GOTV"].includes(transaction.provider_code)) {
-      return <Tv className="w-5 h-5 text-blue-500" />;
-    } else {
-      return <Droplets className="w-5 h-5 text-cyan-500" />;
-    }
+    if (transaction.provider_code === "ESCOM") return <Zap className="w-5 h-5 text-yellow-500" />;
+    if (["DSTV", "GOTV"].includes(transaction.provider_code)) return <Tv className="w-5 h-5 text-blue-500" />;
+    return <Droplets className="w-5 h-5 text-cyan-500" />;
   };
 
   const getIconBg = () => {
-    if (transaction.provider_code === "ESCOM") {
-      return "bg-yellow-500/20";
-    } else if (["DSTV", "GOTV"].includes(transaction.provider_code)) {
-      return "bg-blue-500/20";
-    } else {
-      return "bg-cyan-500/20";
-    }
+    if (transaction.provider_code === "ESCOM") return "bg-yellow-500/20";
+    if (["DSTV", "GOTV"].includes(transaction.provider_code)) return "bg-blue-500/20";
+    return "bg-cyan-500/20";
   };
 
   return (
     <div className={`flex items-center gap-4 ${compact ? "py-3" : "p-4 bg-card border border-border/50 rounded-xl"}`}>
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${getIconBg()}`}>
-        {getIcon()}
-      </div>
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${getIconBg()}`}>{getIcon()}</div>
       <div className="flex-1 min-w-0">
         <p className="font-medium truncate">{transaction.provider_code}</p>
         <p className="text-sm text-muted-foreground truncate">{transaction.account_number}</p>
       </div>
       <div className="text-right">
         <p className="font-semibold">MWK {transaction.amount.toLocaleString()}</p>
-        <span className={`inline-block px-2 py-0.5 text-xs rounded-full ${statusColors[transaction.status]}`}>
-          {transaction.status}
-        </span>
+        <span className={`inline-block px-2 py-0.5 text-xs rounded-full ${statusColors[transaction.status]}`}>{transaction.status}</span>
       </div>
-      {onShare && transaction.token && (
-        <button
-          onClick={() => onShare(transaction)}
-          className="p-2 hover:bg-muted rounded-lg transition-all"
-        >
-          <Share2 className="w-4 h-4" />
+      {transaction.token && (
+        <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="p-2 hover:bg-muted rounded-lg transition-all">
+          <Copy className="w-4 h-4" />
         </button>
       )}
     </div>
@@ -1486,29 +1115,13 @@ const TransactionItem = ({ transaction, compact = false, onShare }) => {
 const HistoryPage = () => {
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [shareModal, setShareModal] = useState(null);
 
-  useEffect(() => {
-    fetchTransactions();
-    
-    const params = new URLSearchParams(window.location.search);
-    const shareId = params.get("share");
-    if (shareId) {
-      // Will open share modal when transactions load
-    }
-  }, []);
+  useEffect(() => { fetchTransactions(); }, []);
 
   const fetchTransactions = async () => {
     try {
       const response = await api.get("/transactions");
       setTransactions(response.data);
-      
-      const params = new URLSearchParams(window.location.search);
-      const shareId = params.get("share");
-      if (shareId) {
-        const tx = response.data.find((t) => t.id === shareId);
-        if (tx) setShareModal(tx);
-      }
     } catch (error) {
       toast.error("Failed to load transactions");
     } finally {
@@ -1516,183 +1129,325 @@ const HistoryPage = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <PageTransition>
-        <div className="space-y-4">
-          <div className="h-8 w-48 loading-shimmer rounded" />
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-20 loading-shimmer rounded-xl" />
-          ))}
-        </div>
-      </PageTransition>
-    );
-  }
+  if (loading) return <div className="space-y-4"><div className="h-8 w-48 loading-shimmer rounded" />{[1, 2, 3].map((i) => <div key={i} className="h-20 loading-shimmer rounded-xl" />)}</div>;
 
   return (
-    <PageTransition>
-      <div className="space-y-6">
-        <h1 className="text-2xl font-bold">Transaction History</h1>
-
-        {transactions.length > 0 ? (
-          <div className="space-y-3">
-            {transactions.map((tx) => (
-              <TransactionItem
-                key={tx.id}
-                transaction={tx}
-                onShare={(t) => setShareModal(t)}
-              />
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-12">
-            <History className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
-            <p className="text-muted-foreground">No transactions yet</p>
-          </div>
-        )}
-
-        {/* Share Modal */}
-        <AnimatePresence>
-          {shareModal && (
-            <ShareModal
-              transaction={shareModal}
-              onClose={() => {
-                setShareModal(null);
-                window.history.replaceState({}, "", "/history");
-              }}
-            />
-          )}
-        </AnimatePresence>
-      </div>
-    </PageTransition>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <h1 className="text-2xl font-bold">Transaction History</h1>
+      {transactions.length > 0 ? (
+        <div className="space-y-3">{transactions.map((tx) => <TransactionItem key={tx.id} transaction={tx} />)}</div>
+      ) : (
+        <div className="text-center py-12"><History className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" /><p className="text-muted-foreground">No transactions yet</p></div>
+      )}
+    </motion.div>
   );
 };
 
-// ===================== SHARE MODAL =====================
-const ShareModal = ({ transaction, onClose }) => {
-  const [method, setMethod] = useState("sms");
-  const [recipient, setRecipient] = useState("");
-  const [loading, setLoading] = useState(false);
+// ===================== METER MONITORING DASHBOARD =====================
+const MeterDashboard = () => {
+  const [meters, setMeters] = useState([]);
+  const [selectedMeter, setSelectedMeter] = useState(null);
+  const [meterData, setMeterData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const navigate = useNavigate();
 
-  const handleShare = async () => {
-    if (!recipient) {
-      toast.error(`Please enter ${method === "sms" ? "phone number" : "email address"}`);
-      return;
-    }
+  useEffect(() => { fetchMeters(); }, []);
 
-    setLoading(true);
+  const fetchMeters = async () => {
     try {
-      await api.post("/share-token", {
-        transaction_id: transaction.id,
-        method,
-        recipient,
-      });
-      toast.success(`Token shared via ${method.toUpperCase()}!`);
-      onClose();
+      const response = await api.get("/meters/list");
+      setMeters(response.data.meters || []);
+      if (response.data.meters?.length > 0) {
+        loadMeterDetails(response.data.meters[0]);
+      }
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to share token");
+      console.error("Failed to load meters:", error);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="modal-backdrop flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        className="bg-card border border-border/50 rounded-2xl w-full max-w-md p-6"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-semibold">Share Token</h2>
-          <button onClick={onClose} className="p-2 hover:bg-muted rounded-lg">
-            <X className="w-5 h-5" />
+  const loadMeterDetails = async (meter) => {
+    setSelectedMeter(meter);
+    setDetailLoading(true);
+    try {
+      const response = await api.get(`/meters/dashboard/${meter.account_number}`);
+      setMeterData(response.data);
+    } catch (error) {
+      toast.error("Failed to load meter details");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const getProviderIcon = (code) => {
+    if (code === "ESCOM") return <Zap className="w-5 h-5 text-yellow-500" />;
+    return <Droplets className="w-5 h-5 text-cyan-500" />;
+  };
+
+  const getProviderColor = (code) => {
+    if (code === "ESCOM") return "bg-yellow-500/20";
+    return "bg-cyan-500/20";
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div className="h-8 w-48 loading-shimmer rounded" />
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[1, 2, 3].map(i => <div key={i} className="h-32 loading-shimmer rounded-xl" />)}
+        </div>
+      </div>
+    );
+  }
+
+  if (meters.length === 0) {
+    return (
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+        <h1 className="text-2xl font-bold flex items-center gap-2">
+          <Gauge className="w-6 h-6 text-primary" /> Meter Monitor
+        </h1>
+        <div className="text-center py-16 bg-card border border-border/50 rounded-2xl">
+          <Gauge className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
+          <h3 className="text-lg font-semibold mb-2">No Meters Found</h3>
+          <p className="text-muted-foreground mb-4">Start purchasing electricity or water tokens to track your usage</p>
+          <button onClick={() => navigate("/buy")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-all">
+            Buy Tokens
           </button>
         </div>
-
-        <div className="token-card rounded-xl p-4 mb-6">
-          <p className="text-sm text-muted-foreground mb-2">Token</p>
-          <p className="token-value text-lg">{transaction.token}</p>
-        </div>
-
-        <div className="flex gap-2 mb-4">
-          <button
-            onClick={() => setMethod("sms")}
-            className={`flex-1 py-3 rounded-xl font-medium transition-all flex items-center justify-center gap-2 ${
-              method === "sms" ? "bg-primary text-white" : "bg-muted hover:bg-muted/80"
-            }`}
-            data-testid="share-sms-btn"
-          >
-            <Phone className="w-4 h-4" />
-            SMS
-          </button>
-          <button
-            onClick={() => setMethod("email")}
-            className={`flex-1 py-3 rounded-xl font-medium transition-all flex items-center justify-center gap-2 ${
-              method === "email" ? "bg-primary text-white" : "bg-muted hover:bg-muted/80"
-            }`}
-            data-testid="share-email-btn"
-          >
-            <Mail className="w-4 h-4" />
-            Email
-          </button>
-        </div>
-
-        <div className="mb-6">
-          <label className="block text-sm font-medium mb-2">
-            {method === "sms" ? "Phone Number" : "Email Address"}
-          </label>
-          {method === "sms" ? (
-            <div className="relative">
-              <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-              <input
-                type="tel"
-                value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
-                placeholder="0991234567"
-                className="w-full pl-12 pr-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                data-testid="share-phone-input"
-              />
-            </div>
-          ) : (
-            <div className="relative">
-              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-              <input
-                type="email"
-                value={recipient}
-                onChange={(e) => setRecipient(e.target.value)}
-                placeholder="email@example.com"
-                className="w-full pl-12 pr-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                data-testid="share-email-input"
-              />
-            </div>
-          )}
-        </div>
-
-        <button
-          onClick={handleShare}
-          disabled={loading}
-          className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-          data-testid="send-share-btn"
-        >
-          {loading ? (
-            <Loader2 className="w-5 h-5 animate-spin" />
-          ) : (
-            <>
-              <Send className="w-5 h-5" />
-              Send Token
-            </>
-          )}
-        </button>
       </motion.div>
+    );
+  }
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Gauge className="w-6 h-6 text-primary" /> Meter Monitor
+          </h1>
+          <p className="text-muted-foreground">Track your utility consumption and costs</p>
+        </div>
+      </div>
+
+      {/* Meter Selector */}
+      <div className="flex flex-wrap gap-3">
+        {meters.map((meter) => (
+          <button key={meter.account_number} onClick={() => loadMeterDetails(meter)}
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl border transition-all ${
+              selectedMeter?.account_number === meter.account_number
+                ? "bg-primary/10 border-primary text-primary"
+                : "bg-card border-border hover:border-primary/50"
+            }`} data-testid={`meter-select-${meter.account_number}`}>
+            <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${getProviderColor(meter.provider_code)}`}>
+              {getProviderIcon(meter.provider_code)}
+            </div>
+            <div className="text-left">
+              <p className="font-medium">{meter.nickname || meter.account_number}</p>
+              <p className="text-xs text-muted-foreground">{meter.provider_code}</p>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {detailLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[1, 2, 3].map(i => <div key={i} className="h-32 loading-shimmer rounded-xl" />)}
+        </div>
+      ) : meterData ? (
+        <>
+          {/* Summary Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="bg-card border border-border/50 rounded-xl p-6">
+              <div className="flex items-center gap-4">
+                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${getProviderColor(meterData.meter.provider_code)}`}>
+                  {getProviderIcon(meterData.meter.provider_code)}
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-sm">Total Spent</p>
+                  <p className="text-2xl font-bold">MWK {meterData.summary.total_spent.toLocaleString()}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-card border border-border/50 rounded-xl p-6">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-emerald-500/20 rounded-xl flex items-center justify-center">
+                  <Activity className="w-6 h-6 text-emerald-500" />
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-sm">Total Units</p>
+                  <p className="text-2xl font-bold">{meterData.summary.total_units.toLocaleString()} {meterData.summary.unit_label}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-card border border-border/50 rounded-xl p-6">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 bg-blue-500/20 rounded-xl flex items-center justify-center">
+                  <BarChart3 className="w-6 h-6 text-blue-500" />
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-sm">Avg Purchase</p>
+                  <p className="text-2xl font-bold">MWK {meterData.summary.average_purchase.toLocaleString()}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-card border border-border/50 rounded-xl p-6">
+              <div className="flex items-center gap-4">
+                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
+                  meterData.trend.direction === "up" ? "bg-red-500/20" : 
+                  meterData.trend.direction === "down" ? "bg-emerald-500/20" : "bg-gray-500/20"
+                }`}>
+                  {meterData.trend.direction === "up" ? (
+                    <ArrowUpRight className="w-6 h-6 text-red-500" />
+                  ) : meterData.trend.direction === "down" ? (
+                    <ArrowDownRight className="w-6 h-6 text-emerald-500" />
+                  ) : (
+                    <TrendingUp className="w-6 h-6 text-gray-500" />
+                  )}
+                </div>
+                <div>
+                  <p className="text-muted-foreground text-sm">Trend</p>
+                  <p className={`text-2xl font-bold ${
+                    meterData.trend.direction === "up" ? "text-red-500" : 
+                    meterData.trend.direction === "down" ? "text-emerald-500" : ""
+                  }`}>
+                    {meterData.trend.percentage > 0 ? "+" : ""}{meterData.trend.percentage}%
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Main Content Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Monthly Usage Chart */}
+            <div className="lg:col-span-2 bg-card border border-border/50 rounded-xl p-6">
+              <h3 className="font-semibold mb-4 flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-primary" /> Monthly History
+              </h3>
+              {meterData.monthly_history.length > 0 ? (
+                <div className="space-y-3">
+                  {meterData.monthly_history.map((month, idx) => {
+                    const maxAmount = Math.max(...meterData.monthly_history.map(m => m.amount));
+                    const percentage = (month.amount / maxAmount) * 100;
+                    return (
+                      <div key={idx} className="space-y-1">
+                        <div className="flex justify-between text-sm">
+                          <span className="text-muted-foreground">{month.month}</span>
+                          <span className="font-medium">MWK {month.amount.toLocaleString()}</span>
+                        </div>
+                        <div className="h-3 bg-muted rounded-full overflow-hidden">
+                          <motion.div initial={{ width: 0 }} animate={{ width: `${percentage}%` }} transition={{ delay: idx * 0.05 }}
+                            className={`h-full rounded-full ${
+                              meterData.meter.provider_code === "ESCOM" ? "bg-yellow-500" : "bg-cyan-500"
+                            }`} />
+                        </div>
+                        <div className="flex justify-between text-xs text-muted-foreground">
+                          <span>{month.units.toFixed(1)} {meterData.summary.unit_label}</span>
+                          <span>{month.purchases} purchase{month.purchases !== 1 ? "s" : ""}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-center py-8">No history data available</p>
+              )}
+            </div>
+
+            {/* Postpaid Comparison */}
+            <div className="space-y-6">
+              <div className="bg-gradient-to-br from-primary/20 to-purple-500/20 border border-primary/30 rounded-xl p-6">
+                <h3 className="font-semibold mb-4 flex items-center gap-2">
+                  <PieChart className="w-5 h-5 text-primary" /> Postpaid vs Prepaid
+                </h3>
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">If you were on postpaid</p>
+                    <p className="text-2xl font-bold text-orange-400">MWK {meterData.postpaid_comparison.estimated_monthly_bill.toLocaleString()}/mo</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Your prepaid average</p>
+                    <p className="text-2xl font-bold text-emerald-400">MWK {meterData.postpaid_comparison.prepaid_monthly_avg.toLocaleString()}/mo</p>
+                  </div>
+                  {meterData.postpaid_comparison.savings_with_prepaid > 0 && (
+                    <div className="pt-4 border-t border-primary/30">
+                      <p className="text-sm text-emerald-400 flex items-center gap-1">
+                        <Check className="w-4 h-4" /> You save approximately
+                      </p>
+                      <p className="text-xl font-bold text-emerald-400">
+                        MWK {meterData.postpaid_comparison.savings_with_prepaid.toLocaleString()}/month
+                      </p>
+                    </div>
+                  )}
+                </div>
+                <p className="mt-4 text-xs text-muted-foreground">
+                  <Info className="w-3 h-3 inline mr-1" />
+                  {meterData.postpaid_comparison.note}
+                </p>
+              </div>
+
+              {/* Rate Tiers */}
+              <div className="bg-card border border-border/50 rounded-xl p-6">
+                <h3 className="font-semibold mb-4 flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5 text-blue-500" /> Rate Tiers
+                </h3>
+                <div className="space-y-2">
+                  {meterData.rates.tiers.map((tier, idx) => (
+                    <div key={idx} className="flex justify-between text-sm py-2 border-b border-border/30 last:border-0">
+                      <span className="text-muted-foreground">{tier.label}</span>
+                      <span className="font-medium">MWK {tier.rate}/{meterData.summary.unit_label}</span>
+                    </div>
+                  ))}
+                  <div className="flex justify-between text-sm pt-2">
+                    <span className="text-muted-foreground">Fixed Charge (Postpaid)</span>
+                    <span className="font-medium">MWK {meterData.rates.fixed_charge.toLocaleString()}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Tips Section */}
+          <div className="bg-card border border-border/50 rounded-xl p-6">
+            <h3 className="font-semibold mb-4 flex items-center gap-2">
+              <Lightbulb className="w-5 h-5 text-yellow-500" /> Energy Saving Tips
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {meterData.tips.map((tip, idx) => (
+                <div key={idx} className="flex items-start gap-3 p-3 bg-muted/30 rounded-lg">
+                  <div className="w-6 h-6 bg-yellow-500/20 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <span className="text-xs font-bold text-yellow-500">{idx + 1}</span>
+                  </div>
+                  <p className="text-sm">{tip}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Recent Transactions */}
+          <div className="bg-card border border-border/50 rounded-xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold">Recent Purchases</h3>
+              <button onClick={() => navigate("/history")} className="text-sm text-primary hover:underline">View All</button>
+            </div>
+            <div className="space-y-3">
+              {meterData.recent_transactions.map((tx) => (
+                <TransactionItem key={tx.id} transaction={tx} compact />
+              ))}
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="text-center py-12">
+          <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-muted-foreground/50" />
+          <p className="text-muted-foreground">Select a meter to view details</p>
+        </div>
+      )}
     </motion.div>
   );
 };
@@ -1704,16 +1459,11 @@ const SavedAccountsPage = () => {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
 
-  useEffect(() => {
-    fetchData();
-  }, []);
+  useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
     try {
-      const [accountsRes, providersRes] = await Promise.all([
-        api.get("/accounts"),
-        api.get("/providers"),
-      ]);
+      const [accountsRes, providersRes] = await Promise.all([api.get("/accounts"), api.get("/providers")]);
       setAccounts(accountsRes.data);
       setProviders(providersRes.data);
     } catch (error) {
@@ -1725,7 +1475,6 @@ const SavedAccountsPage = () => {
 
   const handleDelete = async (accountId) => {
     if (!window.confirm("Delete this saved account?")) return;
-    
     try {
       await api.delete(`/accounts/${accountId}`);
       setAccounts((prev) => prev.filter((a) => a.id !== accountId));
@@ -1743,128 +1492,62 @@ const SavedAccountsPage = () => {
     return <CreditCard className="w-6 h-6 text-gray-500" />;
   };
 
-  const getProviderColor = (provider) => {
-    if (!provider) return "bg-gray-500/20";
-    if (provider.type === "electricity") return "bg-yellow-500/20";
-    if (provider.type === "water") return "bg-cyan-500/20";
-    if (provider.type === "tv") return "bg-blue-500/20";
-    return "bg-gray-500/20";
-  };
-
-  if (loading) {
-    return (
-      <PageTransition>
-        <div className="space-y-4">
-          <div className="h-8 w-48 loading-shimmer rounded" />
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-24 loading-shimmer rounded-xl" />
-          ))}
-        </div>
-      </PageTransition>
-    );
-  }
+  if (loading) return <div className="space-y-4"><div className="h-8 w-48 loading-shimmer rounded" /></div>;
 
   return (
-    <PageTransition>
-      <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-bold">Saved Accounts</h1>
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl hover:bg-primary/90 transition-all"
-            data-testid="add-account-btn"
-          >
-            <Plus className="w-5 h-5" />
-            Add Account
-          </button>
-        </div>
-
-        {accounts.length > 0 ? (
-          <div className="grid gap-4">
-            {accounts.map((account) => {
-              const provider = providers.find((p) => p.code === account.provider_code);
-              return (
-                <div
-                  key={account.id}
-                  className="flex items-center gap-4 p-4 bg-card border border-border/50 rounded-xl"
-                >
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${getProviderColor(provider)}`}>
-                    {getProviderIcon(provider)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium">{account.nickname || "Unnamed"}</p>
-                    <p className="text-sm text-muted-foreground">{account.provider_code}</p>
-                    <p className="text-sm font-mono text-muted-foreground">{account.account_number}</p>
-                  </div>
-                  {account.location && (
-                    <div className="text-right text-sm">
-                      <p className="flex items-center gap-1 text-muted-foreground">
-                        <MapPin className="w-4 h-4" />
-                        {account.location.name}
-                      </p>
-                    </div>
-                  )}
-                  <button
-                    onClick={() => handleDelete(account.id)}
-                    className="p-2 hover:bg-red-500/10 hover:text-red-500 rounded-lg transition-all"
-                    data-testid={`delete-account-${account.id}`}
-                  >
-                    <Trash2 className="w-5 h-5" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="text-center py-12">
-            <Wallet className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
-            <p className="text-muted-foreground mb-4">No saved accounts yet</p>
-            <button
-              onClick={() => setShowAddModal(true)}
-              className="text-primary hover:underline"
-            >
-              Add your first account
-            </button>
-          </div>
-        )}
-
-        {/* Add Account Modal */}
-        <AnimatePresence>
-          {showAddModal && (
-            <AddAccountModal
-              providers={providers}
-              onClose={() => setShowAddModal(false)}
-              onSuccess={(account) => {
-                setAccounts((prev) => [...prev, account]);
-                setShowAddModal(false);
-              }}
-            />
-          )}
-        </AnimatePresence>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold">Saved Accounts</h1>
+        <button onClick={() => setShowAddModal(true)} className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl hover:bg-primary/90 transition-all" data-testid="add-account-btn">
+          <Plus className="w-5 h-5" /> Add Account
+        </button>
       </div>
-    </PageTransition>
+
+      {accounts.length > 0 ? (
+        <div className="grid gap-4">
+          {accounts.map((account) => {
+            const provider = providers.find((p) => p.code === account.provider_code);
+            return (
+              <div key={account.id} className="flex items-center gap-4 p-4 bg-card border border-border/50 rounded-xl">
+                <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${provider?.type === "electricity" ? "bg-yellow-500/20" : provider?.type === "tv" ? "bg-blue-500/20" : "bg-cyan-500/20"}`}>
+                  {getProviderIcon(provider)}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-medium">{account.nickname || "Unnamed"}</p>
+                  <p className="text-sm text-muted-foreground">{account.provider_code}</p>
+                  <p className="text-sm font-mono text-muted-foreground">{account.account_number}</p>
+                </div>
+                {account.location && <p className="text-sm text-muted-foreground flex items-center gap-1"><MapPin className="w-4 h-4" />{account.location.name}</p>}
+                <button onClick={() => handleDelete(account.id)} className="p-2 hover:bg-red-500/10 hover:text-red-500 rounded-lg transition-all">
+                  <Trash2 className="w-5 h-5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="text-center py-12"><Wallet className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" /><p className="text-muted-foreground mb-4">No saved accounts yet</p></div>
+      )}
+
+      {/* Add Account Modal */}
+      <AnimatePresence>
+        {showAddModal && (
+          <AddAccountModal providers={providers} onClose={() => setShowAddModal(false)} onSuccess={(account) => { setAccounts((prev) => [...prev, account]); setShowAddModal(false); }} />
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 };
 
 // ===================== ADD ACCOUNT MODAL =====================
 const AddAccountModal = ({ providers, onClose, onSuccess }) => {
-  const [formData, setFormData] = useState({
-    provider_code: "",
-    account_number: "",
-    nickname: "",
-    location: null,
-  });
+  const [formData, setFormData] = useState({ provider_code: "", account_number: "", nickname: "", location: null });
   const [loading, setLoading] = useState(false);
-
   const selectedProvider = providers.find((p) => p.code === formData.provider_code);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.provider_code || !formData.account_number) {
-      toast.error("Please fill required fields");
-      return;
-    }
-
+    if (!formData.provider_code || !formData.account_number) { toast.error("Please fill required fields"); return; }
     setLoading(true);
     try {
       const response = await api.post("/accounts", formData);
@@ -1878,93 +1561,47 @@ const AddAccountModal = ({ providers, onClose, onSuccess }) => {
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="modal-backdrop flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        className="bg-card border border-border/50 rounded-2xl w-full max-w-md p-6"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="modal-backdrop flex items-center justify-center p-4" onClick={onClose}>
+      <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-card border border-border/50 rounded-2xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold">Add Account</h2>
-          <button onClick={onClose} className="p-2 hover:bg-muted rounded-lg">
-            <X className="w-5 h-5" />
-          </button>
+          <button onClick={onClose} className="p-2 hover:bg-muted rounded-lg"><X className="w-5 h-5" /></button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium mb-2">Provider</label>
-            <select
-              value={formData.provider_code}
-              onChange={(e) => setFormData((prev) => ({ ...prev, provider_code: e.target.value, location: null }))}
-              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-              data-testid="add-provider-select"
-            >
+            <select value={formData.provider_code} onChange={(e) => setFormData((prev) => ({ ...prev, provider_code: e.target.value, location: null }))}
+              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all">
               <option value="">Select provider</option>
-              {providers.map((p) => (
-                <option key={p.code} value={p.code}>{p.code} - {p.name}</option>
-              ))}
+              {providers.map((p) => <option key={p.code} value={p.code}>{p.code} - {p.name}</option>)}
             </select>
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Meter Number</label>
-            <input
-              type="text"
-              value={formData.account_number}
-              onChange={(e) => setFormData((prev) => ({ ...prev, account_number: e.target.value }))}
-              placeholder="Enter meter number"
-              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-              data-testid="add-meter-input"
-            />
+            <label className="block text-sm font-medium mb-2">{selectedProvider?.account_label || "Meter Number"}</label>
+            <input type="text" value={formData.account_number} onChange={(e) => setFormData((prev) => ({ ...prev, account_number: e.target.value }))} placeholder="Enter number"
+              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
           </div>
 
           <div>
             <label className="block text-sm font-medium mb-2">Nickname (Optional)</label>
-            <input
-              type="text"
-              value={formData.nickname}
-              onChange={(e) => setFormData((prev) => ({ ...prev, nickname: e.target.value }))}
-              placeholder="e.g., Home, Office"
-              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-              data-testid="add-nickname-input"
-            />
+            <input type="text" value={formData.nickname} onChange={(e) => setFormData((prev) => ({ ...prev, nickname: e.target.value }))} placeholder="e.g., Home, Office"
+              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
           </div>
 
-          {selectedProvider && (
+          {selectedProvider?.locations?.length > 0 && (
             <div>
               <label className="block text-sm font-medium mb-2">Location (Optional)</label>
-              <select
-                value={formData.location?.code || ""}
-                onChange={(e) => {
-                  const loc = selectedProvider.locations.find((l) => l.code === e.target.value);
-                  setFormData((prev) => ({ ...prev, location: loc || null }));
-                }}
-                className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                data-testid="add-location-select"
-              >
+              <select value={formData.location?.code || ""} onChange={(e) => { const loc = selectedProvider.locations.find((l) => l.code === e.target.value); setFormData((prev) => ({ ...prev, location: loc || null })); }}
+                className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all">
                 <option value="">Select location</option>
-                {selectedProvider.locations.map((loc) => (
-                  <option key={loc.code} value={loc.code}>{loc.name}</option>
-                ))}
+                {selectedProvider.locations.map((loc) => <option key={loc.code} value={loc.code}>{loc.name}</option>)}
               </select>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-            data-testid="save-account-btn"
-          >
+          <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Save Account"}
           </button>
         </form>
@@ -1976,10 +1613,7 @@ const AddAccountModal = ({ providers, onClose, onSuccess }) => {
 // ===================== PROFILE PAGE =====================
 const ProfilePage = () => {
   const { user, updateUser, logout } = useAuth();
-  const [formData, setFormData] = useState({
-    full_name: user?.full_name || "",
-    email: user?.email || "",
-  });
+  const [formData, setFormData] = useState({ full_name: user?.full_name || "", email: user?.email || "" });
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -1989,7 +1623,6 @@ const ProfilePage = () => {
       const params = new URLSearchParams();
       if (formData.full_name) params.append("full_name", formData.full_name);
       if (formData.email) params.append("email", formData.email);
-      
       const response = await api.put(`/auth/profile?${params.toString()}`);
       updateUser(response.data);
       toast.success("Profile updated!");
@@ -2001,87 +1634,149 @@ const ProfilePage = () => {
   };
 
   return (
-    <PageTransition>
-      <div className="max-w-lg mx-auto space-y-6">
-        <h1 className="text-2xl font-bold">Profile</h1>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-lg mx-auto space-y-6">
+      <h1 className="text-2xl font-bold">Profile</h1>
 
-        <div className="bg-card border border-border/50 rounded-2xl p-6">
-          <div className="flex items-center gap-4 mb-6 pb-6 border-b border-border/50">
-            <div className="w-16 h-16 bg-primary/20 rounded-full flex items-center justify-center">
-              <User className="w-8 h-8 text-primary" />
-            </div>
-            <div>
-              <p className="font-semibold text-lg">{user?.full_name || "User"}</p>
-              <p className="text-muted-foreground">{user?.phone}</p>
-            </div>
+      <div className="bg-card border border-border/50 rounded-2xl p-6">
+        <div className="flex items-center gap-4 mb-6 pb-6 border-b border-border/50">
+          <div className="w-16 h-16 bg-primary/20 rounded-full flex items-center justify-center">
+            {user?.is_admin ? <Shield className="w-8 h-8 text-primary" /> : <User className="w-8 h-8 text-primary" />}
           </div>
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium mb-2">Full Name</label>
-              <input
-                type="text"
-                value={formData.full_name}
-                onChange={(e) => setFormData((prev) => ({ ...prev, full_name: e.target.value }))}
-                placeholder="Enter your full name"
-                className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                data-testid="profile-name-input"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-2">Email (Optional)</label>
-              <input
-                type="email"
-                value={formData.email}
-                onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
-                placeholder="Enter your email"
-                className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-                data-testid="profile-email-input"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-              data-testid="update-profile-btn"
-            >
-              {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Update Profile"}
-            </button>
-          </form>
-        </div>
-
-        <div className="bg-card border border-border/50 rounded-2xl p-6">
-          <h3 className="font-semibold mb-4">Account</h3>
-          <div className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Phone Number</span>
-              <span>{user?.phone}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Member Since</span>
-              <span>{new Date(user?.created_at).toLocaleDateString()}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Verification</span>
-              <span className={user?.is_verified ? "text-emerald-500" : "text-yellow-500"}>
-                {user?.is_verified ? "Verified" : "Pending"}
-              </span>
-            </div>
+          <div>
+            <p className="font-semibold text-lg">{user?.full_name || "User"}</p>
+            <p className="text-muted-foreground">{user?.phone}</p>
+            {user?.is_admin && <span className="inline-block mt-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded">Admin</span>}
           </div>
         </div>
 
-        <button
-          onClick={logout}
-          className="w-full py-4 bg-red-500/10 text-red-500 border border-red-500/30 rounded-xl font-semibold hover:bg-red-500/20 transition-all flex items-center justify-center gap-2"
-          data-testid="profile-logout-btn"
-        >
-          <LogOut className="w-5 h-5" />
-          Logout
-        </button>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium mb-2">Full Name</label>
+            <input type="text" value={formData.full_name} onChange={(e) => setFormData((prev) => ({ ...prev, full_name: e.target.value }))} placeholder="Enter your full name"
+              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium mb-2">Email (Optional)</label>
+            <input type="email" value={formData.email} onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))} placeholder="Enter your email"
+              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
+          </div>
+
+          <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
+            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Update Profile"}
+          </button>
+        </form>
       </div>
-    </PageTransition>
+
+      <button onClick={logout} className="w-full py-4 bg-red-500/10 text-red-500 border border-red-500/30 rounded-xl font-semibold hover:bg-red-500/20 transition-all flex items-center justify-center gap-2">
+        <LogOut className="w-5 h-5" /> Logout
+      </button>
+    </motion.div>
+  );
+};
+
+// ===================== PAYMENT CALLBACK PAGE =====================
+const PaymentCallbackPage = () => {
+  const [status, setStatus] = useState("checking");
+  const [transaction, setTransaction] = useState(null);
+  const navigate = useNavigate();
+  const { user } = useAuth();
+
+  useEffect(() => { checkPaymentStatus(); }, []);
+
+  const checkPaymentStatus = async () => {
+    const params = new URLSearchParams(window.location.search);
+    const txId = params.get("tx");
+    const payStatus = params.get("status");
+    
+    if (!txId) {
+      if (payStatus === "successful" || payStatus === "success") setStatus("success");
+      else setStatus("error");
+      return;
+    }
+
+    try {
+      let attempts = 0;
+      const pollStatus = async () => {
+        try {
+          const response = await axios.get(`${API}/transactions/status/${txId}`);
+          const tx = response.data;
+          if (tx.status === "success") { setTransaction(tx); setStatus("success"); return true; }
+          if (tx.status === "failed") { setStatus("failed"); return true; }
+          if (attempts >= 10) {
+            if (payStatus === "successful" || payStatus === "success") { setTransaction(tx); setStatus("success"); }
+            else setStatus("pending");
+            return true;
+          }
+          attempts++;
+          return false;
+        } catch (error) {
+          if (attempts >= 10) {
+            if (payStatus === "successful" || payStatus === "success") setStatus("success");
+            else setStatus("pending");
+            return true;
+          }
+          attempts++;
+          return false;
+        }
+      };
+
+      const done = await pollStatus();
+      if (!done) {
+        const interval = setInterval(async () => { if (await pollStatus()) clearInterval(interval); }, 2000);
+        setTimeout(() => clearInterval(interval), 20000);
+      }
+    } catch (error) {
+      if (payStatus === "successful" || payStatus === "success") setStatus("success");
+      else setStatus("error");
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center p-4 bg-background">
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md text-center space-y-6">
+        {status === "checking" && (
+          <><Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" /><h2 className="text-xl font-semibold">Verifying Payment...</h2></>
+        )}
+        {status === "success" && (
+          <>
+            <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto"><Check className="w-10 h-10 text-emerald-500" /></div>
+            <h2 className="text-2xl font-bold">Payment Successful!</h2>
+            {transaction?.token && (
+              <div className="token-card rounded-2xl p-6 space-y-4">
+                <p className="text-sm text-muted-foreground">Your Token</p>
+                <p className="token-value">{transaction.token}</p>
+                <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium flex items-center justify-center gap-2">
+                  <Copy className="w-4 h-4" /> Copy Token
+                </button>
+              </div>
+            )}
+            <button onClick={() => navigate(user ? "/" : "/login")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium">{user ? "Go to Dashboard" : "Login"}</button>
+          </>
+        )}
+        {status === "failed" && (
+          <>
+            <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto"><X className="w-10 h-10 text-red-500" /></div>
+            <h2 className="text-2xl font-bold">Payment Failed</h2>
+            <button onClick={() => navigate(user ? "/buy" : "/login")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium">Try Again</button>
+          </>
+        )}
+        {status === "pending" && (
+          <>
+            <div className="w-20 h-20 bg-yellow-500/20 rounded-full flex items-center justify-center mx-auto"><RefreshCw className="w-10 h-10 text-yellow-500" /></div>
+            <h2 className="text-2xl font-bold">Payment Pending</h2>
+            <button onClick={() => navigate(user ? "/history" : "/login")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium">View History</button>
+          </>
+        )}
+        {status === "error" && (
+          <>
+            <div className="w-20 h-20 bg-red-500/20 rounded-full flex items-center justify-center mx-auto"><X className="w-10 h-10 text-red-500" /></div>
+            <h2 className="text-2xl font-bold">Something Went Wrong</h2>
+            <button onClick={() => navigate(user ? "/" : "/login")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium">Go Back</button>
+          </>
+        )}
+      </motion.div>
+    </div>
   );
 };
 
@@ -2090,73 +1785,18 @@ function App() {
   return (
     <AuthProvider>
       <div className="App">
-        <Toaster
-          position="top-center"
-          toastOptions={{
-            style: {
-              background: "#18181b",
-              color: "#fafafa",
-              border: "1px solid #27272a",
-            },
-          }}
-        />
+        <Toaster position="top-center" toastOptions={{ style: { background: "#18181b", color: "#fafafa", border: "1px solid #27272a" } }} />
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <Layout>
-                    <Dashboard />
-                  </Layout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/buy"
-              element={
-                <ProtectedRoute>
-                  <Layout>
-                    <BuyTokenPage />
-                  </Layout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/history"
-              element={
-                <ProtectedRoute>
-                  <Layout>
-                    <HistoryPage />
-                  </Layout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/accounts"
-              element={
-                <ProtectedRoute>
-                  <Layout>
-                    <SavedAccountsPage />
-                  </Layout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/profile"
-              element={
-                <ProtectedRoute>
-                  <Layout>
-                    <ProfilePage />
-                  </Layout>
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/payment/callback"
-              element={<PaymentCallbackPage />}
-            />
+            <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
+            <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
+            <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
+            <Route path="/accounts" element={<ProtectedRoute><Layout><SavedAccountsPage /></Layout></ProtectedRoute>} />
+            <Route path="/meters" element={<ProtectedRoute><Layout><MeterDashboard /></Layout></ProtectedRoute>} />
+            <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
+            <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
+            <Route path="/payment/callback" element={<PaymentCallbackPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>

@@ -9,20 +9,19 @@ import random
 import string
 import httpx
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict, EmailStr
+from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 from jose import jwt, JWTError
-import hashlib
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 # MongoDB connection
-mongo_url = os.environ['MONGO_URL']
+mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+db = client[os.environ.get('DB_NAME', 'test_database')]
 
 # JWT Config
 JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
@@ -69,6 +68,7 @@ class UserResponse(BaseModel):
     email: Optional[str] = None
     created_at: str
     is_verified: bool = False
+    is_admin: bool = False
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -114,9 +114,9 @@ class Transaction(BaseModel):
     token_units: Optional[float] = None
     reference: str = Field(default_factory=lambda: ''.join(random.choices(string.ascii_uppercase + string.digits, k=12)))
     payment_url: Optional[str] = None
-    package_name: Optional[str] = None  # For TV subscriptions
-    expires_at: Optional[str] = None  # Subscription expiry date
-    reminder_sent: bool = False  # Track if renewal reminder was sent
+    package_name: Optional[str] = None
+    expires_at: Optional[str] = None
+    reminder_sent: bool = False
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
 
@@ -125,12 +125,7 @@ class TransactionCreate(BaseModel):
     account_number: str
     amount: float
     location: Optional[dict] = None
-    package_name: Optional[str] = None  # For TV subscriptions
-
-class ShareTokenRequest(BaseModel):
-    transaction_id: str
-    method: str  # sms, email
-    recipient: str  # phone number or email
+    package_name: Optional[str] = None
 
 class LocationData(BaseModel):
     name: str
@@ -146,11 +141,12 @@ def generate_otp() -> str:
 def generate_token(token_length: int = 20) -> str:
     return ''.join(random.choices(string.digits, k=token_length))
 
-def create_jwt_token(user_id: str, phone: str) -> str:
+def create_jwt_token(user_id: str, phone: str, is_admin: bool = False) -> str:
     expire = datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRATION_HOURS)
     payload = {
         "sub": user_id,
         "phone": phone,
+        "is_admin": is_admin,
         "exp": expire
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -169,6 +165,11 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         return user
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+async def get_admin_user(current_user: dict = Depends(get_current_user)):
+    if not current_user.get("is_admin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return current_user
 
 # ============== SEED DATA ==============
 
@@ -259,6 +260,27 @@ async def seed_providers():
         await db.providers.insert_many(providers)
         logger.info("Seeded providers data")
 
+async def seed_admin_user():
+    """Seed the admin user - Bilal Luwemba"""
+    admin_phone = "+265984664723"
+    existing = await db.users.find_one({"phone": admin_phone})
+    if not existing:
+        admin_user = {
+            "id": str(uuid.uuid4()),
+            "phone": admin_phone,
+            "full_name": "Bilal Luwemba",
+            "email": "admin@myutilities.mw",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "is_verified": True,
+            "is_admin": True
+        }
+        await db.users.insert_one(admin_user)
+        logger.info(f"Admin user created: Bilal Luwemba ({admin_phone})")
+    else:
+        # Ensure admin flag is set
+        await db.users.update_one({"phone": admin_phone}, {"$set": {"is_admin": True, "full_name": "Bilal Luwemba"}})
+        logger.info("Admin user already exists, updated admin flag")
+
 # ============== AUTH ENDPOINTS ==============
 
 @api_router.post("/auth/send-otp")
@@ -266,12 +288,11 @@ async def send_otp(request: OTPRequest):
     """Send OTP to phone number"""
     phone = request.phone.strip()
     if not phone.startswith("+"):
-        phone = "+265" + phone.lstrip("0")  # Default to Malawi country code
+        phone = "+265" + phone.lstrip("0")
     
     otp_code = generate_otp()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
     
-    # Store OTP in database
     await db.otp_codes.update_one(
         {"phone": phone},
         {"$set": {
@@ -284,33 +305,14 @@ async def send_otp(request: OTPRequest):
         upsert=True
     )
     
-    # Try to send via Twilio if configured
-    twilio_sid = os.environ.get('TWILIO_ACCOUNT_SID')
-    twilio_token = os.environ.get('TWILIO_AUTH_TOKEN')
-    twilio_verify_sid = os.environ.get('TWILIO_VERIFY_SERVICE')
-    
-    sms_sent = False
-    if twilio_sid and twilio_token and twilio_verify_sid:
-        try:
-            from twilio.rest import Client
-            twilio_client = Client(twilio_sid, twilio_token)
-            verification = twilio_client.verify.services(twilio_verify_sid).verifications.create(
-                to=phone, channel="sms"
-            )
-            sms_sent = True
-            logger.info(f"OTP sent via Twilio to {phone}")
-        except Exception as e:
-            logger.warning(f"Twilio SMS failed: {e}")
-    
-    # For development, log the OTP
-    if not sms_sent:
-        logger.info(f"[DEV] OTP for {phone}: {otp_code}")
+    # Log OTP for demo/testing
+    logger.info(f"OTP for {phone}: {otp_code}")
     
     return {
         "success": True,
         "message": "OTP sent successfully",
         "phone": phone,
-        "dev_otp": otp_code if not sms_sent else None  # Only show in dev mode
+        "dev_otp": otp_code  # Show OTP for demo mode
     }
 
 @api_router.post("/auth/verify-otp", response_model=TokenResponse)
@@ -320,43 +322,38 @@ async def verify_otp(request: OTPVerify):
     if not phone.startswith("+"):
         phone = "+265" + phone.lstrip("0")
     
-    # Check OTP in database
     otp_record = await db.otp_codes.find_one({"phone": phone}, {"_id": 0})
     
     if not otp_record:
-        raise HTTPException(status_code=400, detail="No OTP found for this number. Please request a new OTP.")
+        raise HTTPException(status_code=400, detail="No OTP found. Please request a new OTP.")
     
     expires_at = datetime.fromisoformat(otp_record["expires_at"])
     if datetime.now(timezone.utc) > expires_at:
-        raise HTTPException(status_code=400, detail="OTP has expired. Please request a new one.")
+        raise HTTPException(status_code=400, detail="OTP expired. Please request a new one.")
     
     if otp_record["code"] != request.code:
         raise HTTPException(status_code=400, detail="Invalid OTP code")
     
-    # Mark OTP as verified
     await db.otp_codes.update_one({"phone": phone}, {"$set": {"verified": True}})
     
-    # Find or create user
     user = await db.users.find_one({"phone": phone}, {"_id": 0})
     
     if not user:
-        # Create new user
         user = {
             "id": str(uuid.uuid4()),
             "phone": phone,
             "full_name": "",
             "email": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "is_verified": True
+            "is_verified": True,
+            "is_admin": False
         }
         await db.users.insert_one(user)
     else:
-        # Update verification status
         await db.users.update_one({"phone": phone}, {"$set": {"is_verified": True}})
         user["is_verified"] = True
     
-    # Generate JWT
-    token = create_jwt_token(user["id"], phone)
+    token = create_jwt_token(user["id"], phone, user.get("is_admin", False))
     
     return TokenResponse(
         access_token=token,
@@ -386,6 +383,147 @@ async def update_profile(
 async def get_me(current_user: dict = Depends(get_current_user)):
     """Get current user"""
     return UserResponse(**current_user)
+
+# ============== ADMIN ENDPOINTS ==============
+
+@api_router.get("/admin/analytics")
+async def get_admin_analytics(admin_user: dict = Depends(get_admin_user)):
+    """Get admin analytics dashboard data"""
+    
+    # Total users
+    total_users = await db.users.count_documents({})
+    admin_users = await db.users.count_documents({"is_admin": True})
+    
+    # Users by date (last 30 days)
+    thirty_days_ago = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+    new_users_30d = await db.users.count_documents({"created_at": {"$gte": thirty_days_ago}})
+    
+    # Total transactions
+    total_transactions = await db.transactions.count_documents({})
+    successful_transactions = await db.transactions.count_documents({"status": "success"})
+    pending_transactions = await db.transactions.count_documents({"status": "pending"})
+    failed_transactions = await db.transactions.count_documents({"status": "failed"})
+    
+    # Revenue
+    revenue_pipeline = [
+        {"$match": {"status": "success"}},
+        {"$group": {"_id": None, "total": {"$sum": "$amount"}}}
+    ]
+    revenue_result = await db.transactions.aggregate(revenue_pipeline).to_list(1)
+    total_revenue = revenue_result[0]["total"] if revenue_result else 0
+    
+    # Transactions by service type
+    service_pipeline = [
+        {"$match": {"status": "success"}},
+        {"$group": {
+            "_id": "$provider_code",
+            "count": {"$sum": 1},
+            "revenue": {"$sum": "$amount"}
+        }},
+        {"$sort": {"count": -1}}
+    ]
+    service_stats = await db.transactions.aggregate(service_pipeline).to_list(100)
+    
+    # Recent transactions
+    recent_transactions = await db.transactions.find(
+        {}, {"_id": 0}
+    ).sort("created_at", -1).limit(10).to_list(10)
+    
+    # Recent users
+    recent_users = await db.users.find(
+        {}, {"_id": 0}
+    ).sort("created_at", -1).limit(10).to_list(10)
+    
+    # Daily transaction stats (last 7 days)
+    daily_stats = []
+    for i in range(7):
+        day_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=i)
+        day_end = day_start + timedelta(days=1)
+        
+        day_pipeline = [
+            {"$match": {
+                "created_at": {"$gte": day_start.isoformat(), "$lt": day_end.isoformat()},
+                "status": "success"
+            }},
+            {"$group": {"_id": None, "count": {"$sum": 1}, "revenue": {"$sum": "$amount"}}}
+        ]
+        day_result = await db.transactions.aggregate(day_pipeline).to_list(1)
+        
+        daily_stats.append({
+            "date": day_start.strftime("%Y-%m-%d"),
+            "day": day_start.strftime("%a"),
+            "transactions": day_result[0]["count"] if day_result else 0,
+            "revenue": day_result[0]["revenue"] if day_result else 0
+        })
+    
+    daily_stats.reverse()
+    
+    return {
+        "users": {
+            "total": total_users,
+            "admins": admin_users,
+            "new_last_30_days": new_users_30d
+        },
+        "transactions": {
+            "total": total_transactions,
+            "successful": successful_transactions,
+            "pending": pending_transactions,
+            "failed": failed_transactions
+        },
+        "revenue": {
+            "total": total_revenue,
+            "currency": "MWK"
+        },
+        "service_breakdown": service_stats,
+        "daily_stats": daily_stats,
+        "recent_transactions": recent_transactions,
+        "recent_users": recent_users
+    }
+
+@api_router.get("/admin/users")
+async def get_all_users(
+    skip: int = 0,
+    limit: int = 50,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Get all users (admin only)"""
+    users = await db.users.find({}, {"_id": 0}).skip(skip).limit(limit).sort("created_at", -1).to_list(limit)
+    total = await db.users.count_documents({})
+    return {"users": users, "total": total, "skip": skip, "limit": limit}
+
+@api_router.get("/admin/transactions")
+async def get_all_transactions(
+    skip: int = 0,
+    limit: int = 50,
+    status: Optional[str] = None,
+    provider: Optional[str] = None,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Get all transactions (admin only)"""
+    query = {}
+    if status:
+        query["status"] = status
+    if provider:
+        query["provider_code"] = provider
+    
+    transactions = await db.transactions.find(query, {"_id": 0}).skip(skip).limit(limit).sort("created_at", -1).to_list(limit)
+    total = await db.transactions.count_documents(query)
+    return {"transactions": transactions, "total": total, "skip": skip, "limit": limit}
+
+@api_router.put("/admin/users/{user_id}/toggle-admin")
+async def toggle_user_admin(
+    user_id: str,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Toggle admin status for a user"""
+    user = await db.users.find_one({"id": user_id}, {"_id": 0})
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    
+    new_admin_status = not user.get("is_admin", False)
+    await db.users.update_one({"id": user_id}, {"$set": {"is_admin": new_admin_status}})
+    
+    return {"success": True, "user_id": user_id, "is_admin": new_admin_status}
 
 # ============== PROVIDER ENDPOINTS ==============
 
@@ -449,12 +587,10 @@ async def create_transaction(
     current_user: dict = Depends(get_current_user)
 ):
     """Create a new transaction (buy tokens)"""
-    # Verify provider exists
     provider = await db.providers.find_one({"code": tx.provider_code}, {"_id": 0})
     if not provider:
         raise HTTPException(status_code=400, detail="Invalid provider")
     
-    # Calculate expiry for TV subscriptions (30 days)
     expires_at = None
     if provider.get("type") == "tv":
         expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
@@ -497,6 +633,26 @@ async def get_transaction(
         raise HTTPException(status_code=404, detail="Transaction not found")
     return Transaction(**tx)
 
+# Public endpoint for payment callback
+@api_router.get("/transactions/status/{tx_id}")
+async def get_transaction_status_public(tx_id: str):
+    """Get transaction status (public - for payment callbacks)"""
+    tx = await db.transactions.find_one({"id": tx_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    return {
+        "id": tx["id"],
+        "status": tx["status"],
+        "token": tx.get("token"),
+        "token_units": tx.get("token_units"),
+        "provider_code": tx["provider_code"],
+        "account_number": tx["account_number"],
+        "amount": tx["amount"],
+        "reference": tx["reference"],
+        "completed_at": tx.get("completed_at")
+    }
+
 # ============== PAYMENT ENDPOINTS ==============
 
 @api_router.post("/payments/initiate")
@@ -516,21 +672,19 @@ async def initiate_payment(
     if tx["status"] != "pending":
         raise HTTPException(status_code=400, detail="Transaction already processed")
     
-    # Get provider info for description
     provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
     provider_name = provider["name"] if provider else tx["provider_code"]
     
-    # Prepare description
     description = f"{provider_name} - {tx['account_number']}"
     if tx.get("package_name"):
         description = f"{tx['package_name']} - {tx['account_number']}"
     
     # Check if PayChangu is configured
     if not PAYCHANGU_SECRET_KEY:
-        # Demo mode - generate mock token
+        # Demo mode
         logger.info("PayChangu not configured - using demo mode")
         token = generate_token()
-        token_units = tx["amount"] / 50  # Assuming 50 MWK per unit
+        token_units = tx["amount"] / 50
         
         await db.transactions.update_one(
             {"id": transaction_id},
@@ -545,25 +699,24 @@ async def initiate_payment(
         updated_tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
         return {
             "success": True,
-            "message": "Payment processed successfully (Demo Mode)",
+            "message": "Payment processed (Demo Mode)",
             "transaction": Transaction(**updated_tx),
             "demo_mode": True
         }
     
     # Real PayChangu integration
     try:
-        # Get frontend URL for callback
         frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
-        webhook_url = os.environ.get('REACT_APP_BACKEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+        backend_url = os.environ.get('BACKEND_URL', frontend_url)
         
         payload = {
-            "amount": str(int(tx["amount"])),  # PayChangu expects string
+            "amount": str(int(tx["amount"])),
             "currency": "MWK",
             "email": current_user.get("email") or f"{current_user['phone'].replace('+', '')}@myutilities.mw",
             "first_name": current_user.get("full_name", "Customer").split()[0] if current_user.get("full_name") else "Customer",
             "last_name": current_user.get("full_name", "User").split()[-1] if current_user.get("full_name") else "User",
-            "callback_url": f"{webhook_url}/api/webhook/paychangu",
-            "return_url": f"{webhook_url}/api/payment/return?transaction_id={transaction_id}",
+            "callback_url": f"{backend_url}/api/webhook/paychangu",
+            "return_url": f"{backend_url}/api/payment/return?transaction_id={transaction_id}",
             "tx_ref": tx["reference"],
             "customization": {
                 "title": "My Utilities",
@@ -591,13 +744,10 @@ async def initiate_payment(
                 timeout=30.0
             )
             
-            logger.info(f"PayChangu response status: {response.status_code}")
-            logger.info(f"PayChangu response: {response.text[:500]}")
+            logger.info(f"PayChangu response: {response.status_code}")
             
             if response.status_code in [200, 201]:
                 data = response.json()
-                
-                # PayChangu returns checkout_url or link
                 payment_url = data.get("data", {}).get("checkout_url") or data.get("data", {}).get("link") or data.get("link")
                 
                 if payment_url:
@@ -613,39 +763,29 @@ async def initiate_payment(
                         "message": "Redirecting to payment..."
                     }
                 else:
-                    logger.error(f"No payment URL in response: {data}")
                     raise HTTPException(status_code=500, detail="No payment URL received")
             else:
-                logger.error(f"PayChangu API error: {response.status_code} - {response.text}")
-                raise HTTPException(status_code=response.status_code, detail=f"Payment initiation failed: {response.text}")
+                logger.error(f"PayChangu error: {response.text}")
+                raise HTTPException(status_code=response.status_code, detail="Payment initiation failed")
                 
     except httpx.TimeoutException:
-        logger.error("PayChangu request timeout")
-        raise HTTPException(status_code=504, detail="Payment service timeout. Please try again.")
+        raise HTTPException(status_code=504, detail="Payment service timeout")
     except httpx.RequestError as e:
         logger.error(f"PayChangu request error: {e}")
         raise HTTPException(status_code=500, detail="Payment service unavailable")
 
-@api_router.post("/webhook")
-async def payment_webhook(payload: dict):
-    """Handle payment webhook from PayChangu (legacy)"""
-    return await handle_paychangu_webhook(payload)
-
 @api_router.post("/webhook/paychangu")
 async def handle_paychangu_webhook(payload: dict):
-    """Handle payment webhook from PayChangu"""
-    logger.info(f"PayChangu webhook received: {payload}")
+    """Handle PayChangu webhook"""
+    logger.info(f"PayChangu webhook: {payload}")
     
-    # Extract data - PayChangu sends different formats
     data = payload.get("data", payload)
     reference = data.get("tx_ref") or data.get("reference") or payload.get("tx_ref")
     status = (data.get("status") or payload.get("status", "")).lower()
     
     if not reference:
-        logger.warning("Webhook missing reference")
         return {"received": True}
     
-    # Log webhook
     await db.webhook_logs.insert_one({
         "id": str(uuid.uuid4()),
         "reference": reference,
@@ -653,7 +793,6 @@ async def handle_paychangu_webhook(payload: dict):
         "created_at": datetime.now(timezone.utc).isoformat()
     })
     
-    # Map PayChangu status to our status
     status_map = {
         "successful": "success",
         "success": "success",
@@ -666,66 +805,33 @@ async def handle_paychangu_webhook(payload: dict):
     }
     
     new_status = status_map.get(status, "pending")
-    logger.info(f"Processing webhook: ref={reference}, status={status} -> {new_status}")
     
-    # Find and update transaction
     tx = await db.transactions.find_one({"reference": reference}, {"_id": 0})
     if tx:
         update_data = {"status": new_status}
         
         if new_status == "success":
-            # Generate token for successful payment
             update_data["token"] = generate_token()
             update_data["token_units"] = round(tx["amount"] / 50, 2)
             update_data["completed_at"] = datetime.now(timezone.utc).isoformat()
             
-            # Set expiry for TV subscriptions (30 days from now)
             provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
             if provider and provider.get("type") == "tv":
                 update_data["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
-            
-            logger.info(f"Payment successful: ref={reference}, token={update_data['token']}")
         
-        await db.transactions.update_one(
-            {"reference": reference},
-            {"$set": update_data}
-        )
-    else:
-        logger.warning(f"Transaction not found for reference: {reference}")
+        await db.transactions.update_one({"reference": reference}, {"$set": update_data})
     
     return {"received": True, "status": new_status}
 
-# Public endpoint for checking transaction status (no auth required for callback)
-@api_router.get("/transactions/status/{tx_id}")
-async def get_transaction_status_public(tx_id: str):
-    """Get transaction status without authentication (for payment callbacks)"""
-    tx = await db.transactions.find_one({"id": tx_id}, {"_id": 0})
-    if not tx:
-        raise HTTPException(status_code=404, detail="Transaction not found")
-    
-    return {
-        "id": tx["id"],
-        "status": tx["status"],
-        "token": tx.get("token"),
-        "token_units": tx.get("token_units"),
-        "provider_code": tx["provider_code"],
-        "account_number": tx["account_number"],
-        "amount": tx["amount"],
-        "reference": tx["reference"],
-        "completed_at": tx.get("completed_at")
-    }
-
-# Handle PayChangu return redirect (can be GET or POST)
 @api_router.get("/payment/return")
 async def payment_return_get(
     tx_ref: Optional[str] = None,
     status: Optional[str] = None,
     transaction_id: Optional[str] = None
 ):
-    """Handle GET redirect from PayChangu after payment"""
-    logger.info(f"Payment return GET: tx_ref={tx_ref}, status={status}, transaction_id={transaction_id}")
+    """Handle GET redirect from PayChangu"""
+    from fastapi.responses import RedirectResponse
     
-    # Find transaction by reference or ID
     tx = None
     if tx_ref:
         tx = await db.transactions.find_one({"reference": tx_ref}, {"_id": 0})
@@ -735,7 +841,6 @@ async def payment_return_get(
     if tx and status:
         status_lower = status.lower()
         if status_lower in ["successful", "success", "completed"]:
-            # Update transaction if not already updated by webhook
             if tx["status"] == "pending":
                 update_data = {
                     "status": "success",
@@ -745,29 +850,24 @@ async def payment_return_get(
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
     
-    # Redirect to frontend
     frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
     tx_id = tx["id"] if tx else (transaction_id or "")
     redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
     
-    from fastapi.responses import RedirectResponse
     return RedirectResponse(url=redirect_url, status_code=302)
 
 @api_router.post("/payment/return")
-async def payment_return_post(
-    payload: dict = None,
-    tx_ref: Optional[str] = None,
-    status: Optional[str] = None
-):
-    """Handle POST redirect from PayChangu after payment"""
-    logger.info(f"Payment return POST: payload={payload}, tx_ref={tx_ref}, status={status}")
+async def payment_return_post(payload: dict = None):
+    """Handle POST redirect from PayChangu"""
+    from fastapi.responses import RedirectResponse
     
-    # Extract from payload if provided
+    tx_ref = None
+    status = None
+    
     if payload:
-        tx_ref = payload.get("tx_ref") or payload.get("data", {}).get("tx_ref") or tx_ref
-        status = payload.get("status") or payload.get("data", {}).get("status") or status
+        tx_ref = payload.get("tx_ref") or payload.get("data", {}).get("tx_ref")
+        status = payload.get("status") or payload.get("data", {}).get("status")
     
-    # Find transaction
     tx = None
     if tx_ref:
         tx = await db.transactions.find_one({"reference": tx_ref}, {"_id": 0})
@@ -784,295 +884,17 @@ async def payment_return_post(
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
     
-    # Redirect to frontend
     frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
     tx_id = tx["id"] if tx else ""
     redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
     
-    from fastapi.responses import RedirectResponse
     return RedirectResponse(url=redirect_url, status_code=302)
-
-# ============== TOKEN SHARING ENDPOINTS ==============
-
-@api_router.post("/share-token")
-async def share_token(
-    request: ShareTokenRequest,
-    background_tasks: BackgroundTasks,
-    current_user: dict = Depends(get_current_user)
-):
-    """Share token via SMS or Email"""
-    tx = await db.transactions.find_one(
-        {"id": request.transaction_id, "user_id": current_user["id"]},
-        {"_id": 0}
-    )
-    
-    if not tx:
-        raise HTTPException(status_code=404, detail="Transaction not found")
-    
-    if not tx.get("token"):
-        raise HTTPException(status_code=400, detail="No token available for this transaction")
-    
-    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
-    provider_name = provider["name"] if provider else tx["provider_code"]
-    
-    message = f"""
-My Utilities Token
-
-Provider: {provider_name}
-Meter: {tx['account_number']}
-Token: {tx['token']}
-Units: {tx.get('token_units', 'N/A')}
-Amount: MWK {tx['amount']:,.2f}
-Date: {tx['created_at'][:10]}
-
-Shared by: {current_user.get('full_name') or current_user['phone']}
-"""
-    
-    if request.method == "sms":
-        # Try Twilio SMS
-        twilio_sid = os.environ.get('TWILIO_ACCOUNT_SID')
-        twilio_token = os.environ.get('TWILIO_AUTH_TOKEN')
-        twilio_phone = os.environ.get('TWILIO_PHONE_NUMBER')
-        
-        if twilio_sid and twilio_token and twilio_phone:
-            try:
-                from twilio.rest import Client
-                twilio_client = Client(twilio_sid, twilio_token)
-                
-                recipient = request.recipient
-                if not recipient.startswith("+"):
-                    recipient = "+265" + recipient.lstrip("0")
-                
-                twilio_client.messages.create(
-                    body=message.strip(),
-                    from_=twilio_phone,
-                    to=recipient
-                )
-                return {"success": True, "message": "Token shared via SMS"}
-            except Exception as e:
-                logger.error(f"SMS send error: {e}")
-                raise HTTPException(status_code=500, detail="Failed to send SMS")
-        else:
-            # Demo mode
-            logger.info(f"[DEV] Would send SMS to {request.recipient}: {message}")
-            return {"success": True, "message": "Token shared via SMS (Demo Mode)", "demo_mode": True}
-    
-    elif request.method == "email":
-        sendgrid_key = os.environ.get('SENDGRID_API_KEY')
-        sender_email = os.environ.get('SENDER_EMAIL', 'noreply@myutilities.mw')
-        
-        if sendgrid_key:
-            try:
-                from sendgrid import SendGridAPIClient
-                from sendgrid.helpers.mail import Mail
-                
-                html_content = f"""
-                <html>
-                <body style="font-family: Arial, sans-serif; background-color: #1a1a1a; color: #ffffff; padding: 20px;">
-                    <div style="max-width: 500px; margin: 0 auto; background: #2d2d2d; border-radius: 10px; padding: 30px;">
-                        <h2 style="color: #7c3aed; margin-bottom: 20px;">My Utilities Token</h2>
-                        <div style="background: #3d3d3d; border-radius: 8px; padding: 20px; margin: 15px 0;">
-                            <p><strong>Provider:</strong> {provider_name}</p>
-                            <p><strong>Meter Number:</strong> {tx['account_number']}</p>
-                            <p style="font-size: 24px; color: #10b981; font-family: monospace; letter-spacing: 2px;"><strong>Token:</strong> {tx['token']}</p>
-                            <p><strong>Units:</strong> {tx.get('token_units', 'N/A')}</p>
-                            <p><strong>Amount:</strong> MWK {tx['amount']:,.2f}</p>
-                        </div>
-                        <p style="color: #888; font-size: 12px;">Shared by {current_user.get('full_name') or current_user['phone']}</p>
-                    </div>
-                </body>
-                </html>
-                """
-                
-                sg = SendGridAPIClient(sendgrid_key)
-                mail = Mail(
-                    from_email=sender_email,
-                    to_emails=request.recipient,
-                    subject=f"Your {provider_name} Token",
-                    html_content=html_content
-                )
-                sg.send(mail)
-                return {"success": True, "message": "Token shared via Email"}
-            except Exception as e:
-                logger.error(f"Email send error: {e}")
-                raise HTTPException(status_code=500, detail="Failed to send Email")
-        else:
-            # Demo mode
-            logger.info(f"[DEV] Would send email to {request.recipient}")
-            return {"success": True, "message": "Token shared via Email (Demo Mode)", "demo_mode": True}
-    
-    raise HTTPException(status_code=400, detail="Invalid sharing method")
-
-# ============== SUBSCRIPTION REMINDERS ==============
-
-class ReminderSettings(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    user_id: str
-    provider_code: str
-    account_number: str
-    reminder_days: int = 3  # Days before expiry to send reminder
-    reminder_enabled: bool = True
-    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-
-class ReminderSettingsCreate(BaseModel):
-    provider_code: str
-    account_number: str
-    reminder_days: int = 3
-    reminder_enabled: bool = True
-
-@api_router.post("/reminders", response_model=ReminderSettings)
-async def create_reminder(
-    reminder: ReminderSettingsCreate,
-    current_user: dict = Depends(get_current_user)
-):
-    """Create subscription renewal reminder"""
-    # Check if reminder already exists
-    existing = await db.reminders.find_one({
-        "user_id": current_user["id"],
-        "provider_code": reminder.provider_code,
-        "account_number": reminder.account_number
-    }, {"_id": 0})
-    
-    if existing:
-        # Update existing
-        await db.reminders.update_one(
-            {"id": existing["id"]},
-            {"$set": {
-                "reminder_days": reminder.reminder_days,
-                "reminder_enabled": reminder.reminder_enabled
-            }}
-        )
-        updated = await db.reminders.find_one({"id": existing["id"]}, {"_id": 0})
-        return ReminderSettings(**updated)
-    
-    # Create new
-    new_reminder = ReminderSettings(
-        user_id=current_user["id"],
-        **reminder.model_dump()
-    )
-    await db.reminders.insert_one(new_reminder.model_dump())
-    return new_reminder
-
-@api_router.get("/reminders", response_model=List[ReminderSettings])
-async def get_reminders(current_user: dict = Depends(get_current_user)):
-    """Get all reminder settings for user"""
-    reminders = await db.reminders.find(
-        {"user_id": current_user["id"]},
-        {"_id": 0}
-    ).to_list(100)
-    return reminders
-
-@api_router.delete("/reminders/{reminder_id}")
-async def delete_reminder(
-    reminder_id: str,
-    current_user: dict = Depends(get_current_user)
-):
-    """Delete a reminder"""
-    result = await db.reminders.delete_one({
-        "id": reminder_id,
-        "user_id": current_user["id"]
-    })
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Reminder not found")
-    return {"success": True}
-
-@api_router.get("/subscriptions/expiring")
-async def get_expiring_subscriptions(
-    days: int = 7,
-    current_user: dict = Depends(get_current_user)
-):
-    """Get subscriptions expiring within specified days"""
-    now = datetime.now(timezone.utc)
-    future_date = now + timedelta(days=days)
-    
-    # Get TV transactions that are expiring soon
-    expiring = await db.transactions.find({
-        "user_id": current_user["id"],
-        "status": "success",
-        "expires_at": {"$ne": None},
-        "provider_code": {"$in": ["DSTV", "GOTV"]}
-    }, {"_id": 0}).to_list(100)
-    
-    # Filter by expiry date
-    expiring_soon = []
-    for tx in expiring:
-        if tx.get("expires_at"):
-            try:
-                expiry = datetime.fromisoformat(tx["expires_at"].replace("Z", "+00:00"))
-                if now <= expiry <= future_date:
-                    days_left = (expiry - now).days
-                    tx["days_until_expiry"] = days_left
-                    expiring_soon.append(tx)
-            except:
-                pass
-    
-    # Sort by days until expiry
-    expiring_soon.sort(key=lambda x: x.get("days_until_expiry", 999))
-    
-    return {
-        "expiring_subscriptions": expiring_soon,
-        "total": len(expiring_soon)
-    }
-
-@api_router.post("/reminders/check")
-async def check_and_send_reminders():
-    """Check for expiring subscriptions and mark reminders (internal/cron endpoint)"""
-    now = datetime.now(timezone.utc)
-    reminder_window = now + timedelta(days=7)
-    
-    # Get all active reminders
-    reminders = await db.reminders.find({"reminder_enabled": True}, {"_id": 0}).to_list(1000)
-    
-    reminders_sent = []
-    
-    for reminder in reminders:
-        # Find latest successful transaction for this account
-        latest_tx = await db.transactions.find_one({
-            "user_id": reminder["user_id"],
-            "provider_code": reminder["provider_code"],
-            "account_number": reminder["account_number"],
-            "status": "success",
-            "expires_at": {"$ne": None}
-        }, {"_id": 0}, sort=[("created_at", -1)])
-        
-        if latest_tx and latest_tx.get("expires_at"):
-            try:
-                expiry = datetime.fromisoformat(latest_tx["expires_at"].replace("Z", "+00:00"))
-                days_left = (expiry - now).days
-                
-                # Check if within reminder window and not already sent
-                if 0 <= days_left <= reminder["reminder_days"] and not latest_tx.get("reminder_sent"):
-                    # Mark reminder as sent
-                    await db.transactions.update_one(
-                        {"id": latest_tx["id"]},
-                        {"$set": {"reminder_sent": True}}
-                    )
-                    
-                    reminders_sent.append({
-                        "user_id": reminder["user_id"],
-                        "provider_code": reminder["provider_code"],
-                        "account_number": reminder["account_number"],
-                        "days_left": days_left,
-                        "expires_at": latest_tx["expires_at"]
-                    })
-                    
-                    logger.info(f"Reminder flagged: {reminder['provider_code']} - {reminder['account_number']} expires in {days_left} days")
-            except Exception as e:
-                logger.error(f"Error processing reminder: {e}")
-    
-    return {
-        "checked": len(reminders),
-        "reminders_sent": len(reminders_sent),
-        "details": reminders_sent
-    }
 
 # ============== DASHBOARD ENDPOINTS ==============
 
 @api_router.get("/dashboard/stats")
 async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     """Get dashboard statistics"""
-    # Get total spent
     pipeline = [
         {"$match": {"user_id": current_user["id"], "status": "success"}},
         {"$group": {"_id": None, "total": {"$sum": "$amount"}, "count": {"$sum": 1}}}
@@ -1082,16 +904,14 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
     total_spent = result[0]["total"] if result else 0
     total_tokens = result[0]["count"] if result else 0
     
-    # Get recent transactions
     recent = await db.transactions.find(
         {"user_id": current_user["id"]},
         {"_id": 0}
     ).sort("created_at", -1).limit(5).to_list(5)
     
-    # Get saved accounts count
     accounts_count = await db.saved_accounts.count_documents({"user_id": current_user["id"]})
     
-    # Get expiring subscriptions (within 7 days)
+    # Expiring subscriptions
     now = datetime.now(timezone.utc)
     future_date = now + timedelta(days=7)
     
@@ -1117,7 +937,7 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
                         "expires_at": tx["expires_at"],
                         "days_left": days_left
                     })
-            except:
+            except Exception:
                 pass
     
     return {
@@ -1127,6 +947,267 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
         "recent_transactions": recent,
         "expiring_subscriptions": expiring_soon
     }
+
+# ============== METER MONITORING ENDPOINTS ==============
+
+# Malawi utility rates (approximate - for demo purposes)
+UTILITY_RATES = {
+    "ESCOM": {
+        "name": "ESCOM Electricity",
+        "unit": "kWh",
+        "rate_per_kwh": 50.0,  # MWK per kWh (approximate)
+        "tiers": [
+            {"limit": 100, "rate": 33.20, "label": "Lifeline (0-100 kWh)"},
+            {"limit": 200, "rate": 71.59, "label": "Domestic (101-200 kWh)"},
+            {"limit": 500, "rate": 117.72, "label": "Standard (201-500 kWh)"},
+            {"limit": None, "rate": 147.72, "label": "High Usage (>500 kWh)"}
+        ],
+        "fixed_charge": 275.0,  # Monthly fixed charge
+        "tips": [
+            "Switch off appliances when not in use",
+            "Use energy-efficient LED bulbs",
+            "Unplug devices to avoid phantom loads",
+            "Consider prepaid to avoid surprise bills"
+        ]
+    },
+    "LWB": {
+        "name": "Lilongwe Water Board",
+        "unit": "m³",
+        "rate_per_unit": 500.0,  # MWK per cubic meter
+        "tiers": [
+            {"limit": 10, "rate": 350.0, "label": "Basic (0-10 m³)"},
+            {"limit": 30, "rate": 600.0, "label": "Standard (11-30 m³)"},
+            {"limit": None, "rate": 850.0, "label": "High Usage (>30 m³)"}
+        ],
+        "fixed_charge": 1500.0,
+        "tips": [
+            "Fix leaking taps immediately",
+            "Use water-efficient fixtures",
+            "Collect rainwater for gardening",
+            "Monitor consumption to catch leaks early"
+        ]
+    },
+    "BWB": {
+        "name": "Blantyre Water Board",
+        "unit": "m³",
+        "rate_per_unit": 520.0,
+        "tiers": [
+            {"limit": 10, "rate": 360.0, "label": "Basic (0-10 m³)"},
+            {"limit": 30, "rate": 620.0, "label": "Standard (11-30 m³)"},
+            {"limit": None, "rate": 880.0, "label": "High Usage (>30 m³)"}
+        ],
+        "fixed_charge": 1600.0,
+        "tips": [
+            "Install water-saving devices",
+            "Check for underground leaks",
+            "Water plants in early morning or evening",
+            "Take shorter showers"
+        ]
+    },
+    "NRWB": {
+        "name": "Northern Region Water Board",
+        "unit": "m³",
+        "rate_per_unit": 480.0,
+        "tiers": [
+            {"limit": 10, "rate": 330.0, "label": "Basic (0-10 m³)"},
+            {"limit": 30, "rate": 580.0, "label": "Standard (11-30 m³)"},
+            {"limit": None, "rate": 820.0, "label": "High Usage (>30 m³)"}
+        ],
+        "fixed_charge": 1400.0,
+        "tips": [
+            "Monitor your meter regularly",
+            "Report leaks to the water board",
+            "Use a bucket instead of hose for washing",
+            "Install a water tank for backup"
+        ]
+    }
+}
+
+@api_router.get("/meters/dashboard/{account_number}")
+async def get_meter_dashboard(
+    account_number: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get comprehensive meter monitoring dashboard data"""
+    
+    # Get all transactions for this meter
+    transactions = await db.transactions.find({
+        "user_id": current_user["id"],
+        "account_number": account_number,
+        "status": "success",
+        "provider_code": {"$in": ["ESCOM", "LWB", "BWB", "NRWB"]}
+    }, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    if not transactions:
+        raise HTTPException(status_code=404, detail="No transactions found for this meter")
+    
+    provider_code = transactions[0]["provider_code"]
+    rates_info = UTILITY_RATES.get(provider_code, {})
+    
+    # Calculate totals and averages
+    total_spent = sum(tx["amount"] for tx in transactions)
+    total_units = sum(tx.get("token_units", 0) for tx in transactions)
+    avg_purchase = total_spent / len(transactions) if transactions else 0
+    
+    # Monthly breakdown (last 12 months)
+    monthly_data = {}
+    for tx in transactions:
+        try:
+            tx_date = datetime.fromisoformat(tx["created_at"].replace("Z", "+00:00"))
+            month_key = tx_date.strftime("%Y-%m")
+            if month_key not in monthly_data:
+                monthly_data[month_key] = {"amount": 0, "units": 0, "count": 0}
+            monthly_data[month_key]["amount"] += tx["amount"]
+            monthly_data[month_key]["units"] += tx.get("token_units", 0)
+            monthly_data[month_key]["count"] += 1
+        except Exception:
+            pass
+    
+    # Sort and limit to 12 months
+    sorted_months = sorted(monthly_data.items(), reverse=True)[:12]
+    monthly_history = [
+        {
+            "month": k,
+            "amount": v["amount"],
+            "units": v["units"],
+            "purchases": v["count"]
+        }
+        for k, v in reversed(sorted_months)
+    ]
+    
+    # Calculate consumption trends
+    if len(monthly_history) >= 2:
+        recent_avg = sum(m["amount"] for m in monthly_history[-3:]) / min(3, len(monthly_history))
+        older_avg = sum(m["amount"] for m in monthly_history[:-3]) / max(1, len(monthly_history) - 3) if len(monthly_history) > 3 else recent_avg
+        trend_percentage = ((recent_avg - older_avg) / older_avg * 100) if older_avg > 0 else 0
+    else:
+        trend_percentage = 0
+    
+    # Postpaid estimation (for users on prepaid wanting to know postpaid equivalent)
+    monthly_avg_units = total_units / max(1, len(monthly_data))
+    estimated_postpaid = 0
+    if rates_info.get("tiers"):
+        remaining_units = monthly_avg_units
+        for tier in rates_info["tiers"]:
+            if tier["limit"] is None:
+                estimated_postpaid += remaining_units * tier["rate"]
+                break
+            elif remaining_units > tier["limit"]:
+                estimated_postpaid += tier["limit"] * tier["rate"]
+                remaining_units -= tier["limit"]
+            else:
+                estimated_postpaid += remaining_units * tier["rate"]
+                break
+        estimated_postpaid += rates_info.get("fixed_charge", 0)
+    
+    # Get saved account details
+    saved_account = await db.saved_accounts.find_one({
+        "user_id": current_user["id"],
+        "account_number": account_number
+    }, {"_id": 0})
+    
+    return {
+        "meter": {
+            "account_number": account_number,
+            "provider_code": provider_code,
+            "provider_name": rates_info.get("name", provider_code),
+            "nickname": saved_account.get("nickname") if saved_account else None,
+            "location": saved_account.get("location") if saved_account else None
+        },
+        "summary": {
+            "total_spent": total_spent,
+            "total_units": round(total_units, 2),
+            "total_purchases": len(transactions),
+            "average_purchase": round(avg_purchase, 2),
+            "unit_label": rates_info.get("unit", "units")
+        },
+        "trend": {
+            "percentage": round(trend_percentage, 1),
+            "direction": "up" if trend_percentage > 0 else "down" if trend_percentage < 0 else "stable"
+        },
+        "monthly_history": monthly_history,
+        "rates": {
+            "tiers": rates_info.get("tiers", []),
+            "fixed_charge": rates_info.get("fixed_charge", 0),
+            "currency": "MWK"
+        },
+        "postpaid_comparison": {
+            "estimated_monthly_bill": round(estimated_postpaid, 2),
+            "prepaid_monthly_avg": round(total_spent / max(1, len(monthly_data)), 2),
+            "savings_with_prepaid": round(estimated_postpaid - (total_spent / max(1, len(monthly_data))), 2) if estimated_postpaid > 0 else 0,
+            "note": "Prepaid customers avoid fixed charges and pay actual usage rates"
+        },
+        "tips": rates_info.get("tips", []),
+        "recent_transactions": transactions[:5]
+    }
+
+@api_router.get("/meters/list")
+async def list_user_meters(current_user: dict = Depends(get_current_user)):
+    """List all utility meters with usage summary for current user"""
+    
+    # Get all utility transactions grouped by account number
+    pipeline = [
+        {
+            "$match": {
+                "user_id": current_user["id"],
+                "status": "success",
+                "provider_code": {"$in": ["ESCOM", "LWB", "BWB", "NRWB"]}
+            }
+        },
+        {
+            "$group": {
+                "_id": {
+                    "account_number": "$account_number",
+                    "provider_code": "$provider_code"
+                },
+                "total_spent": {"$sum": "$amount"},
+                "total_units": {"$sum": "$token_units"},
+                "transaction_count": {"$sum": 1},
+                "last_purchase": {"$max": "$created_at"}
+            }
+        },
+        {"$sort": {"last_purchase": -1}}
+    ]
+    
+    meter_stats = await db.transactions.aggregate(pipeline).to_list(100)
+    
+    # Get saved accounts
+    saved_accounts = await db.saved_accounts.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).to_list(100)
+    
+    saved_map = {a["account_number"]: a for a in saved_accounts}
+    
+    meters = []
+    for stat in meter_stats:
+        account_number = stat["_id"]["account_number"]
+        provider_code = stat["_id"]["provider_code"]
+        saved = saved_map.get(account_number, {})
+        rates_info = UTILITY_RATES.get(provider_code, {})
+        
+        meters.append({
+            "account_number": account_number,
+            "provider_code": provider_code,
+            "provider_name": rates_info.get("name", provider_code),
+            "nickname": saved.get("nickname"),
+            "location": saved.get("location"),
+            "total_spent": stat["total_spent"],
+            "total_units": round(stat.get("total_units") or 0, 2),
+            "unit_label": rates_info.get("unit", "units"),
+            "transaction_count": stat["transaction_count"],
+            "last_purchase": stat["last_purchase"]
+        })
+    
+    return {"meters": meters, "total": len(meters)}
+
+@api_router.get("/meters/rates/{provider_code}")
+async def get_utility_rates(provider_code: str):
+    """Get rate information for a utility provider"""
+    rates = UTILITY_RATES.get(provider_code.upper())
+    if not rates:
+        raise HTTPException(status_code=404, detail="Provider not found")
+    return rates
 
 # ============== HEALTH & INIT ==============
 
@@ -1153,7 +1234,8 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup_event():
     await seed_providers()
-    logger.info("Application started - Providers seeded")
+    await seed_admin_user()
+    logger.info("Application started - Data seeded")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

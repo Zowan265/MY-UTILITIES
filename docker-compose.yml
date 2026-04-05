@@ -1,0 +1,40 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        REACT_APP_BACKEND_URL: ${REACT_APP_BACKEND_URL:-http://localhost:80}
+    ports:
+      - "80:80"
+    environment:
+      - MONGO_URL=${MONGO_URL:-mongodb://mongodb:27017}
+      - DB_NAME=${DB_NAME:-myutilities}
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - PAYCHANGU_PUBLIC_KEY=${PAYCHANGU_PUBLIC_KEY}
+      - PAYCHANGU_SECRET_KEY=${PAYCHANGU_SECRET_KEY}
+      - PAYCHANGU_BASE_URL=${PAYCHANGU_BASE_URL:-https://api.paychangu.com}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost}
+      - BACKEND_URL=${BACKEND_URL:-http://localhost}
+    depends_on:
+      - mongodb
+    restart: unless-stopped
+    networks:
+      - myutilities-network
+
+  mongodb:
+    image: mongo:7
+    volumes:
+      - mongodb_data:/data/db
+    restart: unless-stopped
+    networks:
+      - myutilities-network
+
+volumes:
+  mongodb_data:
+
+networks:
+  myutilities-network:
+    driver: bridge
