@@ -1,5 +1,6 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, BackgroundTasks
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -8,12 +9,19 @@ import logging
 import random
 import string
 import httpx
+import io
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 from jose import jwt, JWTError
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.units import inch, mm
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+from reportlab.lib.enums import TA_CENTER, TA_RIGHT
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -132,6 +140,20 @@ class LocationData(BaseModel):
     code: str
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+
+class PushSubscription(BaseModel):
+    endpoint: str
+    keys: dict
+
+class NotificationSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    push_subscription: Optional[dict] = None
+    payment_notifications: bool = True
+    expiry_notifications: bool = True
+    expiry_days_before: int = 3  # Notify X days before expiry
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 # ============== HELPER FUNCTIONS ==============
 
@@ -818,6 +840,33 @@ async def handle_paychangu_webhook(payload: dict):
             provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
             if provider and provider.get("type") == "tv":
                 update_data["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+            
+            # Create payment success notification
+            await create_notification(
+                user_id=tx["user_id"],
+                title="Payment Successful",
+                message=f"Your {tx['provider_code']} payment of MWK {tx['amount']:,.0f} was successful. Token: {update_data['token'][:10]}...",
+                notification_type="payment_success",
+                data={
+                    "transaction_id": tx["id"],
+                    "provider_code": tx["provider_code"],
+                    "amount": tx["amount"],
+                    "token": update_data["token"]
+                }
+            )
+        elif new_status == "failed":
+            # Create payment failed notification
+            await create_notification(
+                user_id=tx["user_id"],
+                title="Payment Failed",
+                message=f"Your {tx['provider_code']} payment of MWK {tx['amount']:,.0f} failed. Please try again.",
+                notification_type="payment_failed",
+                data={
+                    "transaction_id": tx["id"],
+                    "provider_code": tx["provider_code"],
+                    "amount": tx["amount"]
+                }
+            )
         
         await db.transactions.update_one({"reference": reference}, {"$set": update_data})
     
@@ -1209,6 +1258,582 @@ async def get_utility_rates(provider_code: str):
         raise HTTPException(status_code=404, detail="Provider not found")
     return rates
 
+# ============== PDF RECEIPT GENERATION ==============
+
+def generate_receipt_pdf(transaction: dict, provider: dict, user: dict) -> io.BytesIO:
+    """Generate a PDF receipt for a transaction"""
+    buffer = io.BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, rightMargin=30, leftMargin=30, topMargin=30, bottomMargin=30)
+    styles = getSampleStyleSheet()
+    
+    # Custom styles
+    title_style = ParagraphStyle('Title', parent=styles['Heading1'], fontSize=24, alignment=TA_CENTER, spaceAfter=20)
+    subtitle_style = ParagraphStyle('Subtitle', parent=styles['Normal'], fontSize=12, alignment=TA_CENTER, textColor=colors.grey)
+    header_style = ParagraphStyle('Header', parent=styles['Heading2'], fontSize=14, spaceAfter=10, spaceBefore=20)
+    
+    elements = []
+    
+    # Header
+    elements.append(Paragraph("My Utilities", title_style))
+    elements.append(Paragraph("Transaction Receipt", subtitle_style))
+    elements.append(Spacer(1, 20))
+    elements.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor("#8B5CF6")))
+    elements.append(Spacer(1, 20))
+    
+    # Transaction Info
+    tx_date = datetime.fromisoformat(transaction["created_at"].replace("Z", "+00:00"))
+    
+    info_data = [
+        ["Reference:", transaction.get("reference", "N/A")],
+        ["Date:", tx_date.strftime("%B %d, %Y at %I:%M %p")],
+        ["Status:", transaction.get("status", "").upper()],
+    ]
+    
+    info_table = Table(info_data, colWidths=[120, 350])
+    info_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 11),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+        ('TEXTCOLOR', (1, 2), (1, 2), colors.green if transaction.get("status") == "success" else colors.red),
+    ]))
+    elements.append(info_table)
+    elements.append(Spacer(1, 20))
+    
+    # Service Details
+    elements.append(Paragraph("Service Details", header_style))
+    elements.append(HRFlowable(width="100%", thickness=1, color=colors.lightgrey))
+    
+    service_type = "TV Subscription" if provider.get("type") == "tv" else "Utility Token"
+    account_label = provider.get("account_label", "Meter Number")
+    
+    service_data = [
+        ["Provider:", provider.get("name", transaction.get("provider_code"))],
+        ["Service Type:", service_type],
+        [f"{account_label}:", transaction.get("account_number", "N/A")],
+    ]
+    
+    if transaction.get("package_name"):
+        service_data.append(["Package:", transaction.get("package_name")])
+    
+    service_table = Table(service_data, colWidths=[120, 350])
+    service_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 11),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+    ]))
+    elements.append(service_table)
+    elements.append(Spacer(1, 20))
+    
+    # Payment Details
+    elements.append(Paragraph("Payment Details", header_style))
+    elements.append(HRFlowable(width="100%", thickness=1, color=colors.lightgrey))
+    
+    payment_data = [
+        ["Amount Paid:", f"MWK {transaction.get('amount', 0):,.2f}"],
+        ["Payment Method:", "PayChangu"],
+    ]
+    
+    if transaction.get("token_units"):
+        unit_label = "Days" if provider.get("type") == "tv" else "kWh"
+        payment_data.append(["Units Received:", f"{transaction.get('token_units')} {unit_label}"])
+    
+    payment_table = Table(payment_data, colWidths=[120, 350])
+    payment_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (0, -1), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 11),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+        ('FONTNAME', (1, 0), (1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (1, 0), (1, 0), 14),
+        ('TEXTCOLOR', (1, 0), (1, 0), colors.HexColor("#8B5CF6")),
+    ]))
+    elements.append(payment_table)
+    elements.append(Spacer(1, 30))
+    
+    # Token/Confirmation Code
+    if transaction.get("token") and transaction.get("status") == "success":
+        elements.append(Paragraph("Your Token / Confirmation Code", header_style))
+        
+        token_style = ParagraphStyle('Token', parent=styles['Normal'], fontSize=20, alignment=TA_CENTER, 
+                                     fontName='Courier-Bold', backColor=colors.HexColor("#F3F4F6"),
+                                     borderPadding=15, spaceBefore=10, spaceAfter=10)
+        elements.append(Paragraph(transaction.get("token"), token_style))
+        
+        if transaction.get("expires_at"):
+            expiry = datetime.fromisoformat(transaction["expires_at"].replace("Z", "+00:00"))
+            expiry_style = ParagraphStyle('Expiry', parent=styles['Normal'], fontSize=10, alignment=TA_CENTER, textColor=colors.grey)
+            elements.append(Paragraph(f"Valid until: {expiry.strftime('%B %d, %Y')}", expiry_style))
+    
+    elements.append(Spacer(1, 40))
+    
+    # Footer
+    footer_style = ParagraphStyle('Footer', parent=styles['Normal'], fontSize=9, alignment=TA_CENTER, textColor=colors.grey)
+    elements.append(HRFlowable(width="100%", thickness=1, color=colors.lightgrey))
+    elements.append(Spacer(1, 10))
+    elements.append(Paragraph("Thank you for using My Utilities!", footer_style))
+    elements.append(Paragraph(f"Customer: {user.get('full_name', 'N/A')} | Phone: {user.get('phone', 'N/A')}", footer_style))
+    elements.append(Paragraph("For support, contact support@myutilities.mw", footer_style))
+    
+    doc.build(elements)
+    buffer.seek(0)
+    return buffer
+
+@api_router.get("/transactions/{tx_id}/receipt")
+async def download_receipt(tx_id: str, current_user: dict = Depends(get_current_user)):
+    """Download transaction receipt as PDF"""
+    tx = await db.transactions.find_one(
+        {"id": tx_id, "user_id": current_user["id"]},
+        {"_id": 0}
+    )
+    
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+    if not provider:
+        provider = {"name": tx["provider_code"], "type": "utility"}
+    
+    pdf_buffer = generate_receipt_pdf(tx, provider, current_user)
+    
+    filename = f"receipt_{tx['reference']}.pdf"
+    
+    return StreamingResponse(
+        pdf_buffer,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+# ============== PUSH NOTIFICATIONS ==============
+
+@api_router.post("/notifications/subscribe")
+async def subscribe_push_notifications(
+    subscription: PushSubscription,
+    current_user: dict = Depends(get_current_user)
+):
+    """Subscribe to push notifications"""
+    await db.notification_settings.update_one(
+        {"user_id": current_user["id"]},
+        {"$set": {
+            "user_id": current_user["id"],
+            "push_subscription": subscription.model_dump(),
+            "payment_notifications": True,
+            "expiry_notifications": True,
+            "expiry_days_before": 3,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }},
+        upsert=True
+    )
+    return {"success": True, "message": "Push notifications enabled"}
+
+@api_router.delete("/notifications/unsubscribe")
+async def unsubscribe_push_notifications(current_user: dict = Depends(get_current_user)):
+    """Unsubscribe from push notifications"""
+    await db.notification_settings.update_one(
+        {"user_id": current_user["id"]},
+        {"$set": {"push_subscription": None}}
+    )
+    return {"success": True, "message": "Push notifications disabled"}
+
+@api_router.get("/notifications/settings")
+async def get_notification_settings(current_user: dict = Depends(get_current_user)):
+    """Get notification settings"""
+    settings = await db.notification_settings.find_one(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    )
+    return settings or {
+        "user_id": current_user["id"],
+        "push_subscription": None,
+        "payment_notifications": True,
+        "expiry_notifications": True,
+        "expiry_days_before": 3
+    }
+
+@api_router.put("/notifications/settings")
+async def update_notification_settings(
+    payment_notifications: bool = True,
+    expiry_notifications: bool = True,
+    expiry_days_before: int = 3,
+    current_user: dict = Depends(get_current_user)
+):
+    """Update notification preferences"""
+    await db.notification_settings.update_one(
+        {"user_id": current_user["id"]},
+        {"$set": {
+            "payment_notifications": payment_notifications,
+            "expiry_notifications": expiry_notifications,
+            "expiry_days_before": expiry_days_before,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }},
+        upsert=True
+    )
+    return {"success": True}
+
+# Store notifications for users (in-app notifications)
+@api_router.get("/notifications")
+async def get_notifications(
+    limit: int = 20,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get user notifications"""
+    notifications = await db.notifications.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).sort("created_at", -1).limit(limit).to_list(limit)
+    
+    unread_count = await db.notifications.count_documents({
+        "user_id": current_user["id"],
+        "read": False
+    })
+    
+    return {"notifications": notifications, "unread_count": unread_count}
+
+@api_router.put("/notifications/{notification_id}/read")
+async def mark_notification_read(
+    notification_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Mark notification as read"""
+    await db.notifications.update_one(
+        {"id": notification_id, "user_id": current_user["id"]},
+        {"$set": {"read": True}}
+    )
+    return {"success": True}
+
+@api_router.put("/notifications/read-all")
+async def mark_all_notifications_read(current_user: dict = Depends(get_current_user)):
+    """Mark all notifications as read"""
+    await db.notifications.update_many(
+        {"user_id": current_user["id"]},
+        {"$set": {"read": True}}
+    )
+    return {"success": True}
+
+async def create_notification(user_id: str, title: str, message: str, notification_type: str, data: dict = None):
+    """Create a notification for a user"""
+    notification = {
+        "id": str(uuid.uuid4()),
+        "user_id": user_id,
+        "title": title,
+        "message": message,
+        "type": notification_type,  # payment_success, payment_failed, subscription_expiring, subscription_expired
+        "data": data or {},
+        "read": False,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.notifications.insert_one(notification)
+    return notification
+
+# ============== TV SUBSCRIPTION MONITORING ==============
+
+@api_router.get("/subscriptions/dashboard")
+async def get_subscriptions_dashboard(current_user: dict = Depends(get_current_user)):
+    """Get TV subscription monitoring dashboard"""
+    
+    # Get all TV transactions for this user
+    tv_transactions = await db.transactions.find({
+        "user_id": current_user["id"],
+        "status": "success",
+        "provider_code": {"$in": ["DSTV", "GOTV"]}
+    }, {"_id": 0}).sort("created_at", -1).to_list(500)
+    
+    if not tv_transactions:
+        return {
+            "subscriptions": [],
+            "total_spent": 0,
+            "active_count": 0,
+            "expiring_soon": [],
+            "expired": []
+        }
+    
+    # Group by account number
+    accounts = {}
+    for tx in tv_transactions:
+        acc_key = f"{tx['provider_code']}_{tx['account_number']}"
+        if acc_key not in accounts:
+            accounts[acc_key] = {
+                "provider_code": tx["provider_code"],
+                "account_number": tx["account_number"],
+                "transactions": [],
+                "total_spent": 0,
+                "current_package": None,
+                "expires_at": None,
+                "status": "expired"
+            }
+        accounts[acc_key]["transactions"].append(tx)
+        accounts[acc_key]["total_spent"] += tx["amount"]
+    
+    now = datetime.now(timezone.utc)
+    subscriptions = []
+    expiring_soon = []
+    expired = []
+    active_count = 0
+    
+    for acc_key, acc_data in accounts.items():
+        # Find the most recent transaction with expiry
+        latest_with_expiry = None
+        for tx in acc_data["transactions"]:
+            if tx.get("expires_at"):
+                if not latest_with_expiry or tx["created_at"] > latest_with_expiry["created_at"]:
+                    latest_with_expiry = tx
+        
+        if latest_with_expiry and latest_with_expiry.get("expires_at"):
+            try:
+                expiry = datetime.fromisoformat(latest_with_expiry["expires_at"].replace("Z", "+00:00"))
+                acc_data["expires_at"] = latest_with_expiry["expires_at"]
+                acc_data["current_package"] = latest_with_expiry.get("package_name")
+                
+                days_left = (expiry - now).days
+                
+                if days_left < 0:
+                    acc_data["status"] = "expired"
+                    acc_data["days_left"] = 0
+                    expired.append(acc_data)
+                elif days_left <= 7:
+                    acc_data["status"] = "expiring_soon"
+                    acc_data["days_left"] = days_left
+                    expiring_soon.append(acc_data)
+                    active_count += 1
+                else:
+                    acc_data["status"] = "active"
+                    acc_data["days_left"] = days_left
+                    active_count += 1
+            except Exception:
+                acc_data["status"] = "unknown"
+                acc_data["days_left"] = None
+        
+        # Get saved account nickname
+        saved_account = await db.saved_accounts.find_one({
+            "user_id": current_user["id"],
+            "account_number": acc_data["account_number"]
+        }, {"_id": 0})
+        
+        acc_data["nickname"] = saved_account.get("nickname") if saved_account else None
+        acc_data["subscription_count"] = len(acc_data["transactions"])
+        acc_data["recent_transactions"] = acc_data["transactions"][:5]
+        del acc_data["transactions"]  # Don't return all transactions
+        
+        subscriptions.append(acc_data)
+    
+    # Sort by status (active first, then expiring, then expired)
+    status_order = {"active": 0, "expiring_soon": 1, "expired": 2, "unknown": 3}
+    subscriptions.sort(key=lambda x: (status_order.get(x["status"], 4), -(x.get("days_left") or 0)))
+    
+    total_spent = sum(s["total_spent"] for s in subscriptions)
+    
+    # Monthly breakdown
+    monthly_data = {}
+    for tx in tv_transactions:
+        try:
+            tx_date = datetime.fromisoformat(tx["created_at"].replace("Z", "+00:00"))
+            month_key = tx_date.strftime("%Y-%m")
+            if month_key not in monthly_data:
+                monthly_data[month_key] = {"amount": 0, "count": 0}
+            monthly_data[month_key]["amount"] += tx["amount"]
+            monthly_data[month_key]["count"] += 1
+        except Exception:
+            pass
+    
+    sorted_months = sorted(monthly_data.items(), reverse=True)[:12]
+    monthly_history = [
+        {"month": k, "amount": v["amount"], "purchases": v["count"]}
+        for k, v in reversed(sorted_months)
+    ]
+    
+    return {
+        "subscriptions": subscriptions,
+        "total_spent": total_spent,
+        "active_count": active_count,
+        "expiring_soon": expiring_soon,
+        "expired": expired,
+        "monthly_history": monthly_history,
+        "provider_breakdown": {
+            "DSTV": sum(1 for s in subscriptions if s["provider_code"] == "DSTV"),
+            "GOTV": sum(1 for s in subscriptions if s["provider_code"] == "GOTV")
+        }
+    }
+
+@api_router.get("/subscriptions/{account_number}/history")
+async def get_subscription_history(
+    account_number: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get detailed history for a specific TV subscription"""
+    
+    transactions = await db.transactions.find({
+        "user_id": current_user["id"],
+        "account_number": account_number,
+        "provider_code": {"$in": ["DSTV", "GOTV"]}
+    }, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    if not transactions:
+        raise HTTPException(status_code=404, detail="No subscription history found")
+    
+    provider_code = transactions[0]["provider_code"]
+    provider = await db.providers.find_one({"code": provider_code}, {"_id": 0})
+    
+    # Calculate stats
+    total_spent = sum(tx["amount"] for tx in transactions)
+    successful = [tx for tx in transactions if tx["status"] == "success"]
+    
+    # Package distribution
+    package_counts = {}
+    for tx in successful:
+        pkg = tx.get("package_name", "Unknown")
+        package_counts[pkg] = package_counts.get(pkg, 0) + 1
+    
+    # Most used package
+    most_used_package = max(package_counts.items(), key=lambda x: x[1])[0] if package_counts else None
+    
+    # Average subscription duration (days between renewals)
+    renewal_gaps = []
+    for i in range(len(successful) - 1):
+        try:
+            date1 = datetime.fromisoformat(successful[i]["created_at"].replace("Z", "+00:00"))
+            date2 = datetime.fromisoformat(successful[i+1]["created_at"].replace("Z", "+00:00"))
+            gap = (date1 - date2).days
+            if 0 < gap < 90:  # Reasonable gap
+                renewal_gaps.append(gap)
+        except Exception:
+            pass
+    
+    avg_renewal_days = sum(renewal_gaps) / len(renewal_gaps) if renewal_gaps else 30
+    
+    # Current status
+    current_status = "expired"
+    days_left = 0
+    if successful and successful[0].get("expires_at"):
+        try:
+            expiry = datetime.fromisoformat(successful[0]["expires_at"].replace("Z", "+00:00"))
+            now = datetime.now(timezone.utc)
+            days_left = (expiry - now).days
+            if days_left > 7:
+                current_status = "active"
+            elif days_left >= 0:
+                current_status = "expiring_soon"
+            else:
+                current_status = "expired"
+                days_left = 0
+        except Exception:
+            pass
+    
+    return {
+        "account_number": account_number,
+        "provider_code": provider_code,
+        "provider_name": provider.get("name") if provider else provider_code,
+        "packages_available": provider.get("packages", []) if provider else [],
+        "stats": {
+            "total_spent": total_spent,
+            "total_renewals": len(successful),
+            "most_used_package": most_used_package,
+            "package_distribution": package_counts,
+            "avg_renewal_days": round(avg_renewal_days),
+            "current_status": current_status,
+            "days_left": days_left,
+            "current_package": successful[0].get("package_name") if successful else None,
+            "expires_at": successful[0].get("expires_at") if successful else None
+        },
+        "transactions": transactions[:20],
+        "renewal_recommendation": f"Based on your history, you typically renew every {round(avg_renewal_days)} days"
+    }
+
+# ============== SUBSCRIPTION EXPIRY CHECK (Background Task) ==============
+
+async def check_expiring_subscriptions():
+    """Check for expiring subscriptions and create notifications"""
+    now = datetime.now(timezone.utc)
+    
+    # Get all notification settings
+    settings_list = await db.notification_settings.find(
+        {"expiry_notifications": True},
+        {"_id": 0}
+    ).to_list(1000)
+    
+    for settings in settings_list:
+        user_id = settings["user_id"]
+        days_before = settings.get("expiry_days_before", 3)
+        
+        # Find TV transactions that will expire within X days
+        expiring = await db.transactions.find({
+            "user_id": user_id,
+            "status": "success",
+            "provider_code": {"$in": ["DSTV", "GOTV"]},
+            "expires_at": {"$ne": None}
+        }, {"_id": 0}).sort("created_at", -1).to_list(100)
+        
+        # Get the latest transaction per account
+        accounts_checked = set()
+        for tx in expiring:
+            acc_key = f"{tx['provider_code']}_{tx['account_number']}"
+            if acc_key in accounts_checked:
+                continue
+            accounts_checked.add(acc_key)
+            
+            if not tx.get("expires_at"):
+                continue
+                
+            try:
+                expiry = datetime.fromisoformat(tx["expires_at"].replace("Z", "+00:00"))
+                days_left = (expiry - now).days
+                
+                # Check if we should notify
+                if 0 <= days_left <= days_before:
+                    # Check if we already sent a notification recently
+                    recent_notification = await db.notifications.find_one({
+                        "user_id": user_id,
+                        "type": "subscription_expiring",
+                        "data.account_number": tx["account_number"],
+                        "created_at": {"$gte": (now - timedelta(days=1)).isoformat()}
+                    })
+                    
+                    if not recent_notification:
+                        await create_notification(
+                            user_id=user_id,
+                            title=f"{tx['provider_code']} Subscription Expiring",
+                            message=f"Your {tx.get('package_name', tx['provider_code'])} subscription for {tx['account_number']} expires in {days_left} day{'s' if days_left != 1 else ''}. Renew now to avoid interruption.",
+                            notification_type="subscription_expiring",
+                            data={
+                                "provider_code": tx["provider_code"],
+                                "account_number": tx["account_number"],
+                                "package_name": tx.get("package_name"),
+                                "expires_at": tx["expires_at"],
+                                "days_left": days_left
+                            }
+                        )
+                
+                elif days_left < 0:
+                    # Subscription expired
+                    recent_notification = await db.notifications.find_one({
+                        "user_id": user_id,
+                        "type": "subscription_expired",
+                        "data.account_number": tx["account_number"],
+                        "created_at": {"$gte": (now - timedelta(days=7)).isoformat()}
+                    })
+                    
+                    if not recent_notification:
+                        await create_notification(
+                            user_id=user_id,
+                            title=f"{tx['provider_code']} Subscription Expired",
+                            message=f"Your {tx.get('package_name', tx['provider_code'])} subscription for {tx['account_number']} has expired. Renew now to restore your service.",
+                            notification_type="subscription_expired",
+                            data={
+                                "provider_code": tx["provider_code"],
+                                "account_number": tx["account_number"],
+                                "package_name": tx.get("package_name"),
+                                "expires_at": tx["expires_at"]
+                            }
+                        )
+            except Exception:
+                pass
+
+@api_router.post("/admin/check-expiring-subscriptions")
+async def trigger_expiry_check(
+    background_tasks: BackgroundTasks,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Manually trigger subscription expiry check (admin only)"""
+    background_tasks.add_task(check_expiring_subscriptions)
+    return {"success": True, "message": "Expiry check triggered"}
+
 # ============== HEALTH & INIT ==============
 
 @api_router.get("/")
@@ -1235,7 +1860,9 @@ app.add_middleware(
 async def startup_event():
     await seed_providers()
     await seed_admin_user()
-    logger.info("Application started - Data seeded")
+    # Run initial expiry check
+    await check_expiring_subscriptions()
+    logger.info("Application started - Data seeded, expiry check complete")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
