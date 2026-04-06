@@ -1,27 +1,48 @@
 # Test Credentials
 
 ## Admin User
-- Phone: 0984664723
+- Email/Phone: 0984664723 (or +265984664723)
 - Name: Bilal Luwemba
 - PIN: **7575**
 - Role: Admin
 
-## Test User with PIN
-- Phone: 0888123456
-- PIN: 1234
+## Test Users
+- Phone: 0888123456 / PIN: 1234
+- Phone: 0991234567 (John Doe) - use forgot PIN to reset
+- Email: newuser@example.com / PIN: 1234
 
-## Test User (Existing)
-- Phone: 0991234567
-- Name: John Doe
-- PIN: Not set (use OTP to login and set PIN)
+## Auth Flows
 
-## Auth Flow
-1. **New users**: Enter phone → OTP → Set PIN → Dashboard
-2. **Returning users with PIN**: Enter phone → Enter PIN → Dashboard
-3. **Biometric Login**: If enabled, shows "Login with Biometrics" button
-4. **Forgot PIN**: Enter phone → "Forgot PIN" → OTP → Login
+### Login
+1. Enter email or phone number
+2. Enter your 4-6 digit PIN
+3. Click "Login"
 
-## Languages Available
-- English (en) 🇬🇧
-- Chichewa (ny) 🇲🇼
-- Deutsch (de) 🇩🇪
+### Create Account
+1. Click "Create Account" from login page
+2. Enter Full Name
+3. Enter Email or Phone Number
+4. Create PIN (4-6 digits)
+5. Confirm PIN
+6. Click "Create Account"
+7. Enter OTP verification code
+8. Account created!
+
+### Forgot PIN
+1. Click "Forgot PIN?" from login page
+2. Enter your email or phone
+3. Receive reset code
+4. Enter new PIN
+5. Confirm new PIN
+6. PIN reset & logged in!
+
+## Email Integration (Pending)
+Email service not yet configured. OTPs are currently shown in:
+- API response (dev_otp field)
+- Backend logs
+
+When email is configured, OTPs will be sent for:
+- Registration verification
+- PIN reset
+- Payment confirmations
+- Subscription expiry alerts
