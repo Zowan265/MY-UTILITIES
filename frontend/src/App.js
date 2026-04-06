@@ -16,6 +16,133 @@ import {
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+// Translations
+const translations = {
+  en: {
+    welcome: "Welcome back!",
+    manageTokens: "Manage your utility tokens",
+    totalSpent: "Total Spent",
+    tokensPurchased: "Tokens Purchased",
+    savedMeters: "Saved Meters",
+    electricity: "Electricity",
+    water: "Water",
+    recentTransactions: "Recent Transactions",
+    noTransactions: "No transactions yet",
+    buyFirstToken: "Buy your first token",
+    viewAll: "View all",
+    home: "Home",
+    buyToken: "Buy Token",
+    meters: "Meters",
+    subscriptions: "Subscriptions",
+    history: "History",
+    accounts: "Accounts",
+    profile: "Profile",
+    logout: "Logout",
+    login: "Login",
+    enterPhone: "Enter your phone number",
+    enterPin: "Enter your PIN to login",
+    forgotPin: "Forgot PIN? Use OTP to recover",
+    continue: "Continue",
+    verifyOtp: "Verify OTP",
+    createPin: "Create Your PIN",
+    setPinDesc: "Set a 4-6 digit PIN for quick login",
+    createAccount: "Create Account",
+    expiringSubscriptions: "Expiring Subscriptions",
+    daysLeft: "days left",
+    expiresToday: "Expires today!",
+    renewNow: "Renew Now"
+  },
+  ny: {
+    welcome: "Takulandirani!",
+    manageTokens: "Yanganirani ma token anu",
+    totalSpent: "Zonse Zogulitsa",
+    tokensPurchased: "Ma Token Ogula",
+    savedMeters: "Ma Meter Osungidwa",
+    electricity: "Magetsi",
+    water: "Madzi",
+    recentTransactions: "Zochitika Zamakono",
+    noTransactions: "Palibe zochitika",
+    buyFirstToken: "Gulani token yoyamba",
+    viewAll: "Onani zonse",
+    home: "Kunyumba",
+    buyToken: "Gula Token",
+    meters: "Ma Meter",
+    subscriptions: "Malipiro",
+    history: "Mbiri",
+    accounts: "Maakaunti",
+    profile: "Mbiri Yanu",
+    logout: "Tulukani",
+    login: "Lowani",
+    enterPhone: "Lembani nambala ya foni yanu",
+    enterPin: "Lembani PIN yanu kuti mulowe",
+    forgotPin: "Mwaiwaira PIN? Gwiritsani ntchito OTP",
+    continue: "Pitirizani",
+    verifyOtp: "Tsimikizirani OTP",
+    createPin: "Pangani PIN Yanu",
+    setPinDesc: "Ikani PIN ya manambala 4-6 kuti mulowe msanga",
+    createAccount: "Pangani Akaunti",
+    expiringSubscriptions: "Malipiro Amatha Posachedwa",
+    daysLeft: "masiku otsala",
+    expiresToday: "Amatha lero!",
+    renewNow: "Bwerezetsani Tsopano"
+  },
+  de: {
+    welcome: "Willkommen zurück!",
+    manageTokens: "Verwalten Sie Ihre Versorgungstoken",
+    totalSpent: "Gesamt ausgegeben",
+    tokensPurchased: "Gekaufte Token",
+    savedMeters: "Gespeicherte Zähler",
+    electricity: "Strom",
+    water: "Wasser",
+    recentTransactions: "Letzte Transaktionen",
+    noTransactions: "Noch keine Transaktionen",
+    buyFirstToken: "Kaufen Sie Ihr erstes Token",
+    viewAll: "Alle anzeigen",
+    home: "Startseite",
+    buyToken: "Token kaufen",
+    meters: "Zähler",
+    subscriptions: "Abonnements",
+    history: "Verlauf",
+    accounts: "Konten",
+    profile: "Profil",
+    logout: "Abmelden",
+    login: "Anmelden",
+    enterPhone: "Geben Sie Ihre Telefonnummer ein",
+    enterPin: "Geben Sie Ihre PIN ein",
+    forgotPin: "PIN vergessen? OTP verwenden",
+    continue: "Weiter",
+    verifyOtp: "OTP bestätigen",
+    createPin: "PIN erstellen",
+    setPinDesc: "Legen Sie eine 4-6-stellige PIN fest",
+    createAccount: "Konto erstellen",
+    expiringSubscriptions: "Ablaufende Abonnements",
+    daysLeft: "Tage übrig",
+    expiresToday: "Läuft heute ab!",
+    renewNow: "Jetzt erneuern"
+  }
+};
+
+// Language Context
+const LanguageContext = createContext(null);
+export const useLanguage = () => useContext(LanguageContext);
+
+const LanguageProvider = ({ children }) => {
+  const [language, setLanguage] = useState(localStorage.getItem("app_language") || "en");
+  
+  const t = (key) => translations[language]?.[key] || translations.en[key] || key;
+  
+  const changeLanguage = (lang) => {
+    setLanguage(lang);
+    localStorage.setItem("app_language", lang);
+  };
+
+  return (
+    <LanguageContext.Provider value={{ language, setLanguage: changeLanguage, t }}>
+      {children}
+    </LanguageContext.Provider>
+  );
+};
+
 // Create axios instance
 const api = axios.create({ baseURL: API });
 
@@ -120,8 +247,70 @@ const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState(null);
   const [userInfo, setUserInfo] = useState(null);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    // Check if biometric login is available
+    const biometricEnabled = localStorage.getItem("biometric_enabled") === "true";
+    const savedPhone = localStorage.getItem("last_login_phone");
+    if (biometricEnabled && savedPhone && window.PublicKeyCredential) {
+      setBiometricAvailable(true);
+      setPhone(savedPhone);
+    }
+  }, []);
+
+  const handleBiometricLogin = async () => {
+    const savedPhone = localStorage.getItem("last_login_phone");
+    const credentialId = localStorage.getItem("biometric_credential_id");
+    
+    if (!savedPhone || !credentialId) {
+      toast.error("Biometric login not configured. Please login with PIN first.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const challenge = new Uint8Array(32);
+      crypto.getRandomValues(challenge);
+
+      const credential = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          rpId: window.location.hostname,
+          allowCredentials: [{
+            id: Uint8Array.from(atob(credentialId), c => c.charCodeAt(0)),
+            type: "public-key",
+            transports: ["internal"]
+          }],
+          userVerification: "required",
+          timeout: 60000
+        }
+      });
+
+      if (credential) {
+        // Biometric verified, login with stored credentials
+        const response = await axios.post(`${API}/auth/check-user`, { phone: savedPhone });
+        if (response.data.exists) {
+          // Get OTP and auto-verify (biometric acts as 2FA)
+          const otpResponse = await axios.post(`${API}/auth/send-otp`, { phone: savedPhone, purpose: "biometric" });
+          const verifyResponse = await axios.post(`${API}/auth/verify-otp`, { 
+            phone: savedPhone, 
+            code: otpResponse.data.dev_otp 
+          });
+          login(verifyResponse.data.access_token, verifyResponse.data.user);
+          toast.success("Welcome back!");
+          navigate(verifyResponse.data.user.is_admin ? "/admin" : "/");
+        }
+      }
+    } catch (error) {
+      console.error("Biometric login failed:", error);
+      toast.error("Biometric login failed. Please use PIN.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleCheckUser = async (e) => {
     e.preventDefault();
@@ -134,6 +323,9 @@ const LoginPage = () => {
     try {
       const response = await axios.post(`${API}/auth/check-user`, { phone });
       setUserInfo(response.data);
+      
+      // Save phone for biometric login
+      localStorage.setItem("last_login_phone", phone);
       
       if (response.data.exists && response.data.has_pin) {
         // Existing user with PIN - go to PIN login
@@ -293,6 +485,13 @@ const LoginPage = () => {
               <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Continue"}
               </button>
+              
+              {biometricAvailable && (
+                <button type="button" onClick={handleBiometricLogin} disabled={loading}
+                  className="w-full mt-4 py-4 bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 rounded-xl font-semibold hover:bg-emerald-500/20 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="biometric-login-btn">
+                  <Shield className="w-5 h-5" /> Login with Biometrics
+                </button>
+              )}
             </form>
           )}
 
@@ -548,6 +747,7 @@ const Layout = ({ children }) => {
 // ===================== DASHBOARD =====================
 const Dashboard = () => {
   const { user } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -566,8 +766,8 @@ const Dashboard = () => {
   };
 
   const quickActions = [
-    { icon: Zap, label: "Electricity", color: "bg-yellow-500", path: "/buy?provider=ESCOM" },
-    { icon: Droplets, label: "Water", color: "bg-cyan-500", path: "/buy?provider=LWB" },
+    { icon: Zap, label: t("electricity"), color: "bg-yellow-500", path: "/buy?provider=ESCOM" },
+    { icon: Droplets, label: t("water"), color: "bg-cyan-500", path: "/buy?provider=LWB" },
     { icon: Tv, label: "DStv", color: "bg-blue-600", path: "/buy?provider=DSTV" },
     { icon: Monitor, label: "GOtv", color: "bg-green-600", path: "/buy?provider=GOTV" },
   ];
@@ -588,8 +788,8 @@ const Dashboard = () => {
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Welcome back{user?.full_name ? `, ${user.full_name.split(" ")[0]}` : ""}!</h1>
-        <p className="text-muted-foreground">Manage your utility tokens</p>
+        <h1 className="text-2xl font-bold">{t("welcome")}{user?.full_name ? ` ${user.full_name.split(" ")[0]}` : ""}!</h1>
+        <p className="text-muted-foreground">{t("manageTokens")}</p>
       </div>
 
       {/* Expiring Subscriptions Alert */}
@@ -2271,6 +2471,38 @@ const ProfilePage = () => {
   const { user, updateUser, logout } = useAuth();
   const [formData, setFormData] = useState({ full_name: user?.full_name || "", email: user?.email || "" });
   const [loading, setLoading] = useState(false);
+  const [showChangePIN, setShowChangePIN] = useState(false);
+  const [pinData, setPinData] = useState({ currentPin: "", newPin: "", confirmPin: "" });
+  const [pinLoading, setPinLoading] = useState(false);
+  const [settings, setSettings] = useState({
+    language: localStorage.getItem("app_language") || "en",
+    emailNotifications: true,
+    biometricEnabled: localStorage.getItem("biometric_enabled") === "true"
+  });
+  const [biometricSupported, setBiometricSupported] = useState(false);
+
+  useEffect(() => {
+    // Check if WebAuthn is supported
+    if (window.PublicKeyCredential) {
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+        .then(available => setBiometricSupported(available))
+        .catch(() => setBiometricSupported(false));
+    }
+    // Load notification settings
+    loadNotificationSettings();
+  }, []);
+
+  const loadNotificationSettings = async () => {
+    try {
+      const response = await api.get("/notifications/settings");
+      setSettings(prev => ({
+        ...prev,
+        emailNotifications: response.data.payment_notifications ?? true
+      }));
+    } catch (error) {
+      console.error("Failed to load settings:", error);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -2289,10 +2521,113 @@ const ProfilePage = () => {
     }
   };
 
+  const handleChangePIN = async (e) => {
+    e.preventDefault();
+    if (pinData.newPin.length < 4 || pinData.newPin.length > 6) {
+      toast.error("PIN must be 4-6 digits");
+      return;
+    }
+    if (pinData.newPin !== pinData.confirmPin) {
+      toast.error("PINs do not match");
+      return;
+    }
+    if (!/^\d+$/.test(pinData.newPin)) {
+      toast.error("PIN must contain only numbers");
+      return;
+    }
+
+    setPinLoading(true);
+    try {
+      await api.post("/auth/set-pin", { pin: pinData.newPin });
+      toast.success("PIN changed successfully!");
+      setShowChangePIN(false);
+      setPinData({ currentPin: "", newPin: "", confirmPin: "" });
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to change PIN");
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  const handleLanguageChange = (lang) => {
+    setSettings(prev => ({ ...prev, language: lang }));
+    localStorage.setItem("app_language", lang);
+    toast.success(lang === "en" ? "Language set to English" : lang === "ny" ? "Chilankhulo chasinthidwa ku Chichewa" : "Sprache auf Deutsch gesetzt");
+  };
+
+  const handleBiometricToggle = async () => {
+    if (!biometricSupported) {
+      toast.error("Biometric authentication not supported on this device");
+      return;
+    }
+
+    if (!settings.biometricEnabled) {
+      try {
+        // Register biometric credential
+        const challenge = new Uint8Array(32);
+        crypto.getRandomValues(challenge);
+        
+        const credential = await navigator.credentials.create({
+          publicKey: {
+            challenge,
+            rp: { name: "My Utilities", id: window.location.hostname },
+            user: {
+              id: new TextEncoder().encode(user.id),
+              name: user.phone,
+              displayName: user.full_name || user.phone
+            },
+            pubKeyCredParams: [
+              { alg: -7, type: "public-key" },
+              { alg: -257, type: "public-key" }
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required"
+            },
+            timeout: 60000
+          }
+        });
+
+        if (credential) {
+          localStorage.setItem("biometric_enabled", "true");
+          localStorage.setItem("biometric_credential_id", btoa(String.fromCharCode(...new Uint8Array(credential.rawId))));
+          setSettings(prev => ({ ...prev, biometricEnabled: true }));
+          toast.success("Biometric authentication enabled!");
+        }
+      } catch (error) {
+        console.error("Biometric setup failed:", error);
+        toast.error("Failed to enable biometric authentication");
+      }
+    } else {
+      localStorage.removeItem("biometric_enabled");
+      localStorage.removeItem("biometric_credential_id");
+      setSettings(prev => ({ ...prev, biometricEnabled: false }));
+      toast.success("Biometric authentication disabled");
+    }
+  };
+
+  const handleEmailNotificationToggle = async () => {
+    try {
+      const newValue = !settings.emailNotifications;
+      await api.put(`/notifications/settings?payment_notifications=${newValue}&expiry_notifications=${newValue}`);
+      setSettings(prev => ({ ...prev, emailNotifications: newValue }));
+      toast.success(newValue ? "Email notifications enabled" : "Email notifications disabled");
+    } catch (error) {
+      toast.error("Failed to update notification settings");
+    }
+  };
+
+  const languages = [
+    { code: "en", name: "English", flag: "🇬🇧" },
+    { code: "ny", name: "Chichewa", flag: "🇲🇼" },
+    { code: "de", name: "Deutsch", flag: "🇩🇪" }
+  ];
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-lg mx-auto space-y-6">
       <h1 className="text-2xl font-bold">Profile</h1>
 
+      {/* User Info Card */}
       <div className="bg-card border border-border/50 rounded-2xl p-6">
         <div className="flex items-center gap-4 mb-6 pb-6 border-b border-border/50">
           <div className="w-16 h-16 bg-primary/20 rounded-full flex items-center justify-center">
@@ -2313,7 +2648,7 @@ const ProfilePage = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium mb-2">Email (Optional)</label>
+            <label className="block text-sm font-medium mb-2">Email (for notifications)</label>
             <input type="email" value={formData.email} onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))} placeholder="Enter your email"
               className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
           </div>
@@ -2324,7 +2659,106 @@ const ProfilePage = () => {
         </form>
       </div>
 
-      <button onClick={logout} className="w-full py-4 bg-red-500/10 text-red-500 border border-red-500/30 rounded-xl font-semibold hover:bg-red-500/20 transition-all flex items-center justify-center gap-2">
+      {/* Security Settings */}
+      <div className="bg-card border border-border/50 rounded-2xl p-6">
+        <h2 className="font-semibold mb-4 flex items-center gap-2">
+          <Shield className="w-5 h-5 text-primary" /> Security
+        </h2>
+
+        <div className="space-y-4">
+          {/* Change PIN */}
+          <div className="flex items-center justify-between py-3 border-b border-border/30">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-blue-500/20 rounded-lg flex items-center justify-center">
+                <Settings className="w-5 h-5 text-blue-500" />
+              </div>
+              <div>
+                <p className="font-medium">Change PIN</p>
+                <p className="text-sm text-muted-foreground">Update your login PIN</p>
+              </div>
+            </div>
+            <button onClick={() => setShowChangePIN(!showChangePIN)} className="px-4 py-2 bg-primary/10 text-primary rounded-lg text-sm font-medium hover:bg-primary/20 transition-all" data-testid="change-pin-btn">
+              {showChangePIN ? "Cancel" : "Change"}
+            </button>
+          </div>
+
+          {showChangePIN && (
+            <motion.form initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} onSubmit={handleChangePIN} className="space-y-3 pt-2">
+              <input type="password" inputMode="numeric" maxLength={6} value={pinData.newPin} onChange={(e) => setPinData(prev => ({ ...prev, newPin: e.target.value.replace(/\D/g, "") }))}
+                placeholder="New PIN (4-6 digits)" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary text-center tracking-widest" data-testid="new-pin-input" />
+              <input type="password" inputMode="numeric" maxLength={6} value={pinData.confirmPin} onChange={(e) => setPinData(prev => ({ ...prev, confirmPin: e.target.value.replace(/\D/g, "") }))}
+                placeholder="Confirm new PIN" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary text-center tracking-widest" data-testid="confirm-pin-input" />
+              <button type="submit" disabled={pinLoading} className="w-full py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="save-pin-btn">
+                {pinLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save New PIN"}
+              </button>
+            </motion.form>
+          )}
+
+          {/* Biometric Auth */}
+          <div className="flex items-center justify-between py-3 border-b border-border/30">
+            <div className="flex items-center gap-3">
+              <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${biometricSupported ? "bg-emerald-500/20" : "bg-gray-500/20"}`}>
+                <Shield className={`w-5 h-5 ${biometricSupported ? "text-emerald-500" : "text-gray-500"}`} />
+              </div>
+              <div>
+                <p className="font-medium">Biometric Login</p>
+                <p className="text-sm text-muted-foreground">
+                  {biometricSupported ? "Use fingerprint or face to login" : "Not supported on this device"}
+                </p>
+              </div>
+            </div>
+            <button onClick={handleBiometricToggle} disabled={!biometricSupported}
+              className={`relative w-12 h-6 rounded-full transition-all ${settings.biometricEnabled ? "bg-emerald-500" : "bg-muted"} ${!biometricSupported && "opacity-50 cursor-not-allowed"}`} data-testid="biometric-toggle">
+              <div className={`absolute w-5 h-5 bg-white rounded-full top-0.5 transition-all ${settings.biometricEnabled ? "left-6" : "left-0.5"}`} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Notification Settings */}
+      <div className="bg-card border border-border/50 rounded-2xl p-6">
+        <h2 className="font-semibold mb-4 flex items-center gap-2">
+          <Bell className="w-5 h-5 text-primary" /> Notifications
+        </h2>
+
+        <div className="space-y-4">
+          <div className="flex items-center justify-between py-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-orange-500/20 rounded-lg flex items-center justify-center">
+                <Bell className="w-5 h-5 text-orange-500" />
+              </div>
+              <div>
+                <p className="font-medium">Email Notifications</p>
+                <p className="text-sm text-muted-foreground">Payment & subscription alerts</p>
+              </div>
+            </div>
+            <button onClick={handleEmailNotificationToggle}
+              className={`relative w-12 h-6 rounded-full transition-all ${settings.emailNotifications ? "bg-emerald-500" : "bg-muted"}`} data-testid="email-notif-toggle">
+              <div className={`absolute w-5 h-5 bg-white rounded-full top-0.5 transition-all ${settings.emailNotifications ? "left-6" : "left-0.5"}`} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Language Settings */}
+      <div className="bg-card border border-border/50 rounded-2xl p-6">
+        <h2 className="font-semibold mb-4 flex items-center gap-2">
+          <MapPin className="w-5 h-5 text-primary" /> Language / Region
+        </h2>
+
+        <div className="grid grid-cols-3 gap-3">
+          {languages.map((lang) => (
+            <button key={lang.code} onClick={() => handleLanguageChange(lang.code)}
+              className={`p-4 rounded-xl border transition-all flex flex-col items-center gap-2 ${settings.language === lang.code ? "bg-primary/10 border-primary" : "bg-card border-border hover:border-primary/50"}`} data-testid={`lang-${lang.code}`}>
+              <span className="text-2xl">{lang.flag}</span>
+              <span className={`text-sm font-medium ${settings.language === lang.code ? "text-primary" : ""}`}>{lang.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Logout Button */}
+      <button onClick={logout} className="w-full py-4 bg-red-500/10 text-red-500 border border-red-500/30 rounded-xl font-semibold hover:bg-red-500/20 transition-all flex items-center justify-center gap-2" data-testid="logout-btn">
         <LogOut className="w-5 h-5" /> Logout
       </button>
     </motion.div>
@@ -2439,26 +2873,28 @@ const PaymentCallbackPage = () => {
 // ===================== MAIN APP =====================
 function App() {
   return (
-    <AuthProvider>
-      <div className="App">
-        <Toaster position="top-center" toastOptions={{ style: { background: "#18181b", color: "#fafafa", border: "1px solid #27272a" } }} />
-        <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
-            <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
-            <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
-            <Route path="/accounts" element={<ProtectedRoute><Layout><SavedAccountsPage /></Layout></ProtectedRoute>} />
-            <Route path="/meters" element={<ProtectedRoute><Layout><MeterDashboard /></Layout></ProtectedRoute>} />
-            <Route path="/subscriptions" element={<ProtectedRoute><Layout><SubscriptionDashboard /></Layout></ProtectedRoute>} />
-            <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
-            <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
-            <Route path="/payment/callback" element={<PaymentCallbackPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </div>
-    </AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
+        <div className="App">
+          <Toaster position="top-center" toastOptions={{ style: { background: "#18181b", color: "#fafafa", border: "1px solid #27272a" } }} />
+          <BrowserRouter>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
+              <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
+              <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
+              <Route path="/accounts" element={<ProtectedRoute><Layout><SavedAccountsPage /></Layout></ProtectedRoute>} />
+              <Route path="/meters" element={<ProtectedRoute><Layout><MeterDashboard /></Layout></ProtectedRoute>} />
+              <Route path="/subscriptions" element={<ProtectedRoute><Layout><SubscriptionDashboard /></Layout></ProtectedRoute>} />
+              <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
+              <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
+              <Route path="/payment/callback" element={<PaymentCallbackPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </div>
+      </AuthProvider>
+    </LanguageProvider>
   );
 }
 
