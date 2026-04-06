@@ -58,10 +58,19 @@ logger = logging.getLogger(__name__)
 
 class OTPRequest(BaseModel):
     phone: str
+    purpose: str = "login"  # login, register, recovery
 
 class OTPVerify(BaseModel):
     phone: str
     code: str
+    pin: Optional[str] = None  # Set PIN during registration
+
+class PINLogin(BaseModel):
+    phone: str
+    pin: str
+
+class PINSetup(BaseModel):
+    pin: str  # 4-6 digit PIN
 
 class UserCreate(BaseModel):
     phone: str
@@ -305,9 +314,68 @@ async def seed_admin_user():
 
 # ============== AUTH ENDPOINTS ==============
 
+@api_router.post("/auth/check-user")
+async def check_user(request: OTPRequest):
+    """Check if user exists and has PIN set"""
+    phone = request.phone.strip()
+    if not phone.startswith("+"):
+        phone = "+265" + phone.lstrip("0")
+    
+    user = await db.users.find_one({"phone": phone}, {"_id": 0})
+    
+    if user and user.get("pin_hash"):
+        return {
+            "exists": True,
+            "has_pin": True,
+            "full_name": user.get("full_name", ""),
+            "phone": phone
+        }
+    elif user:
+        return {
+            "exists": True,
+            "has_pin": False,
+            "full_name": user.get("full_name", ""),
+            "phone": phone
+        }
+    else:
+        return {
+            "exists": False,
+            "has_pin": False,
+            "phone": phone
+        }
+
+@api_router.post("/auth/login-pin", response_model=TokenResponse)
+async def login_with_pin(request: PINLogin):
+    """Login with phone and PIN (for registered users)"""
+    phone = request.phone.strip()
+    if not phone.startswith("+"):
+        phone = "+265" + phone.lstrip("0")
+    
+    user = await db.users.find_one({"phone": phone}, {"_id": 0})
+    
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found. Please register first.")
+    
+    if not user.get("pin_hash"):
+        raise HTTPException(status_code=400, detail="PIN not set. Please use OTP to login and set your PIN.")
+    
+    # Verify PIN (simple hash comparison for demo - in production use bcrypt)
+    import hashlib
+    pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
+    
+    if pin_hash != user.get("pin_hash"):
+        raise HTTPException(status_code=401, detail="Invalid PIN")
+    
+    token = create_jwt_token(user["id"], phone, user.get("is_admin", False))
+    
+    return TokenResponse(
+        access_token=token,
+        user=UserResponse(**user)
+    )
+
 @api_router.post("/auth/send-otp")
 async def send_otp(request: OTPRequest):
-    """Send OTP to phone number"""
+    """Send OTP to phone number (for registration or account recovery)"""
     phone = request.phone.strip()
     if not phone.startswith("+"):
         phone = "+265" + phone.lstrip("0")
@@ -320,6 +388,7 @@ async def send_otp(request: OTPRequest):
         {"$set": {
             "phone": phone,
             "code": otp_code,
+            "purpose": request.purpose,
             "expires_at": expires_at.isoformat(),
             "verified": False,
             "created_at": datetime.now(timezone.utc).isoformat()
@@ -339,7 +408,7 @@ async def send_otp(request: OTPRequest):
 
 @api_router.post("/auth/verify-otp", response_model=TokenResponse)
 async def verify_otp(request: OTPVerify):
-    """Verify OTP and return JWT token"""
+    """Verify OTP and return JWT token. Optionally set PIN for future logins."""
     phone = request.phone.strip()
     if not phone.startswith("+"):
         phone = "+265" + phone.lstrip("0")
@@ -360,6 +429,14 @@ async def verify_otp(request: OTPVerify):
     
     user = await db.users.find_one({"phone": phone}, {"_id": 0})
     
+    # Hash PIN if provided
+    pin_hash = None
+    if request.pin:
+        if len(request.pin) < 4 or len(request.pin) > 6:
+            raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
+        import hashlib
+        pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
+    
     if not user:
         user = {
             "id": str(uuid.uuid4()),
@@ -368,19 +445,47 @@ async def verify_otp(request: OTPVerify):
             "email": None,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "is_verified": True,
-            "is_admin": False
+            "is_admin": False,
+            "pin_hash": pin_hash
         }
         await db.users.insert_one(user)
     else:
-        await db.users.update_one({"phone": phone}, {"$set": {"is_verified": True}})
+        update_data = {"is_verified": True}
+        if pin_hash:
+            update_data["pin_hash"] = pin_hash
+        await db.users.update_one({"phone": phone}, {"$set": update_data})
         user["is_verified"] = True
+        if pin_hash:
+            user["pin_hash"] = pin_hash
     
     token = create_jwt_token(user["id"], phone, user.get("is_admin", False))
     
+    # Remove pin_hash from response
+    user_response = {k: v for k, v in user.items() if k != "pin_hash"}
+    
     return TokenResponse(
         access_token=token,
-        user=UserResponse(**user)
+        user=UserResponse(**user_response)
     )
+
+@api_router.post("/auth/set-pin")
+async def set_pin(request: PINSetup, current_user: dict = Depends(get_current_user)):
+    """Set or update PIN for logged in user"""
+    if len(request.pin) < 4 or len(request.pin) > 6:
+        raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
+    
+    if not request.pin.isdigit():
+        raise HTTPException(status_code=400, detail="PIN must contain only numbers")
+    
+    import hashlib
+    pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
+    
+    await db.users.update_one(
+        {"id": current_user["id"]},
+        {"$set": {"pin_hash": pin_hash}}
+    )
+    
+    return {"success": True, "message": "PIN set successfully"}
 
 @api_router.put("/auth/profile")
 async def update_profile(

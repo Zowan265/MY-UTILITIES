@@ -112,14 +112,18 @@ const AdminRoute = ({ children }) => {
 // ===================== LOGIN PAGE =====================
 const LoginPage = () => {
   const [phone, setPhone] = useState("");
+  const [pin, setPin] = useState("");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-  const [step, setStep] = useState(1);
+  const [newPin, setNewPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
+  const [step, setStep] = useState(1); // 1: phone, 2: pin, 3: otp, 4: set-pin
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState(null);
+  const [userInfo, setUserInfo] = useState(null);
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleSendOtp = async (e) => {
+  const handleCheckUser = async (e) => {
     e.preventDefault();
     if (!phone || phone.length < 9) {
       toast.error("Please enter a valid phone number");
@@ -128,12 +132,52 @@ const LoginPage = () => {
     
     setLoading(true);
     try {
-      const response = await axios.post(`${API}/auth/send-otp`, { phone });
+      const response = await axios.post(`${API}/auth/check-user`, { phone });
+      setUserInfo(response.data);
+      
+      if (response.data.exists && response.data.has_pin) {
+        // Existing user with PIN - go to PIN login
+        setStep(2);
+      } else {
+        // New user or user without PIN - go to OTP
+        await sendOtp();
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sendOtp = async () => {
+    setLoading(true);
+    try {
+      const response = await axios.post(`${API}/auth/send-otp`, { phone, purpose: userInfo?.exists ? "recovery" : "register" });
       toast.success("OTP sent successfully!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
-      setStep(2);
+      setStep(3);
     } catch (error) {
       toast.error(error.response?.data?.detail || "Failed to send OTP");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePinLogin = async (e) => {
+    e.preventDefault();
+    if (pin.length < 4) {
+      toast.error("Please enter your PIN");
+      return;
+    }
+    
+    setLoading(true);
+    try {
+      const response = await axios.post(`${API}/auth/login-pin`, { phone, pin });
+      login(response.data.access_token, response.data.user);
+      toast.success("Welcome back!");
+      navigate(response.data.user.is_admin ? "/admin" : "/");
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Invalid PIN");
     } finally {
       setLoading(false);
     }
@@ -163,6 +207,13 @@ const LoginPage = () => {
       return;
     }
 
+    // If user doesn't have PIN, go to set PIN step
+    if (!userInfo?.has_pin) {
+      setStep(4);
+      return;
+    }
+
+    // If recovering account, verify OTP and login
     setLoading(true);
     try {
       const response = await axios.post(`${API}/auth/verify-otp`, { phone, code });
@@ -174,6 +225,40 @@ const LoginPage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSetPin = async (e) => {
+    e.preventDefault();
+    if (newPin.length < 4 || newPin.length > 6) {
+      toast.error("PIN must be 4-6 digits");
+      return;
+    }
+    if (newPin !== confirmPin) {
+      toast.error("PINs do not match");
+      return;
+    }
+    if (!/^\d+$/.test(newPin)) {
+      toast.error("PIN must contain only numbers");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const code = otp.join("");
+      const response = await axios.post(`${API}/auth/verify-otp`, { phone, code, pin: newPin });
+      login(response.data.access_token, response.data.user);
+      toast.success("Account created! PIN set successfully.");
+      navigate(response.data.user.is_admin ? "/admin" : "/");
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to set PIN");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleForgotPin = async () => {
+    await sendOtp();
+    setUserInfo({ ...userInfo, has_pin: true }); // Mark for recovery flow
   };
 
   return (
@@ -190,8 +275,9 @@ const LoginPage = () => {
         </div>
 
         <div className="bg-card border border-border/50 rounded-2xl p-6 shadow-xl" data-testid="login-card">
-          {step === 1 ? (
-            <form onSubmit={handleSendOtp}>
+          {/* Step 1: Phone Number */}
+          {step === 1 && (
+            <form onSubmit={handleCheckUser}>
               <h2 className="text-xl font-semibold mb-6">Enter your phone number</h2>
               <div className="relative mb-6">
                 <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
@@ -204,16 +290,52 @@ const LoginPage = () => {
                   data-testid="phone-input"
                 />
               </div>
-              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="send-otp-btn">
+              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Continue"}
               </button>
             </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp}>
-              <button type="button" onClick={() => setStep(1)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4">
+          )}
+
+          {/* Step 2: PIN Login */}
+          {step === 2 && (
+            <form onSubmit={handlePinLogin}>
+              <button type="button" onClick={() => { setStep(1); setPin(""); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4">
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
-              <h2 className="text-xl font-semibold mb-2">Verify OTP</h2>
+              <h2 className="text-xl font-semibold mb-2">Welcome back{userInfo?.full_name ? `, ${userInfo.full_name}` : ""}!</h2>
+              <p className="text-muted-foreground mb-6">Enter your PIN to login</p>
+              
+              <div className="relative mb-4">
+                <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                  placeholder="Enter PIN"
+                  className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all text-lg text-center tracking-widest"
+                  data-testid="pin-input"
+                />
+              </div>
+              
+              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="pin-login-btn">
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Login"}
+              </button>
+              
+              <button type="button" onClick={handleForgotPin} className="w-full mt-4 py-2 text-sm text-muted-foreground hover:text-primary transition-all" data-testid="forgot-pin-btn">
+                Forgot PIN? Use OTP to recover
+              </button>
+            </form>
+          )}
+
+          {/* Step 3: OTP Verification */}
+          {step === 3 && (
+            <form onSubmit={handleVerifyOtp}>
+              <button type="button" onClick={() => { setStep(1); setOtp(["", "", "", "", "", ""]); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4">
+                <ArrowLeft className="w-4 h-4" /> Back
+              </button>
+              <h2 className="text-xl font-semibold mb-2">{userInfo?.exists ? "Account Recovery" : "Verify Phone"}</h2>
               <p className="text-muted-foreground mb-6">Enter the code sent to {phone}</p>
               
               {devOtp && (
@@ -235,7 +357,51 @@ const LoginPage = () => {
               </div>
               
               <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="verify-otp-btn">
-                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Verify & Login"}
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : (userInfo?.has_pin ? "Verify & Login" : "Verify & Continue")}
+              </button>
+            </form>
+          )}
+
+          {/* Step 4: Set PIN */}
+          {step === 4 && (
+            <form onSubmit={handleSetPin}>
+              <button type="button" onClick={() => setStep(3)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-4">
+                <ArrowLeft className="w-4 h-4" /> Back
+              </button>
+              <h2 className="text-xl font-semibold mb-2">Create Your PIN</h2>
+              <p className="text-muted-foreground mb-6">Set a 4-6 digit PIN for quick login</p>
+              
+              <div className="space-y-4 mb-6">
+                <div className="relative">
+                  <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={newPin}
+                    onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Enter PIN"
+                    className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all text-lg text-center tracking-widest"
+                    data-testid="new-pin-input"
+                  />
+                </div>
+                <div className="relative">
+                  <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={confirmPin}
+                    onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Confirm PIN"
+                    className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all text-lg text-center tracking-widest"
+                    data-testid="confirm-pin-input"
+                  />
+                </div>
+              </div>
+              
+              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="set-pin-btn">
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Create Account"}
               </button>
             </form>
           )}
