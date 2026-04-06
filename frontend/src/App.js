@@ -10,7 +10,7 @@ import {
   CreditCard, RefreshCw, Menu, ArrowLeft, Tv, Monitor, Shield,
   Users, TrendingUp, BarChart3, Activity, Gauge, AlertTriangle,
   Calendar, PieChart, ArrowUpRight, ArrowDownRight, Lightbulb, Info,
-  Bell, Download, Clock, FileText, BellRing, Settings
+  Bell, Download, Clock, FileText, BellRing, Settings, Sun, Moon
 } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -140,6 +140,37 @@ const LanguageProvider = ({ children }) => {
     <LanguageContext.Provider value={{ language, setLanguage: changeLanguage, t }}>
       {children}
     </LanguageContext.Provider>
+  );
+};
+
+// Theme Context
+const ThemeContext = createContext(null);
+export const useTheme = () => useContext(ThemeContext);
+
+const ThemeProvider = ({ children }) => {
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem("app_theme");
+    return saved || "light";
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    localStorage.setItem("app_theme", theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme(prev => prev === "light" ? "dark" : "light");
+  };
+
+  return (
+    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+      {children}
+    </ThemeContext.Provider>
   );
 };
 
@@ -2740,6 +2771,15 @@ const ProfilePage = () => {
         </div>
       </div>
 
+      {/* Appearance Settings */}
+      <div className="bg-card border border-border/50 rounded-2xl p-6">
+        <h2 className="font-semibold mb-4 flex items-center gap-2">
+          <Sun className="w-5 h-5 text-primary" /> Appearance
+        </h2>
+
+        <ThemeToggle />
+      </div>
+
       {/* Language Settings */}
       <div className="bg-card border border-border/50 rounded-2xl p-6">
         <h2 className="font-semibold mb-4 flex items-center gap-2">
@@ -2762,6 +2802,31 @@ const ProfilePage = () => {
         <LogOut className="w-5 h-5" /> Logout
       </button>
     </motion.div>
+  );
+};
+
+// Theme Toggle Component
+const ThemeToggle = () => {
+  const { theme, toggleTheme } = useTheme();
+  
+  return (
+    <div className="flex items-center justify-between py-3">
+      <div className="flex items-center gap-3">
+        <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${theme === "dark" ? "bg-indigo-500/20" : "bg-yellow-500/20"}`}>
+          {theme === "dark" ? <Moon className="w-5 h-5 text-indigo-500" /> : <Sun className="w-5 h-5 text-yellow-500" />}
+        </div>
+        <div>
+          <p className="font-medium">Dark Mode</p>
+          <p className="text-sm text-muted-foreground">
+            {theme === "dark" ? "Dark theme enabled" : "Light theme enabled"}
+          </p>
+        </div>
+      </div>
+      <button onClick={toggleTheme}
+        className={`relative w-12 h-6 rounded-full transition-all ${theme === "dark" ? "bg-indigo-500" : "bg-muted"}`} data-testid="theme-toggle">
+        <div className={`absolute w-5 h-5 bg-white rounded-full top-0.5 transition-all ${theme === "dark" ? "left-6" : "left-0.5"}`} />
+      </button>
+    </div>
   );
 };
 
@@ -2873,29 +2938,46 @@ const PaymentCallbackPage = () => {
 // ===================== MAIN APP =====================
 function App() {
   return (
-    <LanguageProvider>
-      <AuthProvider>
-        <div className="App">
-          <Toaster position="top-center" toastOptions={{ style: { background: "#18181b", color: "#fafafa", border: "1px solid #27272a" } }} />
-          <BrowserRouter>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
-              <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
-              <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
-              <Route path="/accounts" element={<ProtectedRoute><Layout><SavedAccountsPage /></Layout></ProtectedRoute>} />
-              <Route path="/meters" element={<ProtectedRoute><Layout><MeterDashboard /></Layout></ProtectedRoute>} />
-              <Route path="/subscriptions" element={<ProtectedRoute><Layout><SubscriptionDashboard /></Layout></ProtectedRoute>} />
-              <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
-              <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
-              <Route path="/payment/callback" element={<PaymentCallbackPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-        </div>
-      </AuthProvider>
-    </LanguageProvider>
+    <ThemeProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <div className="App">
+            <ToasterWithTheme />
+            <BrowserRouter>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
+                <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
+                <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
+                <Route path="/accounts" element={<ProtectedRoute><Layout><SavedAccountsPage /></Layout></ProtectedRoute>} />
+                <Route path="/meters" element={<ProtectedRoute><Layout><MeterDashboard /></Layout></ProtectedRoute>} />
+                <Route path="/subscriptions" element={<ProtectedRoute><Layout><SubscriptionDashboard /></Layout></ProtectedRoute>} />
+                <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
+                <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
+                <Route path="/payment/callback" element={<PaymentCallbackPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </div>
+        </AuthProvider>
+      </LanguageProvider>
+    </ThemeProvider>
   );
 }
+
+// Toaster component with theme awareness
+const ToasterWithTheme = () => {
+  const { theme } = useTheme();
+  return (
+    <Toaster 
+      position="top-center" 
+      toastOptions={{ 
+        style: theme === "dark" 
+          ? { background: "#18181b", color: "#fafafa", border: "1px solid #27272a" }
+          : { background: "#ffffff", color: "#09090b", border: "1px solid #e4e4e7" }
+      }} 
+    />
+  );
+};
 
 export default App;

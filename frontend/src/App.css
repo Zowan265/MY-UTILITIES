@@ -1,7 +1,8 @@
 /* Additional App-specific styles */
 .App {
   min-height: 100vh;
-  background-color: #09090b;
+  background-color: hsl(var(--background));
+  transition: background-color 0.3s ease;
 }
 
 /* Provider cards */
@@ -22,10 +23,18 @@
 }
 
 .provider-card.electricity::before {
+  background: radial-gradient(circle at center, rgba(250, 204, 21, 0.1) 0%, transparent 70%);
+}
+
+.dark .provider-card.electricity::before {
   background: radial-gradient(circle at center, rgba(250, 204, 21, 0.15) 0%, transparent 70%);
 }
 
 .provider-card.water::before {
+  background: radial-gradient(circle at center, rgba(6, 182, 212, 0.1) 0%, transparent 70%);
+}
+
+.dark .provider-card.water::before {
   background: radial-gradient(circle at center, rgba(6, 182, 212, 0.15) 0%, transparent 70%);
 }
 
@@ -35,7 +44,7 @@
 
 /* Token card */
 .token-card {
-  background: linear-gradient(135deg, #18181b 0%, #27272a 100%);
+  background: linear-gradient(135deg, hsl(var(--card)) 0%, hsl(var(--secondary)) 100%);
   border: 1px solid rgba(124, 58, 237, 0.3);
 }
 
@@ -55,20 +64,20 @@
 
 /* Status badges */
 .status-pending {
-  @apply bg-yellow-500/10 text-yellow-500 border border-yellow-500/20;
+  @apply bg-yellow-500/10 text-yellow-600 dark:text-yellow-500 border border-yellow-500/20;
 }
 
 .status-success {
-  @apply bg-emerald-500/10 text-emerald-500 border border-emerald-500/20;
+  @apply bg-emerald-500/10 text-emerald-600 dark:text-emerald-500 border border-emerald-500/20;
 }
 
 .status-failed {
-  @apply bg-red-500/10 text-red-500 border border-red-500/20;
+  @apply bg-red-500/10 text-red-600 dark:text-red-500 border border-red-500/20;
 }
 
 /* Loading states */
 .loading-shimmer {
-  background: linear-gradient(90deg, #27272a 0%, #3f3f46 50%, #27272a 100%);
+  background: linear-gradient(90deg, hsl(var(--muted)) 0%, hsl(var(--secondary)) 50%, hsl(var(--muted)) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
@@ -89,7 +98,7 @@
 
 /* Quick action buttons */
 .quick-action {
-  @apply flex flex-col items-center gap-2 p-4 rounded-xl bg-card border border-border/50 hover:border-primary/50 hover:bg-card/80 transition-all cursor-pointer;
+  @apply flex flex-col items-center gap-2 p-4 rounded-xl bg-card border border-border/50 hover:border-primary/50 hover:bg-card/80 transition-all cursor-pointer shadow-sm hover:shadow-md;
 }
 
 .quick-action:hover .quick-action-icon {
@@ -102,16 +111,16 @@
 
 /* Modal backdrop */
 .modal-backdrop {
-  @apply fixed inset-0 bg-black/60 backdrop-blur-sm z-50;
+  @apply fixed inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-sm z-50;
 }
 
 /* Toast notifications */
 .toast-success {
-  @apply bg-emerald-500/10 border-emerald-500/30 text-emerald-500;
+  @apply bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-500;
 }
 
 .toast-error {
-  @apply bg-red-500/10 border-red-500/30 text-red-500;
+  @apply bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-500;
 }
 
 /* Mobile bottom navigation */
@@ -164,4 +173,13 @@
   .bento-grid .bento-tall {
     grid-row: span 1;
   }
+}
+
+/* Light mode specific card shadows */
+.bg-card {
+  @apply shadow-sm;
+}
+
+.dark .bg-card {
+  @apply shadow-none;
 }
