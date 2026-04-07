@@ -79,9 +79,10 @@ agenthub/agents/youtube/db
 # Mobile development
 android-sdk/
 
-# Environment files
-*.env
-*.env.*
+# Environment files - commented out for Emergent deployment
+# Note: .env files are managed by Emergent during deployment
+# *.env
+# *.env.*
 
-# Test credentials (sensitive)
+# Test credentials (sensitive - do not commit)
 /memory/test_credentials.md
