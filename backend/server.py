@@ -198,27 +198,33 @@ def create_jwt_token(user_id: str, phone: str, is_admin: bool = False) -> str:
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
-async def save_user_token(user_id: str, transaction: dict, token: str, token_units: float, provider: dict = None):
-    """Save a purchased token to user's saved tokens collection"""
-    saved_token = {
+async def save_meter_number(user_id: str, transaction: dict, provider: dict = None):
+    """Auto-save meter number after successful payment if not already saved"""
+    # Check if this meter is already saved
+    existing = await db.saved_accounts.find_one({
+        "user_id": user_id,
+        "provider_code": transaction["provider_code"],
+        "account_number": transaction["account_number"]
+    })
+    
+    if existing:
+        logger.info(f"Meter {transaction['account_number']} already saved for user {user_id}")
+        return None
+    
+    # Auto-save the meter number
+    saved_account = {
         "id": str(uuid.uuid4()),
         "user_id": user_id,
-        "transaction_id": transaction["id"],
         "provider_code": transaction["provider_code"],
-        "provider_name": provider["name"] if provider else transaction["provider_code"],
-        "provider_type": provider["type"] if provider else "utility",
         "account_number": transaction["account_number"],
-        "token": token,
-        "token_units": round(token_units, 2),
-        "amount": transaction["amount"],
-        "package_name": transaction.get("package_name"),
-        "is_used": False,
+        "nickname": f"{transaction['provider_code']} - {transaction['account_number'][-4:]}",
+        "location": transaction.get("location"),
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "expires_at": transaction.get("expires_at")
+        "auto_saved": True
     }
-    await db.saved_tokens.insert_one(saved_token)
-    logger.info(f"Token saved for user {user_id}: {token[:10]}...")
-    return saved_token
+    await db.saved_accounts.insert_one(saved_account)
+    logger.info(f"Meter {transaction['account_number']} auto-saved for user {user_id}")
+    return saved_account
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     if not credentials:
@@ -847,67 +853,6 @@ async def delete_saved_account(
         raise HTTPException(status_code=404, detail="Account not found")
     return {"success": True}
 
-# ============== SAVED TOKENS ENDPOINTS ==============
-
-@api_router.get("/tokens")
-async def get_saved_tokens(
-    provider_type: Optional[str] = None,
-    include_used: bool = False,
-    current_user: dict = Depends(get_current_user)
-):
-    """Get all saved tokens for current user"""
-    query = {"user_id": current_user["id"]}
-    
-    if provider_type:
-        query["provider_type"] = provider_type
-    
-    if not include_used:
-        query["is_used"] = False
-    
-    tokens = await db.saved_tokens.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
-    return {"tokens": tokens, "count": len(tokens)}
-
-@api_router.get("/tokens/{token_id}")
-async def get_saved_token(
-    token_id: str,
-    current_user: dict = Depends(get_current_user)
-):
-    """Get a specific saved token"""
-    token = await db.saved_tokens.find_one(
-        {"id": token_id, "user_id": current_user["id"]},
-        {"_id": 0}
-    )
-    if not token:
-        raise HTTPException(status_code=404, detail="Token not found")
-    return token
-
-@api_router.put("/tokens/{token_id}/mark-used")
-async def mark_token_used(
-    token_id: str,
-    current_user: dict = Depends(get_current_user)
-):
-    """Mark a token as used"""
-    result = await db.saved_tokens.update_one(
-        {"id": token_id, "user_id": current_user["id"]},
-        {"$set": {"is_used": True, "used_at": datetime.now(timezone.utc).isoformat()}}
-    )
-    if result.modified_count == 0:
-        raise HTTPException(status_code=404, detail="Token not found")
-    return {"success": True, "message": "Token marked as used"}
-
-@api_router.delete("/tokens/{token_id}")
-async def delete_saved_token(
-    token_id: str,
-    current_user: dict = Depends(get_current_user)
-):
-    """Delete a saved token"""
-    result = await db.saved_tokens.delete_one(
-        {"id": token_id, "user_id": current_user["id"]}
-    )
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Token not found")
-    return {"success": True, "message": "Token deleted"}
-
 # ============== TRANSACTION ENDPOINTS ==============
 
 @api_router.post("/transactions", response_model=Transaction)
@@ -1032,8 +977,8 @@ async def initiate_payment(
             {"$set": update_data}
         )
         
-        # Save token to user's saved tokens
-        await save_user_token(current_user["id"], tx, token, token_units, provider)
+        # Auto-save meter number for quick reuse
+        await save_meter_number(current_user["id"], tx, provider)
         
         updated_tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
         return {
@@ -1164,9 +1109,8 @@ async def handle_paychangu_webhook(payload: dict):
             if provider and provider.get("type") == "tv":
                 update_data["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
             
-            # Save token to user's saved tokens
-            tx_with_expiry = {**tx, "expires_at": update_data.get("expires_at")}
-            await save_user_token(tx["user_id"], tx_with_expiry, token, token_units, provider)
+            # Auto-save meter number for quick reuse
+            await save_meter_number(tx["user_id"], tx, provider)
             
             # Create payment success notification
             await create_notification(
