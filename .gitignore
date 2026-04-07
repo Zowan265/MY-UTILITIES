@@ -86,3 +86,7 @@ android-sdk/
 
 # Test credentials (sensitive - do not commit)
 /memory/test_credentials.md
+-e 
+# Environment files
+*.env
+*.env.*
