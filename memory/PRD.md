@@ -33,8 +33,12 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 ### Buy Token Flow ✅
 - [x] Provider selection (Electricity, Water, TV)
 - [x] GPS location auto-detection
-- [x] PayChangu payment integration (LIVE)
+- [x] **PayChangu Bills API integration (LIVE)**
+  - Billers endpoint: ESCOM, LLWB, MASM, MRA
+  - Account validation before payment
+  - Payment redirect to PayChangu checkout
 - [x] Token generation (20-digit)
+- [x] Account validation step with visual feedback
 
 ### TV Subscriptions ✅
 - [x] DStv packages (Premium, Compact Plus, Compact, Family, Access, Lite)
@@ -86,13 +90,38 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - [x] railway.json
 - [x] .env.example
 
+### Light/Dark Theme ✅
+- [x] Theme toggle in sidebar
+- [x] Light mode as default
+- [x] CSS variables for all theme colors
+- [x] Persisted to localStorage
+
+### Multi-Language Support ✅
+- [x] English (en) - default
+- [x] Chichewa (ny) - Malawian language
+- [x] Deutsch (de) - German
+- [x] Language selector in Profile settings
+- [x] Persisted to localStorage
+
 ## API Endpoints
 
 ### Auth
-- POST /api/auth/send-otp
+- POST /api/auth/login (identifier + PIN)
+- POST /api/auth/register (email/phone + full_name + PIN)
+- POST /api/auth/request-otp (for registration/recovery)
 - POST /api/auth/verify-otp
+- POST /api/auth/forgot-pin
+- POST /api/auth/reset-pin
 - GET /api/auth/me
 - PUT /api/auth/profile
+- PUT /api/auth/change-pin
+
+### PayChangu Bills API ✅ (NEW)
+- GET /api/paychangu/billers (returns ESCOM, LLWB, MASM, MRA)
+- POST /api/paychangu/validate (biller_id, account_number, amount?)
+- POST /api/paychangu/pay-bill (direct bill payment)
+- GET /api/paychangu/bill-details/{biller_id}/{account_number}
+- POST /api/paychangu/sync-billers (sync with PayChangu)
 
 ### Admin
 - GET /api/admin/analytics
@@ -123,36 +152,44 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 ## Prioritized Backlog
 
 ### P0 - Critical (DONE)
-- [x] PayChangu payment integration
+- [x] PayChangu Bills API integration (ESCOM, Water Boards, MRA)
+- [x] PIN-based authentication (Email/Phone + PIN)
 - [x] Admin Dashboard
 - [x] Meter Monitoring Dashboard
 - [x] TV Subscription Dashboard
 - [x] PDF Receipt Download
 - [x] Notifications System
+- [x] Light/Dark Theme Toggle
+- [x] Multi-Language Support (EN/NY/DE)
 
-### P1 - High Priority
+### P1 - High Priority (BLOCKED)
+- [ ] Email OTP integration (waiting for user to provide SMTP/email service credentials)
 - [ ] Web Push Notifications (browser push)
 - [ ] Transaction search and filtering
-- [ ] Email notifications (SendGrid)
 
 ### P2 - Medium Priority
-- [ ] Biometric authentication (WebAuthn)
-- [ ] Multiple language support (Chichewa)
+- [ ] Biometric authentication (WebAuthn/Passkeys) - UI toggle exists, backend not implemented
+- [ ] Location tags for waterboard/ESCOM
 - [ ] Spending analytics charts
 - [ ] Airtime/Data bundles (Airtel/TNM)
+- [ ] Transaction export (CSV)
 
 ### P3 - Nice to Have
-- [ ] Dark/Light theme toggle
-- [ ] Transaction export (CSV)
 - [ ] In-app support chat
+- [ ] Referral system
 
 ## Test Credentials
-- Admin: 0984664723 (Bilal Luwemba)
-- Test User: 0991234567 (John Doe)
+- **Admin**: Phone 0984664723, PIN 7575 (Bilal Luwemba)
+- **Test User**: Phone 0888123456, PIN 1234
+- **Email User**: newuser@example.com, PIN 1234
 
 ## Technical Notes
-- PayChangu uses LIVE API keys
+- PayChangu Bills API uses LIVE API keys (configured in backend/.env)
+- Email OTP is MOCKED (logs to console, awaiting email credentials)
+- Billers supported: ESCOM (electricity), LLWB (Lilongwe Water), MASM (insurance), MRA (tax)
+- Payment flow: validate account → create transaction → redirect to PayChangu checkout
 - Notifications created on payment webhook
 - Subscription expiry check runs on startup
-- PDF generated with ReportLab
-- All tests passing (100% backend, 100% frontend)
+- PDF receipts generated with ReportLab
+- All tests passing (100% backend, 100% frontend) - iteration_6.json
+)
