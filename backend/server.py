@@ -949,8 +949,11 @@ async def initiate_payment(
     
     # Real PayChangu integration
     try:
-        frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
-        backend_url = os.environ.get('BACKEND_URL', frontend_url)
+        frontend_url = os.environ.get('FRONTEND_URL')
+        backend_url = os.environ.get('BACKEND_URL') or frontend_url
+        
+        if not frontend_url:
+            raise HTTPException(status_code=500, detail="FRONTEND_URL environment variable not configured")
         
         payload = {
             "amount": str(int(tx["amount"])),
@@ -1120,7 +1123,9 @@ async def payment_return_get(
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
     
-    frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+    frontend_url = os.environ.get('FRONTEND_URL')
+    if not frontend_url:
+        frontend_url = "/"  # Fallback to relative URL
     tx_id = tx["id"] if tx else (transaction_id or "")
     redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
     
@@ -1154,7 +1159,9 @@ async def payment_return_post(payload: dict = None):
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
     
-    frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+    frontend_url = os.environ.get('FRONTEND_URL')
+    if not frontend_url:
+        frontend_url = "/"  # Fallback to relative URL
     tx_id = tx["id"] if tx else ""
     redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
     
