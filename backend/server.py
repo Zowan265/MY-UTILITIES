@@ -1160,6 +1160,300 @@ async def payment_return_post(payload: dict = None):
     
     return RedirectResponse(url=redirect_url, status_code=302)
 
+# ============== PAYCHANGU BILL PAYMENTS ==============
+
+@api_router.get("/paychangu/billers")
+async def get_paychangu_billers():
+    """Get all available billers from PayChangu"""
+    try:
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.get(
+                f"{PAYCHANGU_BASE_URL}/bills/getBillers",
+                headers={
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Accept": "application/json"
+                },
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                billers = data.get("data", {}).get("billers", [])
+                return {"success": True, "billers": billers, "count": len(billers)}
+            else:
+                logger.error(f"PayChangu billers error: {response.text}")
+                raise HTTPException(status_code=response.status_code, detail="Failed to fetch billers")
+                
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Service timeout")
+    except Exception as e:
+        logger.error(f"Billers error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/paychangu/validate")
+async def validate_bill(
+    biller_id: str,
+    account_number: str,
+    account_type: str = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Validate a bill/account before payment"""
+    try:
+        payload = {
+            "biller": biller_id,
+            "account": account_number
+        }
+        if account_type:
+            payload["account_type"] = account_type
+        
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.post(
+                f"{PAYCHANGU_BASE_URL}/bills/validate",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                return {
+                    "success": True,
+                    "valid": data.get("success", False),
+                    "data": data.get("data", {}),
+                    "message": data.get("message", "Validation complete")
+                }
+            else:
+                error_data = response.json() if response.text else {}
+                return {
+                    "success": False,
+                    "valid": False,
+                    "message": error_data.get("message", "Validation failed"),
+                    "data": error_data
+                }
+                
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Validation timeout")
+    except Exception as e:
+        logger.error(f"Validation error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.post("/paychangu/pay-bill")
+async def pay_bill_directly(
+    biller_id: str,
+    account_number: str,
+    amount: float,
+    customer_name: str = None,
+    account_type: str = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Pay a bill directly via PayChangu (requires funded PayChangu wallet)"""
+    
+    # Create transaction record first
+    reference = f"MU{datetime.now().strftime('%Y%m%d%H%M%S')}{str(uuid.uuid4())[:8].upper()}"
+    
+    # Map biller_id to provider_code
+    biller_mapping = {
+        "escom": "ESCOM",
+        "llwb": "LWB",
+        "blwb": "BWB",
+        "nrwb": "NRWB"
+    }
+    provider_code = biller_mapping.get(biller_id.lower(), biller_id.upper())
+    
+    transaction = {
+        "id": str(uuid.uuid4()),
+        "user_id": current_user["id"],
+        "provider_code": provider_code,
+        "account_number": account_number,
+        "amount": amount,
+        "status": "pending",
+        "reference": reference,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "payment_method": "paychangu_direct"
+    }
+    
+    await db.transactions.insert_one(transaction)
+    
+    try:
+        name = customer_name or current_user.get("full_name", "Customer")
+        
+        payload = {
+            "biller": biller_id,
+            "account": account_number,
+            "amount": str(int(amount)),
+            "customer_name": name,
+            "reference": reference
+        }
+        if account_type:
+            payload["account_type"] = account_type
+        
+        logger.info(f"PayChangu bill payment: {payload}")
+        
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.post(
+                f"{PAYCHANGU_BASE_URL}/bills/pay",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                timeout=60.0
+            )
+            
+            logger.info(f"Bill payment response: {response.status_code} - {response.text[:500]}")
+            
+            if response.status_code == 200:
+                data = response.json()
+                payment_data = data.get("data", {})
+                
+                # Update transaction with success
+                update_data = {
+                    "status": "success",
+                    "token": payment_data.get("token") or payment_data.get("receipt_number"),
+                    "paychangu_reference": payment_data.get("reference"),
+                    "completed_at": datetime.now(timezone.utc).isoformat()
+                }
+                
+                # Calculate units for electricity
+                if biller_id.lower() == "escom":
+                    update_data["token_units"] = round(amount / 50, 2)  # Approximate kWh
+                
+                await db.transactions.update_one(
+                    {"id": transaction["id"]},
+                    {"$set": update_data}
+                )
+                
+                # Create notification
+                await create_notification(
+                    user_id=current_user["id"],
+                    title="Payment Successful",
+                    message=f"Your {provider_code} payment of MWK {amount:,.0f} was successful.",
+                    notification_type="payment_success",
+                    data={"transaction_id": transaction["id"], "token": update_data.get("token")}
+                )
+                
+                return {
+                    "success": True,
+                    "transaction_id": transaction["id"],
+                    "reference": reference,
+                    "token": update_data.get("token"),
+                    "message": "Payment successful",
+                    "data": payment_data
+                }
+            else:
+                # Payment failed
+                error_data = response.json() if response.text else {}
+                await db.transactions.update_one(
+                    {"id": transaction["id"]},
+                    {"$set": {"status": "failed", "error": error_data.get("message", "Payment failed")}}
+                )
+                
+                return {
+                    "success": False,
+                    "transaction_id": transaction["id"],
+                    "message": error_data.get("message", "Payment failed"),
+                    "data": error_data
+                }
+                
+    except httpx.TimeoutException:
+        await db.transactions.update_one(
+            {"id": transaction["id"]},
+            {"$set": {"status": "failed", "error": "Payment timeout"}}
+        )
+        raise HTTPException(status_code=504, detail="Payment timeout")
+    except Exception as e:
+        logger.error(f"Bill payment error: {e}")
+        await db.transactions.update_one(
+            {"id": transaction["id"]},
+            {"$set": {"status": "failed", "error": str(e)}}
+        )
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/paychangu/bill-details/{biller_id}/{account_number}")
+async def get_bill_details(
+    biller_id: str,
+    account_number: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get bill details for a specific account"""
+    try:
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.get(
+                f"{PAYCHANGU_BASE_URL}/bills/{biller_id}/{account_number}",
+                headers={
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Accept": "application/json"
+                },
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                return {"success": True, "data": data.get("data", {})}
+            else:
+                return {"success": False, "message": "Could not fetch bill details"}
+                
+    except Exception as e:
+        logger.error(f"Bill details error: {e}")
+        return {"success": False, "message": str(e)}
+
+@api_router.post("/paychangu/sync-billers")
+async def sync_billers_to_providers(admin_user: dict = Depends(get_admin_user)):
+    """Sync PayChangu billers to local providers (admin only)"""
+    try:
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.get(
+                f"{PAYCHANGU_BASE_URL}/bills/getBillers",
+                headers={
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Accept": "application/json"
+                },
+                timeout=30.0
+            )
+            
+            if response.status_code != 200:
+                raise HTTPException(status_code=500, detail="Failed to fetch billers")
+            
+            data = response.json()
+            billers = data.get("data", {}).get("billers", [])
+            
+            synced = []
+            for biller in billers:
+                biller_type = biller.get("type", "").lower()
+                if biller_type in ["electricity", "water"]:
+                    provider_code = biller.get("biller_id", "").upper()
+                    if provider_code == "LLWB":
+                        provider_code = "LWB"
+                    
+                    provider_data = {
+                        "code": provider_code,
+                        "name": biller.get("name"),
+                        "type": "utility",
+                        "paychangu_biller_id": biller.get("biller_id"),
+                        "validation_required": biller.get("validation_required", False),
+                        "is_active": True,
+                        "account_label": biller.get("input", {}).get("label", "Account Number"),
+                        "account_placeholder": biller.get("input", {}).get("placeholder", "Enter account number")
+                    }
+                    
+                    await db.providers.update_one(
+                        {"code": provider_code},
+                        {"$set": provider_data},
+                        upsert=True
+                    )
+                    synced.append(provider_code)
+            
+            return {"success": True, "synced": synced, "count": len(synced)}
+            
+    except Exception as e:
+        logger.error(f"Sync error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 # ============== DASHBOARD ENDPOINTS ==============
 
 @api_router.get("/dashboard/stats")
