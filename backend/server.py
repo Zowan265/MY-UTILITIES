@@ -1190,21 +1190,27 @@ async def get_paychangu_billers():
         logger.error(f"Billers error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+class BillValidateRequest(BaseModel):
+    biller_id: str
+    account_number: str
+    account_type: Optional[str] = None
+    amount: Optional[float] = None  # Required for some billers like ESCOM
+
 @api_router.post("/paychangu/validate")
 async def validate_bill(
-    biller_id: str,
-    account_number: str,
-    account_type: str = None,
+    request: BillValidateRequest,
     current_user: dict = Depends(get_current_user)
 ):
     """Validate a bill/account before payment"""
     try:
         payload = {
-            "biller": biller_id,
-            "account": account_number
+            "biller": request.biller_id,
+            "account": request.account_number
         }
-        if account_type:
-            payload["account_type"] = account_type
+        if request.account_type:
+            payload["account_type"] = request.account_type
+        if request.amount:
+            payload["amount"] = str(int(request.amount))
         
         async with httpx.AsyncClient() as http_client:
             response = await http_client.post(
@@ -1241,13 +1247,16 @@ async def validate_bill(
         logger.error(f"Validation error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
+class BillPayRequest(BaseModel):
+    biller_id: str
+    account_number: str
+    amount: float
+    customer_name: Optional[str] = None
+    account_type: Optional[str] = None
+
 @api_router.post("/paychangu/pay-bill")
 async def pay_bill_directly(
-    biller_id: str,
-    account_number: str,
-    amount: float,
-    customer_name: str = None,
-    account_type: str = None,
+    request: BillPayRequest,
     current_user: dict = Depends(get_current_user)
 ):
     """Pay a bill directly via PayChangu (requires funded PayChangu wallet)"""
@@ -1262,14 +1271,14 @@ async def pay_bill_directly(
         "blwb": "BWB",
         "nrwb": "NRWB"
     }
-    provider_code = biller_mapping.get(biller_id.lower(), biller_id.upper())
+    provider_code = biller_mapping.get(request.biller_id.lower(), request.biller_id.upper())
     
     transaction = {
         "id": str(uuid.uuid4()),
         "user_id": current_user["id"],
         "provider_code": provider_code,
-        "account_number": account_number,
-        "amount": amount,
+        "account_number": request.account_number,
+        "amount": request.amount,
         "status": "pending",
         "reference": reference,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1279,17 +1288,17 @@ async def pay_bill_directly(
     await db.transactions.insert_one(transaction)
     
     try:
-        name = customer_name or current_user.get("full_name", "Customer")
+        name = request.customer_name or current_user.get("full_name", "Customer")
         
         payload = {
-            "biller": biller_id,
-            "account": account_number,
-            "amount": str(int(amount)),
+            "biller": request.biller_id,
+            "account": request.account_number,
+            "amount": str(int(request.amount)),
             "customer_name": name,
             "reference": reference
         }
-        if account_type:
-            payload["account_type"] = account_type
+        if request.account_type:
+            payload["account_type"] = request.account_type
         
         logger.info(f"PayChangu bill payment: {payload}")
         
@@ -1320,8 +1329,8 @@ async def pay_bill_directly(
                 }
                 
                 # Calculate units for electricity
-                if biller_id.lower() == "escom":
-                    update_data["token_units"] = round(amount / 50, 2)  # Approximate kWh
+                if request.biller_id.lower() == "escom":
+                    update_data["token_units"] = round(request.amount / 50, 2)  # Approximate kWh
                 
                 await db.transactions.update_one(
                     {"id": transaction["id"]},
@@ -1332,7 +1341,7 @@ async def pay_bill_directly(
                 await create_notification(
                     user_id=current_user["id"],
                     title="Payment Successful",
-                    message=f"Your {provider_code} payment of MWK {amount:,.0f} was successful.",
+                    message=f"Your {provider_code} payment of MWK {request.amount:,.0f} was successful.",
                     notification_type="payment_success",
                     data={"transaction_id": transaction["id"], "token": update_data.get("token")}
                 )

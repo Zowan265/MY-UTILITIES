@@ -1256,9 +1256,21 @@ const BuyTokenPage = () => {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [validationResult, setValidationResult] = useState(null);
   const [formData, setFormData] = useState({ account_number: "", amount: "", location: null, useGPS: false, package: null });
   const [transaction, setTransaction] = useState(null);
   const navigate = useNavigate();
+
+  // Map provider codes to PayChangu biller IDs
+  const billerMapping = {
+    "ESCOM": "escom",
+    "LWB": "llwb",
+    "BWB": "blwb",
+    "NRWB": "nrwb",
+    "MRA": "mra",
+    "MASM": "masm"
+  };
 
   useEffect(() => { fetchData(); }, []);
 
@@ -1305,10 +1317,49 @@ const BuyTokenPage = () => {
     setFormData((prev) => ({ ...prev, package: pkg, amount: pkg.price.toString() }));
   };
 
+  const validateAccount = async () => {
+    const billerId = billerMapping[selectedProvider.code];
+    if (!billerId) {
+      // Provider not in PayChangu Bills API, skip validation
+      return { success: true, skipped: true };
+    }
+
+    try {
+      const response = await api.post("/paychangu/validate", {
+        biller_id: billerId,
+        account_number: formData.account_number,
+        amount: parseFloat(formData.amount) || undefined
+      });
+      return response.data;
+    } catch (error) {
+      return { success: false, message: error.response?.data?.detail || "Validation failed" };
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.account_number || !formData.amount) { toast.error("Please fill all required fields"); return; }
     if (selectedProvider?.type === "tv" && !formData.package) { toast.error("Please select a package"); return; }
+    
+    // Validate account with PayChangu if applicable
+    const billerId = billerMapping[selectedProvider.code];
+    if (billerId && selectedProvider.type !== "tv") {
+      setValidating(true);
+      const validation = await validateAccount();
+      setValidating(false);
+      
+      if (!validation.skipped) {
+        setValidationResult(validation);
+        if (!validation.success && !validation.valid) {
+          toast.error(validation.message || "Account validation failed");
+          return;
+        }
+        if (validation.valid && validation.data?.customer_name) {
+          toast.success(`Account verified: ${validation.data.customer_name}`);
+        }
+      }
+    }
+    
     setStep(3);
   };
 
@@ -1497,7 +1548,9 @@ const BuyTokenPage = () => {
               </div>
             )}
 
-            <button type="submit" className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all" data-testid="continue-btn">Continue</button>
+            <button type="submit" disabled={validating} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
+              {validating ? <><Loader2 className="w-5 h-5 animate-spin" />Validating Account...</> : "Continue"}
+            </button>
           </form>
         </div>
       )}
@@ -1505,8 +1558,23 @@ const BuyTokenPage = () => {
       {/* Step 3: Confirmation */}
       {step === 3 && (
         <div className="space-y-6">
-          <button onClick={() => setStep(2)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Back</button>
+          <button onClick={() => { setStep(2); setValidationResult(null); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Back</button>
           <h2 className="text-xl font-semibold">Confirm Purchase</h2>
+
+          {/* Validation Success Badge */}
+          {validationResult?.valid && (
+            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center gap-3">
+              <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center">
+                <Check className="w-5 h-5 text-emerald-500" />
+              </div>
+              <div>
+                <p className="font-medium text-emerald-400">Account Verified</p>
+                {validationResult.data?.customer_name && (
+                  <p className="text-sm text-muted-foreground">{validationResult.data.customer_name}</p>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="bg-card border border-border/50 rounded-2xl p-6 space-y-4">
             <div className="flex justify-between items-center pb-4 border-b border-border/50">
