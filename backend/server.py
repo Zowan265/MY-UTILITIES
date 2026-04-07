@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, BackgroundTasks, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import StreamingResponse
 from dotenv import load_dotenv
@@ -1098,12 +1098,17 @@ async def handle_paychangu_webhook(payload: dict):
 
 @api_router.get("/payment/return")
 async def payment_return_get(
+    request: Request,
     tx_ref: Optional[str] = None,
     status: Optional[str] = None,
     transaction_id: Optional[str] = None
 ):
     """Handle GET redirect from PayChangu"""
     from fastapi.responses import RedirectResponse
+    
+    # Log incoming request for debugging
+    logger.info(f"Payment return GET - tx_ref: {tx_ref}, status: {status}, transaction_id: {transaction_id}")
+    logger.info(f"Query params: {dict(request.query_params)}")
     
     tx = None
     if tx_ref:
@@ -1122,30 +1127,47 @@ async def payment_return_get(
                     "completed_at": datetime.now(timezone.utc).isoformat()
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+                tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
     
     frontend_url = os.environ.get('FRONTEND_URL')
     if not frontend_url:
-        frontend_url = "/"  # Fallback to relative URL
+        frontend_url = "http://localhost:3000"  # Default for local dev
     tx_id = tx["id"] if tx else (transaction_id or "")
-    redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
+    tx_status = tx["status"] if tx else (status or 'unknown')
+    redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={tx_status}"
     
+    logger.info(f"Redirecting to: {redirect_url}")
     return RedirectResponse(url=redirect_url, status_code=302)
 
-@api_router.post("/payment/return")
-async def payment_return_post(payload: dict = None):
-    """Handle POST redirect from PayChangu"""
+@api_router.api_route("/payment/return", methods=["POST", "PUT", "PATCH"])
+async def payment_return_post(request: Request):
+    """Handle POST/PUT/PATCH redirect from PayChangu"""
     from fastapi.responses import RedirectResponse
     
+    # Try to get data from body or query params
     tx_ref = None
     status = None
+    transaction_id = None
     
-    if payload:
+    try:
+        payload = await request.json()
+        logger.info(f"Payment return POST payload: {payload}")
         tx_ref = payload.get("tx_ref") or payload.get("data", {}).get("tx_ref")
         status = payload.get("status") or payload.get("data", {}).get("status")
+        transaction_id = payload.get("transaction_id")
+    except:
+        # Maybe form data or query params
+        form = await request.form() if request.headers.get("content-type", "").startswith("application/x-www-form-urlencoded") else {}
+        logger.info(f"Payment return POST form: {dict(form)}")
+        tx_ref = form.get("tx_ref") or request.query_params.get("tx_ref")
+        status = form.get("status") or request.query_params.get("status")
+        transaction_id = form.get("transaction_id") or request.query_params.get("transaction_id")
     
     tx = None
     if tx_ref:
         tx = await db.transactions.find_one({"reference": tx_ref}, {"_id": 0})
+    elif transaction_id:
+        tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
     
     if tx and status:
         status_lower = status.lower()
@@ -1158,13 +1180,16 @@ async def payment_return_post(payload: dict = None):
                     "completed_at": datetime.now(timezone.utc).isoformat()
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+                tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
     
     frontend_url = os.environ.get('FRONTEND_URL')
     if not frontend_url:
-        frontend_url = "/"  # Fallback to relative URL
-    tx_id = tx["id"] if tx else ""
-    redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={status or 'unknown'}"
+        frontend_url = "http://localhost:3000"  # Default for local dev
+    tx_id = tx["id"] if tx else (transaction_id or "")
+    tx_status = tx["status"] if tx else (status or 'unknown')
+    redirect_url = f"{frontend_url}/payment/callback?tx={tx_id}&status={tx_status}"
     
+    logger.info(f"Redirecting to: {redirect_url}")
     return RedirectResponse(url=redirect_url, status_code=302)
 
 # ============== PAYCHANGU BILL PAYMENTS ==============
