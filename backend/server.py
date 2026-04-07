@@ -962,7 +962,7 @@ async def initiate_payment(
             "first_name": current_user.get("full_name", "Customer").split()[0] if current_user.get("full_name") else "Customer",
             "last_name": current_user.get("full_name", "User").split()[-1] if current_user.get("full_name") else "User",
             "callback_url": f"{backend_url}/api/webhook/paychangu",
-            "return_url": f"{backend_url}/api/payment/return?transaction_id={transaction_id}",
+            "return_url": f"{frontend_url}/payment/callback?tx={transaction_id}",
             "tx_ref": tx["reference"],
             "customization": {
                 "title": "My Utilities",
