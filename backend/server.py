@@ -41,6 +41,9 @@ PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY')
 PAYCHANGU_PUBLIC_KEY = os.environ.get('PAYCHANGU_PUBLIC_KEY')
 PAYCHANGU_BASE_URL = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu.com')
 
+# Demo Mode - Set to "true" for offline/local testing without real PayChangu API
+DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
+
 # Create the main app
 app = FastAPI(title="My Utilities API", version="1.0.0")
 
@@ -194,6 +197,28 @@ def create_jwt_token(user_id: str, phone: str, is_admin: bool = False) -> str:
         "exp": expire
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+async def save_user_token(user_id: str, transaction: dict, token: str, token_units: float, provider: dict = None):
+    """Save a purchased token to user's saved tokens collection"""
+    saved_token = {
+        "id": str(uuid.uuid4()),
+        "user_id": user_id,
+        "transaction_id": transaction["id"],
+        "provider_code": transaction["provider_code"],
+        "provider_name": provider["name"] if provider else transaction["provider_code"],
+        "provider_type": provider["type"] if provider else "utility",
+        "account_number": transaction["account_number"],
+        "token": token,
+        "token_units": round(token_units, 2),
+        "amount": transaction["amount"],
+        "package_name": transaction.get("package_name"),
+        "is_used": False,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "expires_at": transaction.get("expires_at")
+    }
+    await db.saved_tokens.insert_one(saved_token)
+    logger.info(f"Token saved for user {user_id}: {token[:10]}...")
+    return saved_token
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     if not credentials:
@@ -822,6 +847,67 @@ async def delete_saved_account(
         raise HTTPException(status_code=404, detail="Account not found")
     return {"success": True}
 
+# ============== SAVED TOKENS ENDPOINTS ==============
+
+@api_router.get("/tokens")
+async def get_saved_tokens(
+    provider_type: Optional[str] = None,
+    include_used: bool = False,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get all saved tokens for current user"""
+    query = {"user_id": current_user["id"]}
+    
+    if provider_type:
+        query["provider_type"] = provider_type
+    
+    if not include_used:
+        query["is_used"] = False
+    
+    tokens = await db.saved_tokens.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return {"tokens": tokens, "count": len(tokens)}
+
+@api_router.get("/tokens/{token_id}")
+async def get_saved_token(
+    token_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get a specific saved token"""
+    token = await db.saved_tokens.find_one(
+        {"id": token_id, "user_id": current_user["id"]},
+        {"_id": 0}
+    )
+    if not token:
+        raise HTTPException(status_code=404, detail="Token not found")
+    return token
+
+@api_router.put("/tokens/{token_id}/mark-used")
+async def mark_token_used(
+    token_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Mark a token as used"""
+    result = await db.saved_tokens.update_one(
+        {"id": token_id, "user_id": current_user["id"]},
+        {"$set": {"is_used": True, "used_at": datetime.now(timezone.utc).isoformat()}}
+    )
+    if result.modified_count == 0:
+        raise HTTPException(status_code=404, detail="Token not found")
+    return {"success": True, "message": "Token marked as used"}
+
+@api_router.delete("/tokens/{token_id}")
+async def delete_saved_token(
+    token_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Delete a saved token"""
+    result = await db.saved_tokens.delete_one(
+        {"id": token_id, "user_id": current_user["id"]}
+    )
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Token not found")
+    return {"success": True, "message": "Token deleted"}
+
 # ============== TRANSACTION ENDPOINTS ==============
 
 @api_router.post("/transactions", response_model=Transaction)
@@ -922,22 +1008,32 @@ async def initiate_payment(
     if tx.get("package_name"):
         description = f"{tx['package_name']} - {tx['account_number']}"
     
-    # Check if PayChangu is configured
-    if not PAYCHANGU_SECRET_KEY:
-        # Demo mode
-        logger.info("PayChangu not configured - using demo mode")
+    # Check if Demo Mode is enabled OR PayChangu is not configured
+    if DEMO_MODE or not PAYCHANGU_SECRET_KEY:
+        # Demo mode - simulate successful payment
+        logger.info(f"Using DEMO MODE for payment: {transaction_id}")
         token = generate_token()
         token_units = tx["amount"] / 50
         
+        update_data = {
+            "status": "success",
+            "token": token,
+            "token_units": round(token_units, 2),
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "demo_mode": True
+        }
+        
+        # Set expiry for TV subscriptions
+        if provider and provider.get("type") == "tv":
+            update_data["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+        
         await db.transactions.update_one(
             {"id": transaction_id},
-            {"$set": {
-                "status": "success",
-                "token": token,
-                "token_units": round(token_units, 2),
-                "completed_at": datetime.now(timezone.utc).isoformat()
-            }}
+            {"$set": update_data}
         )
+        
+        # Save token to user's saved tokens
+        await save_user_token(current_user["id"], tx, token, token_units, provider)
         
         updated_tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
         return {
@@ -1057,25 +1153,32 @@ async def handle_paychangu_webhook(payload: dict):
         update_data = {"status": new_status}
         
         if new_status == "success":
-            update_data["token"] = generate_token()
-            update_data["token_units"] = round(tx["amount"] / 50, 2)
+            token = generate_token()
+            token_units = round(tx["amount"] / 50, 2)
+            
+            update_data["token"] = token
+            update_data["token_units"] = token_units
             update_data["completed_at"] = datetime.now(timezone.utc).isoformat()
             
             provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
             if provider and provider.get("type") == "tv":
                 update_data["expires_at"] = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
             
+            # Save token to user's saved tokens
+            tx_with_expiry = {**tx, "expires_at": update_data.get("expires_at")}
+            await save_user_token(tx["user_id"], tx_with_expiry, token, token_units, provider)
+            
             # Create payment success notification
             await create_notification(
                 user_id=tx["user_id"],
                 title="Payment Successful",
-                message=f"Your {tx['provider_code']} payment of MWK {tx['amount']:,.0f} was successful. Token: {update_data['token'][:10]}...",
+                message=f"Your {tx['provider_code']} payment of MWK {tx['amount']:,.0f} was successful. Token: {token[:10]}...",
                 notification_type="payment_success",
                 data={
                     "transaction_id": tx["id"],
                     "provider_code": tx["provider_code"],
                     "amount": tx["amount"],
-                    "token": update_data["token"]
+                    "token": token
                 }
             )
         elif new_status == "failed":

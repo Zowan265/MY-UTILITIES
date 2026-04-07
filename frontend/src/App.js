@@ -749,10 +749,11 @@ const Layout = ({ children }) => {
   const navItems = [
     { path: "/", icon: Home, label: "Home" },
     { path: "/buy", icon: CreditCard, label: "Buy Token" },
+    { path: "/tokens", icon: Wallet, label: "My Tokens" },
     { path: "/meters", icon: Gauge, label: "Meters" },
     { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
     { path: "/history", icon: History, label: "History" },
-    { path: "/accounts", icon: Wallet, label: "Accounts" },
+    { path: "/accounts", icon: Users, label: "Accounts" },
     { path: "/profile", icon: User, label: "Profile" },
   ];
 
@@ -2996,6 +2997,164 @@ const ThemeToggle = () => {
   );
 };
 
+// ===================== SAVED TOKENS PAGE =====================
+const SavedTokensPage = () => {
+  const [tokens, setTokens] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState("all"); // all, electricity, water, tv
+  const [showUsed, setShowUsed] = useState(false);
+  const { t } = useLanguage();
+
+  useEffect(() => { fetchTokens(); }, [filter, showUsed]);
+
+  const fetchTokens = async () => {
+    try {
+      let url = `/tokens?include_used=${showUsed}`;
+      if (filter !== "all") url += `&provider_type=${filter}`;
+      const response = await api.get(url);
+      setTokens(response.data.tokens || []);
+    } catch (error) {
+      toast.error("Failed to load tokens");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const copyToken = (token) => {
+    navigator.clipboard.writeText(token);
+    toast.success("Token copied to clipboard!");
+  };
+
+  const markAsUsed = async (tokenId) => {
+    try {
+      await api.put(`/tokens/${tokenId}/mark-used`);
+      toast.success("Token marked as used");
+      fetchTokens();
+    } catch (error) {
+      toast.error("Failed to update token");
+    }
+  };
+
+  const deleteToken = async (tokenId) => {
+    if (!window.confirm("Are you sure you want to delete this token?")) return;
+    try {
+      await api.delete(`/tokens/${tokenId}`);
+      toast.success("Token deleted");
+      fetchTokens();
+    } catch (error) {
+      toast.error("Failed to delete token");
+    }
+  };
+
+  const getProviderIcon = (type) => {
+    if (type === "electricity") return <Zap className="w-5 h-5 text-yellow-500" />;
+    if (type === "water") return <Droplets className="w-5 h-5 text-cyan-500" />;
+    if (type === "tv") return <Tv className="w-5 h-5 text-blue-500" />;
+    return <CreditCard className="w-5 h-5 text-gray-500" />;
+  };
+
+  if (loading) return <div className="space-y-4">{[1,2,3].map(i => <div key={i} className="h-24 loading-shimmer rounded-xl" />)}</div>;
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">My Tokens</h1>
+          <p className="text-muted-foreground">View and manage your purchased tokens</p>
+        </div>
+        <button onClick={() => window.location.href = "/buy"} className="px-4 py-2 bg-primary text-white rounded-xl font-medium flex items-center gap-2">
+          <Plus className="w-4 h-4" /> Buy Token
+        </button>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap gap-3">
+        <div className="flex gap-2">
+          {["all", "electricity", "water", "tv"].map(f => (
+            <button key={f} onClick={() => setFilter(f)}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${filter === f ? "bg-primary text-white" : "bg-muted hover:bg-muted/80"}`}>
+              {f === "all" ? "All" : f.charAt(0).toUpperCase() + f.slice(1)}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input type="checkbox" checked={showUsed} onChange={(e) => setShowUsed(e.target.checked)} className="rounded" />
+          Show used tokens
+        </label>
+      </div>
+
+      {/* Tokens List */}
+      {tokens.length === 0 ? (
+        <div className="text-center py-12 bg-card border border-border/50 rounded-2xl">
+          <Wallet className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
+          <p className="text-lg font-medium">No tokens found</p>
+          <p className="text-muted-foreground mb-4">Purchase tokens to see them here</p>
+          <button onClick={() => window.location.href = "/buy"} className="px-6 py-3 bg-primary text-white rounded-xl font-medium">
+            Buy Your First Token
+          </button>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {tokens.map(token => (
+            <motion.div key={token.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+              className={`bg-card border border-border/50 rounded-2xl p-5 ${token.is_used ? "opacity-60" : ""}`}>
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
+                    token.provider_type === "electricity" ? "bg-yellow-500/20" :
+                    token.provider_type === "water" ? "bg-cyan-500/20" :
+                    token.provider_type === "tv" ? "bg-blue-500/20" : "bg-muted"
+                  }`}>
+                    {getProviderIcon(token.provider_type)}
+                  </div>
+                  <div>
+                    <p className="font-semibold">{token.provider_code}</p>
+                    <p className="text-sm text-muted-foreground">{token.account_number}</p>
+                    {token.package_name && <p className="text-xs text-blue-400">{token.package_name}</p>}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="font-semibold text-primary">MWK {token.amount?.toLocaleString()}</p>
+                  {token.token_units && <p className="text-xs text-muted-foreground">{token.token_units} kWh</p>}
+                  {token.is_used && <span className="text-xs bg-muted px-2 py-0.5 rounded">Used</span>}
+                </div>
+              </div>
+
+              {/* Token Display */}
+              <div className="mt-4 p-4 bg-muted/50 rounded-xl">
+                <p className="text-xs text-muted-foreground mb-1">Token</p>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="text-lg font-mono font-bold tracking-wider">{token.token}</code>
+                  <button onClick={() => copyToken(token.token)} className="p-2 hover:bg-muted rounded-lg transition-all" title="Copy token">
+                    <Copy className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Actions */}
+              <div className="mt-4 flex items-center justify-between">
+                <p className="text-xs text-muted-foreground">
+                  {new Date(token.created_at).toLocaleDateString()} at {new Date(token.created_at).toLocaleTimeString()}
+                </p>
+                <div className="flex gap-2">
+                  {!token.is_used && (
+                    <button onClick={() => markAsUsed(token.id)} className="px-3 py-1.5 text-sm bg-emerald-500/20 text-emerald-400 rounded-lg hover:bg-emerald-500/30 transition-all">
+                      Mark as Used
+                    </button>
+                  )}
+                  <button onClick={() => deleteToken(token.id)} className="px-3 py-1.5 text-sm bg-red-500/20 text-red-400 rounded-lg hover:bg-red-500/30 transition-all">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
+    </motion.div>
+  );
+};
+
 // ===================== PAYMENT CALLBACK PAGE =====================
 const PaymentCallbackPage = () => {
   const [status, setStatus] = useState("checking");
@@ -3116,6 +3275,7 @@ function App() {
                 <Route path="/forgot-pin" element={<ForgotPINPage />} />
                 <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
                 <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
+                <Route path="/tokens" element={<ProtectedRoute><Layout><SavedTokensPage /></Layout></ProtectedRoute>} />
                 <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
                 <Route path="/accounts" element={<ProtectedRoute><Layout><SavedAccountsPage /></Layout></ProtectedRoute>} />
                 <Route path="/meters" element={<ProtectedRoute><Layout><MeterDashboard /></Layout></ProtectedRoute>} />
