@@ -12,6 +12,7 @@ import {
   Calendar, PieChart, ArrowUpRight, ArrowDownRight, Lightbulb, Info,
   Bell, Download, Clock, FileText, BellRing, Settings, Sun, Moon
 } from "lucide-react";
+import LandingPage from "./components/LandingPage";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -248,7 +249,7 @@ const ProtectedRoute = ({ children }) => {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" replace />;
+  if (!user) return <Navigate to="/welcome" replace />;
   return children;
 };
 
@@ -3111,9 +3112,13 @@ function App() {
             <ToasterWithTheme />
             <BrowserRouter>
               <Routes>
+                {/* Public Routes */}
+                <Route path="/welcome" element={<LandingPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-pin" element={<ForgotPINPage />} />
+                
+                {/* Protected Routes */}
                 <Route path="/" element={<ProtectedRoute><Layout><Dashboard /></Layout></ProtectedRoute>} />
                 <Route path="/buy" element={<ProtectedRoute><Layout><BuyTokenPage /></Layout></ProtectedRoute>} />
                 <Route path="/history" element={<ProtectedRoute><Layout><HistoryPage /></Layout></ProtectedRoute>} />
@@ -3123,7 +3128,7 @@ function App() {
                 <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
                 <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
                 <Route path="/payment/callback" element={<PaymentCallbackPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
+                <Route path="*" element={<Navigate to="/welcome" replace />} />
               </Routes>
             </BrowserRouter>
           </div>
