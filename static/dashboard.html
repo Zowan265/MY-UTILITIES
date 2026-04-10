@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - My Utilities</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary: #7C3AED;
+            --primary-light: #A78BFA;
+            --primary-dark: #5B21B6;
+            --background: #FAFAFA;
+            --card: #FFFFFF;
+            --text: #1F2937;
+            --text-muted: #6B7280;
+            --border: #E5E7EB;
+            --sidebar-bg: #FFFFFF;
+        }
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: var(--background);
+            color: var(--text);
+            min-height: 100vh;
+        }
+        .layout { display: flex; min-height: 100vh; }
+        
+        /* Sidebar */
+        .sidebar {
+            width: 260px;
+            background: var(--sidebar-bg);
+            border-right: 1px solid var(--border);
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            position: fixed;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            z-index: 100;
+        }
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            margin-bottom: 2rem;
+            text-decoration: none;
+            color: var(--text);
+        }
+        .logo-icon {
+            width: 40px;
+            height: 40px;
+            background: linear-gradient(135deg, var(--primary), var(--primary-light));
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 1.1rem;
+        }
+        .logo-text { font-size: 1.25rem; font-weight: 700; }
+        
+        .nav-menu { flex: 1; }
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.875rem 1rem;
+            border-radius: 12px;
+            color: var(--text-muted);
+            text-decoration: none;
+            margin-bottom: 0.5rem;
+            transition: all 0.2s;
+        }
+        .nav-item:hover { background: var(--background); color: var(--text); }
+        .nav-item.active { background: var(--primary); color: white; }
+        .nav-item i { width: 20px; text-align: center; }
+        
+        .user-card {
+            background: var(--background);
+            border-radius: 12px;
+            padding: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            background: var(--primary);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+        }
+        .user-info { flex: 1; }
+        .user-name { font-weight: 600; font-size: 0.9rem; }
+        .user-phone { font-size: 0.8rem; color: var(--text-muted); }
+        
+        /* Main Content */
+        .main { flex: 1; margin-left: 260px; padding: 2rem; }
+        
+        .welcome-section { margin-bottom: 2rem; }
+        .welcome-section h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.5rem; }
+        .welcome-section p { color: var(--text-muted); }
+        
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .stat-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 1.5rem;
+        }
+        .stat-card .icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 1rem;
+            font-size: 1.25rem;
+        }
+        .stat-card .icon.purple { background: #F3E8FF; color: var(--primary); }
+        .stat-card .icon.green { background: #DCFCE7; color: #16A34A; }
+        .stat-card .icon.blue { background: #DBEAFE; color: #2563EB; }
+        .stat-card .icon.yellow { background: #FEF3C7; color: #D97706; }
+        .stat-card h3 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.25rem; }
+        .stat-card p { color: var(--text-muted); font-size: 0.9rem; }
+        
+        /* Quick Actions */
+        .section-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 1rem; }
+        .actions-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        .action-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 1.5rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-decoration: none;
+            color: var(--text);
+        }
+        .action-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            border-color: var(--primary-light);
+        }
+        .action-card .icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 1rem;
+            font-size: 1.5rem;
+        }
+        .action-card .icon.electricity { background: #FEF3C7; color: #D97706; }
+        .action-card .icon.water { background: #CFFAFE; color: #0891B2; }
+        .action-card .icon.tv { background: #DBEAFE; color: #2563EB; }
+        .action-card h4 { font-weight: 600; margin-bottom: 0.25rem; }
+        .action-card p { font-size: 0.8rem; color: var(--text-muted); }
+        
+        /* Recent Transactions */
+        .transactions-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 1.5rem;
+        }
+        .transaction-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 1rem 0;
+            border-bottom: 1px solid var(--border);
+        }
+        .transaction-item:last-child { border-bottom: none; }
+        .transaction-info { display: flex; align-items: center; gap: 1rem; }
+        .transaction-icon {
+            width: 44px;
+            height: 44px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .transaction-icon.escom { background: #FEF3C7; color: #D97706; }
+        .transaction-icon.water { background: #CFFAFE; color: #0891B2; }
+        .transaction-icon.tv { background: #DBEAFE; color: #2563EB; }
+        .transaction-details h4 { font-weight: 600; font-size: 0.95rem; }
+        .transaction-details p { font-size: 0.8rem; color: var(--text-muted); }
+        .transaction-amount { text-align: right; }
+        .transaction-amount .amount { font-weight: 700; }
+        .transaction-amount .status { font-size: 0.75rem; color: #16A34A; }
+        
+        .logout-btn {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem 1rem;
+            background: #FEE2E2;
+            color: #DC2626;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 500;
+            margin-top: 1rem;
+            width: 100%;
+            justify-content: center;
+        }
+        .logout-btn:hover { background: #FECACA; }
+
+        /* Mobile */
+        @media (max-width: 768px) {
+            .sidebar { display: none; }
+            .main { margin-left: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="layout">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <a href="index.html" class="logo">
+                <div class="logo-icon"><i class="fas fa-bolt"></i></div>
+                <span class="logo-text">My Utilities</span>
+            </a>
+            
+            <nav class="nav-menu">
+                <a href="dashboard.html" class="nav-item active"><i class="fas fa-home"></i> Home</a>
+                <a href="#" class="nav-item"><i class="fas fa-credit-card"></i> Buy Token</a>
+                <a href="#" class="nav-item"><i class="fas fa-tachometer-alt"></i> Meters</a>
+                <a href="#" class="nav-item"><i class="fas fa-tv"></i> Subscriptions</a>
+                <a href="#" class="nav-item"><i class="fas fa-history"></i> History</a>
+                <a href="#" class="nav-item"><i class="fas fa-wallet"></i> Saved Meters</a>
+                <a href="#" class="nav-item"><i class="fas fa-user"></i> Profile</a>
+            </nav>
+            
+            <div class="user-card">
+                <div class="user-avatar">BL</div>
+                <div class="user-info">
+                    <div class="user-name">Bilal Luwemba</div>
+                    <div class="user-phone">+265 984 664 723</div>
+                </div>
+            </div>
+            <button class="logout-btn" onclick="logout()">
+                <i class="fas fa-sign-out-alt"></i> Logout
+            </button>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main">
+            <div class="welcome-section">
+                <h1>Welcome back, Bilal! 👋</h1>
+                <p>Manage your utility tokens and subscriptions</p>
+            </div>
+
+            <!-- Stats -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="icon purple"><i class="fas fa-wallet"></i></div>
+                    <h3>MWK 125,000</h3>
+                    <p>Total Spent</p>
+                </div>
+                <div class="stat-card">
+                    <div class="icon green"><i class="fas fa-bolt"></i></div>
+                    <h3>24</h3>
+                    <p>Tokens Purchased</p>
+                </div>
+                <div class="stat-card">
+                    <div class="icon blue"><i class="fas fa-tv"></i></div>
+                    <h3>2</h3>
+                    <p>Active Subscriptions</p>
+                </div>
+                <div class="stat-card">
+                    <div class="icon yellow"><i class="fas fa-tachometer-alt"></i></div>
+                    <h3>3</h3>
+                    <p>Saved Meters</p>
+                </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <h2 class="section-title">Quick Actions</h2>
+            <div class="actions-grid">
+                <a href="#" class="action-card">
+                    <div class="icon electricity"><i class="fas fa-bolt"></i></div>
+                    <h4>Electricity</h4>
+                    <p>Buy ESCOM tokens</p>
+                </a>
+                <a href="#" class="action-card">
+                    <div class="icon water"><i class="fas fa-tint"></i></div>
+                    <h4>Water</h4>
+                    <p>Pay water bills</p>
+                </a>
+                <a href="#" class="action-card">
+                    <div class="icon tv"><i class="fas fa-tv"></i></div>
+                    <h4>TV</h4>
+                    <p>Renew subscriptions</p>
+                </a>
+            </div>
+
+            <!-- Recent Transactions -->
+            <h2 class="section-title">Recent Transactions</h2>
+            <div class="transactions-card">
+                <div class="transaction-item">
+                    <div class="transaction-info">
+                        <div class="transaction-icon escom"><i class="fas fa-bolt"></i></div>
+                        <div class="transaction-details">
+                            <h4>ESCOM</h4>
+                            <p>Meter: 917535617 • Today, 10:30 AM</p>
+                        </div>
+                    </div>
+                    <div class="transaction-amount">
+                        <div class="amount">MWK 15,000</div>
+                        <div class="status">✓ Success</div>
+                    </div>
+                </div>
+                <div class="transaction-item">
+                    <div class="transaction-info">
+                        <div class="transaction-icon water"><i class="fas fa-tint"></i></div>
+                        <div class="transaction-details">
+                            <h4>Lilongwe Water Board</h4>
+                            <p>Account: 12345678 • Yesterday</p>
+                        </div>
+                    </div>
+                    <div class="transaction-amount">
+                        <div class="amount">MWK 8,500</div>
+                        <div class="status">✓ Success</div>
+                    </div>
+                </div>
+                <div class="transaction-item">
+                    <div class="transaction-info">
+                        <div class="transaction-icon tv"><i class="fas fa-tv"></i></div>
+                        <div class="transaction-details">
+                            <h4>DStv Compact</h4>
+                            <p>Card: 1234567890 • Mar 28</p>
+                        </div>
+                    </div>
+                    <div class="transaction-amount">
+                        <div class="amount">MWK 45,000</div>
+                        <div class="status">✓ Success</div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        function logout() {
+            alert('Logged out successfully!');
+            window.location.href = 'login.html';
+        }
+    </script>
+</body>
+</html>
