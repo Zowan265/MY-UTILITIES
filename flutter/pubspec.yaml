@@ -1,5 +1,5 @@
 name: my_utilities
-description: Pay utility bills, buy tokens, manage subscriptions - all in one app.
+description: Pay utility bills, buy tokens, manage subscriptions.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -9,23 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  
-  # State Management
-  provider: ^6.1.1
-  
-  # HTTP Requests
   http: ^1.1.0
-  
-  # Local Storage
   shared_preferences: ^2.2.2
-  
-  # URL Launcher (for PayChangu redirect)
-  url_launcher: ^6.2.1
-  
-  # Clipboard
-  flutter_clipboard_manager: ^0.0.4
-  
-  # Icons
   cupertino_icons: ^1.0.6
 
 dev_dependencies:
@@ -35,15 +20,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-  
-  # Uncomment to add custom fonts
-  # fonts:
-  #   - family: Inter
-  #     fonts:
-  #       - asset: assets/fonts/Inter-Regular.ttf
-  #       - asset: assets/fonts/Inter-Medium.ttf
-  #         weight: 500
-  #       - asset: assets/fonts/Inter-Bold.ttf
-  #         weight: 700
-  #       - asset: assets/fonts/Inter-ExtraBold.ttf
-  #         weight: 800
