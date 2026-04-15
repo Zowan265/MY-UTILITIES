@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
 import '../utils/theme.dart';
@@ -15,7 +14,6 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _biometricAvailable = false;
   bool _biometricEnabled = false;
-  bool _loading = false;
 
   @override
   void initState() {
@@ -90,7 +88,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = ApiService.currentUser;
 
     return ListView(
@@ -184,7 +181,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             trailing: Switch(
               value: _biometricEnabled,
               onChanged: _toggleBiometric,
-              activeColor: AppColors.primaryLight,
+              activeTrackColor: AppColors.primaryLight,
             ),
           ),
 

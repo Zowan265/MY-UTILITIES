@@ -94,7 +94,7 @@ class _LocationScreenState extends State<LocationScreen> {
             ),
             const SizedBox(height: 16),
             DropdownButtonFormField<String>(
-              value: selectedType,
+              initialValue: selectedType,
               decoration: const InputDecoration(labelText: 'Type'),
               items: const [
                 DropdownMenuItem(value: 'custom', child: Text('Custom')),
@@ -103,7 +103,7 @@ class _LocationScreenState extends State<LocationScreen> {
                 DropdownMenuItem(value: 'waterboard', child: Text('Waterboard Office')),
                 DropdownMenuItem(value: 'escom', child: Text('ESCOM Office')),
               ],
-              onChanged: (value) => selectedType = value,
+              onChanged: (val) => selectedType = val,
             ),
           ],
         ),
@@ -271,7 +271,7 @@ class _LocationScreenState extends State<LocationScreen> {
                     }
                   },
                   backgroundColor: isDark ? AppColors.cardDark : AppColors.cardLight,
-                  child: Icon(
+                  child: const Icon(
                     Icons.my_location,
                     color: AppColors.primaryLight,
                   ),
