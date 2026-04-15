@@ -2447,6 +2447,33 @@ async def root():
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
+# Flutter source code endpoints
+@api_router.get("/flutter/main.dart")
+async def get_flutter_code():
+    """Serve the Flutter main.dart file for download"""
+    from fastapi.responses import PlainTextResponse
+    flutter_path = Path(__file__).parent.parent / "flutter" / "lib" / "main.dart"
+    if flutter_path.exists():
+        return PlainTextResponse(
+            content=flutter_path.read_text(encoding='utf-8'),
+            media_type="text/plain",
+            headers={"Content-Disposition": "attachment; filename=main.dart"}
+        )
+    raise HTTPException(status_code=404, detail="Flutter file not found")
+
+@api_router.get("/flutter/pubspec.yaml")
+async def get_pubspec():
+    """Serve the pubspec.yaml file for download"""
+    from fastapi.responses import PlainTextResponse
+    pubspec_path = Path(__file__).parent.parent / "flutter" / "pubspec.yaml"
+    if pubspec_path.exists():
+        return PlainTextResponse(
+            content=pubspec_path.read_text(encoding='utf-8'),
+            media_type="text/plain",
+            headers={"Content-Disposition": "attachment; filename=pubspec.yaml"}
+        )
+    raise HTTPException(status_code=404, detail="Pubspec file not found")
+
 # Include the router
 app.include_router(api_router)
 
