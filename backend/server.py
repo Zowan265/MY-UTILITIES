@@ -2448,31 +2448,48 @@ async def health_check():
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
 # Flutter source code endpoints
-@api_router.get("/flutter/main.dart")
-async def get_flutter_code():
-    """Serve the Flutter main.dart file for download"""
+@api_router.get("/flutter/{file_path:path}")
+async def get_flutter_file(file_path: str):
+    """Serve Flutter source files for download"""
     from fastapi.responses import PlainTextResponse
-    flutter_path = Path(__file__).parent.parent / "flutter" / "lib" / "main.dart"
-    if flutter_path.exists():
+    
+    # Security: Only allow specific file extensions
+    allowed_extensions = ['.dart', '.yaml', '.yml']
+    if not any(file_path.endswith(ext) for ext in allowed_extensions):
+        raise HTTPException(status_code=400, detail="Invalid file type")
+    
+    # Build the full path
+    flutter_base = Path(__file__).parent.parent / "flutter"
+    full_path = flutter_base / file_path
+    
+    # Security: Prevent directory traversal
+    try:
+        full_path = full_path.resolve()
+        if not str(full_path).startswith(str(flutter_base.resolve())):
+            raise HTTPException(status_code=403, detail="Access denied")
+    except:
+        raise HTTPException(status_code=404, detail="File not found")
+    
+    if full_path.exists() and full_path.is_file():
         return PlainTextResponse(
-            content=flutter_path.read_text(encoding='utf-8'),
+            content=full_path.read_text(encoding='utf-8'),
             media_type="text/plain",
-            headers={"Content-Disposition": "attachment; filename=main.dart"}
+            headers={"Content-Disposition": f"attachment; filename={full_path.name}"}
         )
-    raise HTTPException(status_code=404, detail="Flutter file not found")
+    raise HTTPException(status_code=404, detail="File not found")
 
-@api_router.get("/flutter/pubspec.yaml")
-async def get_pubspec():
-    """Serve the pubspec.yaml file for download"""
-    from fastapi.responses import PlainTextResponse
-    pubspec_path = Path(__file__).parent.parent / "flutter" / "pubspec.yaml"
-    if pubspec_path.exists():
-        return PlainTextResponse(
-            content=pubspec_path.read_text(encoding='utf-8'),
-            media_type="text/plain",
-            headers={"Content-Disposition": "attachment; filename=pubspec.yaml"}
-        )
-    raise HTTPException(status_code=404, detail="Pubspec file not found")
+@api_router.get("/flutter-files")
+async def list_flutter_files():
+    """List all Flutter source files"""
+    flutter_base = Path(__file__).parent.parent / "flutter"
+    files = []
+    
+    for ext in ['*.dart', '*.yaml']:
+        for f in flutter_base.rglob(ext):
+            rel_path = f.relative_to(flutter_base)
+            files.append(str(rel_path))
+    
+    return {"files": sorted(files)}
 
 # Include the router
 app.include_router(api_router)

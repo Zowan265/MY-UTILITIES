@@ -1,181 +1,138 @@
-# My Utilities - Flutter App
+# My Utilities - Flutter Mobile App
 
-A Flutter mobile application for utility payments in Malawi.
+A Flutter mobile app for managing utility payments (electricity, water, TV subscriptions).
 
 ## Features
 
-- 🔐 PIN-based authentication
-- ⚡ Buy electricity tokens (ESCOM)
-- 💧 Pay water bills (LWB, BWB, NRWB)
-- 📺 Renew TV subscriptions (DStv, GOtv)
-- 📜 Transaction history
-- 👤 User profile management
-
-## Prerequisites
-
-1. **Flutter SDK** (3.0.0 or higher)
-   - Download: https://docs.flutter.dev/get-started/install
-
-2. **Android Studio** (for Android development)
-   - Download: https://developer.android.com/studio
-
-3. **Xcode** (for iOS development, macOS only)
-   - Download from Mac App Store
-
-## Setup Instructions
-
-### Step 1: Create Flutter Project
-
-```bash
-flutter create my_utilities
-cd my_utilities
-```
-
-### Step 2: Replace Files
-
-1. Replace `lib/main.dart` with the provided `main.dart`
-2. Replace `pubspec.yaml` with the provided `pubspec.yaml`
-
-### Step 3: Install Dependencies
-
-```bash
-flutter pub get
-```
-
-### Step 4: Configure API URL
-
-In `lib/main.dart`, update the `baseUrl` in the `ApiService` class:
-
-```dart
-class ApiService {
-  // For production
-  static const String baseUrl = 'https://your-backend-url.com/api';
-  
-  // For Android emulator (localhost)
-  // static const String baseUrl = 'http://10.0.2.2:8001/api';
-  
-  // For iOS simulator (localhost)
-  // static const String baseUrl = 'http://localhost:8001/api';
-}
-```
-
-### Step 5: Run the App
-
-```bash
-# For Android
-flutter run
-
-# For iOS
-flutter run -d ios
-
-# For specific device
-flutter devices  # List devices
-flutter run -d <device_id>
-```
-
-## Building for Release
-
-### Android APK
-
-```bash
-flutter build apk --release
-```
-
-Output: `build/app/outputs/flutter-apk/app-release.apk`
-
-### Android App Bundle (for Play Store)
-
-```bash
-flutter build appbundle --release
-```
-
-### iOS (requires macOS)
-
-```bash
-flutter build ios --release
-```
-
-Then open `ios/Runner.xcworkspace` in Xcode and archive.
+- **Biometric Login** - Fingerprint/Face authentication
+- **Location Tags** - Save utility office locations with maps
+- **CSV Export** - Export transaction history to CSV
+- **Light/Dark Theme** - Matches the web app design exactly
+- **Multi-language Ready** - Architecture supports translations
 
 ## Project Structure
 
 ```
 lib/
-├── main.dart          # Main app file with all screens
-│   ├── ApiService     # HTTP API calls
-│   ├── AuthProvider   # Authentication state
-│   ├── LandingPage    # Welcome screen
-│   ├── LoginPage      # Login screen
-│   ├── RegisterPage   # Registration screen
-│   ├── MainNavigation # Bottom navigation
-│   ├── HomePage       # Dashboard
-│   ├── BuyTokenPage   # Provider selection
-│   ├── BuyTokenFormPage # Payment form
-│   ├── HistoryPage    # Transaction history
-│   └── ProfilePage    # User profile
+├── main.dart              # App entry point
+├── models/
+│   └── models.dart        # Data models (Provider, Transaction, User, etc.)
+├── screens/
+│   ├── home_screen.dart   # Main dashboard with tabs
+│   ├── login_screen.dart  # Login with biometric support
+│   ├── register_screen.dart
+│   ├── payment_screen.dart
+│   ├── location_screen.dart  # Map with location tags
+│   └── profile_screen.dart   # Settings & profile
+├── services/
+│   ├── api_service.dart      # Backend API calls
+│   ├── biometric_service.dart
+│   ├── location_service.dart
+│   └── csv_service.dart
+└── utils/
+    └── theme.dart         # App theme matching web design
 ```
 
-## Demo Credentials
+## Setup Instructions
 
-- **Phone:** 0984664723
-- **PIN:** 7575
+### Option 1: Download via PowerShell (Recommended)
 
-## API Endpoints Used
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/auth/login` | POST | Login with phone/email + PIN |
-| `/auth/register` | POST | Create new account |
-| `/auth/me` | GET | Get current user profile |
-| `/providers` | GET | List all providers |
-| `/transactions` | GET | Get user transactions |
-| `/transactions` | POST | Create new transaction |
-| `/payments/initiate` | POST | Initiate payment |
-| `/accounts` | GET | Get saved accounts |
-
-## Customization
-
-### Change Primary Color
-
-In `main.dart`, update the theme:
-
-```dart
-theme: ThemeData(
-  primaryColor: const Color(0xFF7C3AED),  // Change this
-  // ...
-),
+1. Create a new Flutter project:
+```powershell
+cd C:\Users\YourName\AndroidStudioProjects
+flutter create my_utilities_app
+cd my_utilities_app
 ```
 
-### Add Custom Fonts
+2. Download all source files:
+```powershell
+# Create directories
+New-Item -ItemType Directory -Force -Path lib\models
+New-Item -ItemType Directory -Force -Path lib\screens
+New-Item -ItemType Directory -Force -Path lib\services
+New-Item -ItemType Directory -Force -Path lib\utils
 
-1. Add font files to `assets/fonts/`
-2. Uncomment the fonts section in `pubspec.yaml`
-3. Run `flutter pub get`
+# Download files
+$baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
 
-## Troubleshooting
+Invoke-WebRequest -Uri "$baseUrl/lib/main.dart" -OutFile "lib\main.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/models/models.dart" -OutFile "lib\models\models.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/screens/home_screen.dart" -OutFile "lib\screens\home_screen.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/screens/login_screen.dart" -OutFile "lib\screens\login_screen.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/screens/register_screen.dart" -OutFile "lib\screens\register_screen.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/screens/payment_screen.dart" -OutFile "lib\screens\payment_screen.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/screens/location_screen.dart" -OutFile "lib\screens\location_screen.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/screens/profile_screen.dart" -OutFile "lib\screens\profile_screen.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/services/api_service.dart" -OutFile "lib\services\api_service.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/services/biometric_service.dart" -OutFile "lib\services\biometric_service.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/services/location_service.dart" -OutFile "lib\services\location_service.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/services/csv_service.dart" -OutFile "lib\services\csv_service.dart"
+Invoke-WebRequest -Uri "$baseUrl/lib/utils/theme.dart" -OutFile "lib\utils\theme.dart"
+Invoke-WebRequest -Uri "$baseUrl/pubspec.yaml" -OutFile "pubspec.yaml"
+```
 
-### "Gradle build failed"
-```bash
-cd android
-./gradlew clean
-cd ..
-flutter clean
+3. Get dependencies:
+```powershell
 flutter pub get
+```
+
+4. Delete the auto-generated test file (optional):
+```powershell
+Remove-Item -Path "test\widget_test.dart" -ErrorAction SilentlyContinue
+```
+
+5. Run the app:
+```powershell
 flutter run
 ```
 
-### "CocoaPods not found" (iOS)
-```bash
-sudo gem install cocoapods
-cd ios
-pod install
-cd ..
+### Option 2: Manual Setup
+
+1. Create a Flutter project in Android Studio
+2. Copy each file from the API endpoints listed at:
+   `https://smartpay-utility.preview.emergentagent.com/api/flutter-files`
+3. Update pubspec.yaml with the required dependencies
+4. Run `flutter pub get`
+5. Run the app
+
+## Configuration
+
+### API URL
+Edit `lib/services/api_service.dart` line 7:
+```dart
+static const String baseUrl = 'https://your-backend-url.com/api';
 ```
 
-### "Connection refused" on emulator
-- Android: Use `http://10.0.2.2:8001/api`
-- iOS: Use `http://localhost:8001/api`
+### Android Permissions
+Add to `android/app/src/main/AndroidManifest.xml`:
+```xml
+<uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+<uses-permission android:name="android.permission.INTERNET"/>
+```
 
-## License
+### iOS Permissions
+Add to `ios/Runner/Info.plist`:
+```xml
+<key>NSFaceIDUsageDescription</key>
+<string>We use Face ID for secure login</string>
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>We need your location for utility office mapping</string>
+```
 
-MIT License - Feel free to use and modify.
+## Test Credentials
+
+- Phone: `0984664723`
+- PIN: `7575`
+
+## Dependencies
+
+- `http` - HTTP requests
+- `shared_preferences` - Local storage
+- `local_auth` - Biometric authentication
+- `geolocator` - Location services
+- `flutter_map` - OpenStreetMap maps
+- `latlong2` - Geographic coordinates
+- `path_provider` - File system access
+- `share_plus` - Share files/content
