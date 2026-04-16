@@ -1,0 +1,3 @@
+# Requirements for MongoDB to MySQL migration
+pymongo>=4.6.0
+mysql-connector-python>=8.3.0

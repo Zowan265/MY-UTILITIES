@@ -160,14 +160,61 @@ mysql -h containers-us-west-xxx.railway.app -u root -pPassword -P 1234 railway <
 
 ## Migration from MongoDB
 
-If migrating from the existing MongoDB database:
+If migrating from the existing MongoDB database, use the provided migration script:
 
-1. Export data from MongoDB:
+### Prerequisites
+
 ```bash
-mongoexport --db my_utilities --collection users --out users.json
+pip install -r requirements.txt
 ```
 
-2. Transform and import to MySQL using a script or tool like `mongosqld`
+### Run Migration
+
+```bash
+# Set environment variables
+export MONGO_URL="mongodb://localhost:27017"
+export MONGO_DB_NAME="my_utilities"
+export MYSQL_HOST="your-mysql-host.com"
+export MYSQL_USER="myutilities_app"
+export MYSQL_PASSWORD="your_password"
+export MYSQL_DATABASE="my_utilities"
+
+# Run migration (dry run first to test)
+python migrate_mongo_to_mysql.py --dry-run
+
+# Run actual migration
+python migrate_mongo_to_mysql.py
+```
+
+### Command Line Options
+
+```bash
+python migrate_mongo_to_mysql.py --help
+
+Options:
+  --dry-run           Run without writing data (test mode)
+  --mongo-url         MongoDB connection URL
+  --mysql-host        MySQL host
+  --mysql-user        MySQL username
+  --mysql-password    MySQL password
+  --mysql-database    MySQL database name
+```
+
+### What Gets Migrated
+
+| MongoDB Collection | MySQL Table |
+|-------------------|-------------|
+| users | users |
+| providers | providers |
+| transactions | transactions |
+| saved_accounts | saved_accounts |
+| subscriptions | subscriptions |
+| notifications | notifications |
+| meters | meters |
+
+### Migration Log
+
+The script creates a `migration.log` file with detailed migration results.
 
 ## Support
 
