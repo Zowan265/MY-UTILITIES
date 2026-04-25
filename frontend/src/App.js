@@ -17,6 +17,65 @@ import LandingPage from "./components/LandingPage";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
+// Timeout constants (in seconds)
+const OTP_TIMEOUT_SECONDS = 120; // 2 minutes
+const PAYMENT_TIMEOUT_SECONDS = 120; // 2 minutes
+
+// ===================== COUNTDOWN TIMER COMPONENT =====================
+const CountdownTimer = ({ seconds, onExpire, label = "Time remaining", showProgress = true }) => {
+  const [timeLeft, setTimeLeft] = useState(seconds);
+  
+  useEffect(() => {
+    setTimeLeft(seconds);
+  }, [seconds]);
+  
+  useEffect(() => {
+    if (timeLeft <= 0) {
+      onExpire?.();
+      return;
+    }
+    
+    const timer = setInterval(() => {
+      setTimeLeft(prev => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          onExpire?.();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    
+    return () => clearInterval(timer);
+  }, [timeLeft, onExpire]);
+  
+  const minutes = Math.floor(timeLeft / 60);
+  const secs = timeLeft % 60;
+  const progress = (timeLeft / seconds) * 100;
+  const isWarning = timeLeft <= 30;
+  const isCritical = timeLeft <= 10;
+  
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div className={`flex items-center gap-2 text-sm ${isCritical ? 'text-red-500 animate-pulse' : isWarning ? 'text-amber-500' : 'text-muted-foreground'}`}>
+        <Clock className="w-4 h-4" />
+        <span>{label}:</span>
+        <span className="font-mono font-bold text-lg">
+          {String(minutes).padStart(2, '0')}:{String(secs).padStart(2, '0')}
+        </span>
+      </div>
+      {showProgress && (
+        <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+          <div 
+            className={`h-full transition-all duration-1000 ease-linear ${isCritical ? 'bg-red-500' : isWarning ? 'bg-amber-500' : 'bg-primary'}`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
 // Translations
 const translations = {
   en: {
@@ -397,6 +456,8 @@ const RegisterPage = () => {
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState(null);
+  const [otpExpired, setOtpExpired] = useState(false);
+  const [resending, setResending] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -441,12 +502,33 @@ const RegisterPage = () => {
       const response = await axios.post(`${API}/auth/register`, requestData);
       toast.success("Verification code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      setOtpExpired(false);
       setStep(2);
     } catch (error) {
       toast.error(error.response?.data?.detail || "Registration failed");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleResendOtp = async () => {
+    setResending(true);
+    try {
+      const response = await axios.post(`${API}/auth/resend-otp?identifier=${encodeURIComponent(formData.identifier)}`);
+      toast.success("New verification code sent!");
+      if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      setOtpExpired(false);
+      setOtp(["", "", "", "", "", ""]);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to resend code");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleOtpExpire = () => {
+    setOtpExpired(true);
+    toast.error("Verification code expired! Please request a new one.");
   };
 
   const handleOtpChange = (index, value) => {
@@ -572,25 +654,60 @@ const RegisterPage = () => {
                 <p className="text-muted-foreground mt-2">We sent a code to <span className="font-medium text-foreground">{formData.identifier}</span></p>
               </div>
               
-              {devOtp && (
+              {/* Countdown Timer */}
+              <div className="p-4 bg-muted/50 rounded-xl">
+                <CountdownTimer 
+                  seconds={OTP_TIMEOUT_SECONDS} 
+                  onExpire={handleOtpExpire}
+                  label="Code expires in"
+                />
+              </div>
+              
+              {devOtp && !otpExpired && (
                 <div className="p-4 bg-primary/10 border border-primary/30 rounded-xl text-center">
                   <p className="text-sm text-muted-foreground">Demo verification code:</p>
                   <p className="text-2xl font-mono text-primary font-bold mt-1">{devOtp}</p>
                 </div>
               )}
               
-              <div className="flex gap-2 justify-center">
-                {otp.map((digit, index) => (
-                  <input key={index} id={`otp-${index}`} type="text" inputMode="numeric" maxLength={1} value={digit}
-                    onChange={(e) => handleOtpChange(index, e.target.value)} onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                    className="w-12 h-14 text-center text-2xl font-mono bg-input/50 border border-border rounded-lg focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
-                    data-testid={`otp-input-${index}`} />
-                ))}
-              </div>
-              
-              <button type="submit" disabled={loading} className="w-full py-4 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg" data-testid="verify-btn">
-                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Verify & Create Account <Check className="w-5 h-5" /></>}
-              </button>
+              {otpExpired ? (
+                <div className="text-center space-y-4">
+                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
+                    <p className="text-red-500 font-medium">Verification code expired!</p>
+                    <p className="text-sm text-muted-foreground mt-1">Request a new code to continue</p>
+                  </div>
+                  <button 
+                    type="button" 
+                    onClick={handleResendOtp} 
+                    disabled={resending}
+                    className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {resending ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Resend Code <RefreshCw className="w-5 h-5" /></>}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-2 justify-center">
+                    {otp.map((digit, index) => (
+                      <input key={index} id={`otp-${index}`} type="text" inputMode="numeric" maxLength={1} value={digit}
+                        onChange={(e) => handleOtpChange(index, e.target.value)} onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                        className="w-12 h-14 text-center text-2xl font-mono bg-input/50 border border-border rounded-lg focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
+                        data-testid={`otp-input-${index}`} />
+                    ))}
+                  </div>
+                  
+                  <button type="submit" disabled={loading} className="w-full py-4 bg-emerald-600 text-white rounded-xl font-semibold hover:bg-emerald-700 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg" data-testid="verify-btn">
+                    {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Verify & Create Account <Check className="w-5 h-5" /></>}
+                  </button>
+                  
+                  <p className="text-center text-sm text-muted-foreground">
+                    Didn't receive the code?{" "}
+                    <button type="button" onClick={handleResendOtp} disabled={resending} className="text-primary hover:underline font-medium disabled:opacity-50">
+                      {resending ? "Sending..." : "Resend"}
+                    </button>
+                  </p>
+                </>
+              )}
             </form>
           )}
         </div>
@@ -608,6 +725,8 @@ const ForgotPINPage = () => {
   const [confirmPin, setConfirmPin] = useState("");
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState(null);
+  const [otpExpired, setOtpExpired] = useState(false);
+  const [resending, setResending] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -623,12 +742,33 @@ const ForgotPINPage = () => {
       const response = await axios.post(`${API}/auth/forgot-pin`, { identifier });
       toast.success("Reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      setOtpExpired(false);
       setStep(2);
     } catch (error) {
       toast.error(error.response?.data?.detail || "Failed to send reset code");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleResendCode = async () => {
+    setResending(true);
+    try {
+      const response = await axios.post(`${API}/auth/resend-otp?identifier=${encodeURIComponent(identifier)}`);
+      toast.success("New reset code sent!");
+      if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      setOtpExpired(false);
+      setOtp(["", "", "", "", "", ""]);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to resend code");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleOtpExpire = () => {
+    setOtpExpired(true);
+    toast.error("Reset code expired! Please request a new one.");
   };
 
   const handleOtpChange = (index, value) => {
@@ -641,6 +781,10 @@ const ForgotPINPage = () => {
 
   const handleResetPIN = async (e) => {
     e.preventDefault();
+    if (otpExpired) {
+      toast.error("Code expired. Please request a new one.");
+      return;
+    }
     const code = otp.join("");
     if (code.length !== 6) { toast.error("Please enter the complete code"); return; }
     if (newPin.length < 4 || newPin.length > 6) { toast.error("PIN must be 4-6 digits"); return; }
@@ -699,39 +843,74 @@ const ForgotPINPage = () => {
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
 
-              {devOtp && (
+              {/* Countdown Timer */}
+              <div className="p-4 bg-muted/50 rounded-xl">
+                <CountdownTimer 
+                  seconds={OTP_TIMEOUT_SECONDS} 
+                  onExpire={handleOtpExpire}
+                  label="Code expires in"
+                />
+              </div>
+
+              {devOtp && !otpExpired && (
                 <div className="p-4 bg-orange-500/10 border border-orange-500/30 rounded-xl text-center">
                   <p className="text-sm text-muted-foreground">Demo reset code:</p>
                   <p className="text-2xl font-mono text-orange-500 font-bold mt-1">{devOtp}</p>
                 </div>
               )}
 
-              <div>
-                <label className="block text-sm font-medium mb-2 text-muted-foreground text-center">Enter verification code</label>
-                <div className="flex gap-2 justify-center">
-                  {otp.map((digit, index) => (
-                    <input key={index} id={`reset-otp-${index}`} type="text" inputMode="numeric" maxLength={1} value={digit}
-                      onChange={(e) => handleOtpChange(index, e.target.value)}
-                      className="w-12 h-14 text-center text-2xl font-mono bg-input/50 border border-border rounded-lg focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all" />
-                  ))}
+              {otpExpired ? (
+                <div className="text-center space-y-4">
+                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
+                    <p className="text-red-500 font-medium">Reset code expired!</p>
+                    <p className="text-sm text-muted-foreground mt-1">Request a new code to continue</p>
+                  </div>
+                  <button 
+                    type="button" 
+                    onClick={handleResendCode} 
+                    disabled={resending}
+                    className="w-full py-4 bg-orange-500 text-white rounded-xl font-semibold hover:bg-orange-600 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {resending ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Resend Code <RefreshCw className="w-5 h-5" /></>}
+                  </button>
                 </div>
-              </div>
+              ) : (
+                <>
+                  <div>
+                    <label className="block text-sm font-medium mb-2 text-muted-foreground text-center">Enter verification code</label>
+                    <div className="flex gap-2 justify-center">
+                      {otp.map((digit, index) => (
+                        <input key={index} id={`reset-otp-${index}`} type="text" inputMode="numeric" maxLength={1} value={digit}
+                          onChange={(e) => handleOtpChange(index, e.target.value)}
+                          className="w-12 h-14 text-center text-2xl font-mono bg-input/50 border border-border rounded-lg focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all" />
+                      ))}
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block text-sm font-medium mb-2 text-muted-foreground">New PIN (4-6 digits)</label>
-                <input type="password" inputMode="numeric" maxLength={6} value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
-                  placeholder="Enter new PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-center tracking-widest" />
-              </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2 text-muted-foreground">New PIN (4-6 digits)</label>
+                    <input type="password" inputMode="numeric" maxLength={6} value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
+                      placeholder="Enter new PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-center tracking-widest" />
+                  </div>
 
-              <div>
-                <label className="block text-sm font-medium mb-2 text-muted-foreground">Confirm New PIN</label>
-                <input type="password" inputMode="numeric" maxLength={6} value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ""))}
-                  placeholder="Confirm new PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-center tracking-widest" />
-              </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-2 text-muted-foreground">Confirm New PIN</label>
+                    <input type="password" inputMode="numeric" maxLength={6} value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ""))}
+                      placeholder="Confirm new PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all text-center tracking-widest" />
+                  </div>
 
-              <button type="submit" disabled={loading} className="w-full py-4 bg-orange-500 text-white rounded-xl font-semibold hover:bg-orange-600 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg">
-                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Reset PIN & Login <Check className="w-5 h-5" /></>}
-              </button>
+                  <button type="submit" disabled={loading} className="w-full py-4 bg-orange-500 text-white rounded-xl font-semibold hover:bg-orange-600 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg">
+                    {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Reset PIN & Login <Check className="w-5 h-5" /></>}
+                  </button>
+                  
+                  <p className="text-center text-sm text-muted-foreground">
+                    Didn't receive the code?{" "}
+                    <button type="button" onClick={handleResendCode} disabled={resending} className="text-orange-500 hover:underline font-medium disabled:opacity-50">
+                      {resending ? "Sending..." : "Resend"}
+                    </button>
+                  </p>
+                </>
+              )}
             </form>
           )}
         </div>
@@ -1561,6 +1740,19 @@ const BuyTokenPage = () => {
         <div className="space-y-6">
           <button onClick={() => { setStep(2); setValidationResult(null); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Back</button>
           <h2 className="text-xl font-semibold">Confirm Purchase</h2>
+
+          {/* Payment Timer */}
+          <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl">
+            <CountdownTimer 
+              seconds={PAYMENT_TIMEOUT_SECONDS} 
+              onExpire={() => {
+                toast.error("Payment session expired. Please try again.");
+                setStep(2);
+                setValidationResult(null);
+              }}
+              label="Complete payment within"
+            />
+          </div>
 
           {/* Validation Success Badge */}
           {validationResult?.valid && (

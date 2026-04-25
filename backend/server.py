@@ -36,6 +36,10 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24 * 7  # 7 days
 
+# Timeout Config (in minutes)
+OTP_TIMEOUT_MINUTES = 2  # OTP expires in 2 minutes
+PAYMENT_TIMEOUT_MINUTES = 2  # Payment session expires in 2 minutes
+
 # PayChangu Config
 PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY')
 PAYCHANGU_PUBLIC_KEY = os.environ.get('PAYCHANGU_PUBLIC_KEY')
@@ -437,7 +441,7 @@ async def register(request: RegisterRequest):
     
     # Generate OTP for verification
     otp_code = generate_otp()
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
     
     identifier = email or phone
     
@@ -470,7 +474,64 @@ async def register(request: RegisterRequest):
         "success": True,
         "message": f"Verification code sent to {identifier}",
         "identifier": identifier,
+        "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
         "dev_otp": otp_code  # Remove in production
+    }
+
+@api_router.get("/auth/otp-status/{identifier}")
+async def get_otp_status(identifier: str):
+    """Get OTP status and remaining time"""
+    id_type, normalized = normalize_identifier(identifier)
+    
+    otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0})
+    
+    if not otp_record:
+        return {"active": False, "message": "No OTP found"}
+    
+    expires_at = datetime.fromisoformat(otp_record["expires_at"])
+    now = datetime.now(timezone.utc)
+    
+    if now > expires_at:
+        return {"active": False, "expired": True, "message": "OTP expired"}
+    
+    remaining_seconds = int((expires_at - now).total_seconds())
+    
+    return {
+        "active": True,
+        "remaining_seconds": remaining_seconds,
+        "expires_at": otp_record["expires_at"]
+    }
+
+@api_router.post("/auth/resend-otp")
+async def resend_otp(identifier: str):
+    """Resend OTP for registration or reset"""
+    id_type, normalized = normalize_identifier(identifier)
+    
+    otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0})
+    
+    if not otp_record:
+        raise HTTPException(status_code=400, detail="No pending verification found. Please start again.")
+    
+    # Generate new OTP
+    new_otp = generate_otp()
+    new_expires = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
+    
+    await db.otp_codes.update_one(
+        {"identifier": normalized},
+        {"$set": {
+            "code": new_otp,
+            "expires_at": new_expires.isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    logger.info(f"Resent OTP for {normalized}: {new_otp}")
+    
+    return {
+        "success": True,
+        "message": "New verification code sent",
+        "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
+        "dev_otp": new_otp  # Remove in production
     }
 
 @api_router.post("/auth/verify-registration", response_model=TokenResponse)
@@ -538,7 +599,7 @@ async def forgot_pin(request: ForgotPINRequest):
         raise HTTPException(status_code=404, detail="Account not found")
     
     otp_code = generate_otp()
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
     
     await db.otp_codes.update_one(
         {"identifier": identifier},
@@ -869,6 +930,9 @@ async def create_transaction(
     if provider.get("type") == "tv":
         expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
     
+    # Payment session timeout (2 minutes)
+    payment_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=PAYMENT_TIMEOUT_MINUTES)).isoformat()
+    
     transaction = Transaction(
         user_id=current_user["id"],
         provider_code=tx.provider_code,
@@ -878,8 +942,16 @@ async def create_transaction(
         expires_at=expires_at
     )
     
-    await db.transactions.insert_one(transaction.model_dump())
-    return transaction
+    tx_dict = transaction.model_dump()
+    tx_dict["payment_expires_at"] = payment_expires_at
+    
+    await db.transactions.insert_one(tx_dict)
+    
+    # Return with payment expiry info
+    return {
+        **tx_dict,
+        "payment_timeout_seconds": PAYMENT_TIMEOUT_MINUTES * 60
+    }
 
 @api_router.get("/transactions", response_model=List[Transaction])
 async def get_transactions(
@@ -929,6 +1001,47 @@ async def get_transaction_status_public(tx_id: str):
 
 # ============== PAYMENT ENDPOINTS ==============
 
+@api_router.get("/payments/status/{transaction_id}")
+async def get_payment_status(
+    transaction_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get payment status and remaining time"""
+    tx = await db.transactions.find_one(
+        {"id": transaction_id, "user_id": current_user["id"]},
+        {"_id": 0}
+    )
+    
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    # Check if payment session has expired
+    payment_expires_at = tx.get("payment_expires_at")
+    remaining_seconds = 0
+    is_expired = False
+    
+    if payment_expires_at and tx["status"] == "pending":
+        expires = datetime.fromisoformat(payment_expires_at)
+        now = datetime.now(timezone.utc)
+        
+        if now > expires:
+            is_expired = True
+            # Mark transaction as expired
+            await db.transactions.update_one(
+                {"id": transaction_id},
+                {"$set": {"status": "expired"}}
+            )
+        else:
+            remaining_seconds = int((expires - now).total_seconds())
+    
+    return {
+        "transaction_id": transaction_id,
+        "status": "expired" if is_expired else tx["status"],
+        "remaining_seconds": remaining_seconds,
+        "is_expired": is_expired,
+        "payment_expires_at": payment_expires_at
+    }
+
 @api_router.post("/payments/initiate")
 async def initiate_payment(
     transaction_id: str,
@@ -945,6 +1058,17 @@ async def initiate_payment(
     
     if tx["status"] != "pending":
         raise HTTPException(status_code=400, detail="Transaction already processed")
+    
+    # Check if payment session has expired
+    payment_expires_at = tx.get("payment_expires_at")
+    if payment_expires_at:
+        expires = datetime.fromisoformat(payment_expires_at)
+        if datetime.now(timezone.utc) > expires:
+            await db.transactions.update_one(
+                {"id": transaction_id},
+                {"$set": {"status": "expired"}}
+            )
+            raise HTTPException(status_code=400, detail="Payment session expired. Please create a new transaction.")
     
     provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
     provider_name = provider["name"] if provider else tx["provider_code"]

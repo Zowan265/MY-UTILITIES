@@ -1,117 +1,225 @@
-class Provider {
-  final String code;
-  final String name;
-  final String type;
-
-  Provider({required this.code, required this.name, required this.type});
-
-  factory Provider.fromJson(Map<String, dynamic> json) {
-    return Provider(
-      code: json['code'] ?? '',
-      name: json['name'] ?? '',
-      type: json['type'] ?? '',
-    );
-  }
-}
-
-class Transaction {
-  final String id;
-  final String providerCode;
-  final String accountNumber;
-  final double amount;
-  final String status;
-  final String? reference;
-  final String? token;
-  final DateTime createdAt;
-
-  Transaction({
-    required this.id,
-    required this.providerCode,
-    required this.accountNumber,
-    required this.amount,
-    required this.status,
-    this.reference,
-    this.token,
-    required this.createdAt,
-  });
-
-  factory Transaction.fromJson(Map<String, dynamic> json) {
-    return Transaction(
-      id: json['id'] ?? '',
-      providerCode: json['provider_code'] ?? '',
-      accountNumber: json['account_number'] ?? '',
-      amount: (json['amount'] ?? 0).toDouble(),
-      status: json['status'] ?? 'pending',
-      reference: json['reference'],
-      token: json['token'],
-      createdAt: json['created_at'] != null 
-          ? DateTime.parse(json['created_at']) 
-          : DateTime.now(),
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'id': id,
-      'provider_code': providerCode,
-      'account_number': accountNumber,
-      'amount': amount,
-      'status': status,
-      'reference': reference,
-      'token': token,
-      'created_at': createdAt.toIso8601String(),
-    };
-  }
-}
-
-class SavedAccount {
-  final String id;
-  final String provider;
-  final String accountNumber;
-  final String? nickname;
-
-  SavedAccount({
-    required this.id,
-    required this.provider,
-    required this.accountNumber,
-    this.nickname,
-  });
-
-  factory SavedAccount.fromJson(Map<String, dynamic> json) {
-    return SavedAccount(
-      id: json['id'] ?? '',
-      provider: json['provider'] ?? '',
-      accountNumber: json['account_number'] ?? '',
-      nickname: json['nickname'],
-    );
-  }
-}
-
 class User {
   final String id;
   final String phone;
-  final String fullName;
   final String? email;
+  final String fullName;
   final bool isAdmin;
   final bool isVerified;
+  final String? language;
+  final String? theme;
 
   User({
     required this.id,
     required this.phone,
-    required this.fullName,
     this.email,
+    required this.fullName,
     this.isAdmin = false,
     this.isVerified = false,
+    this.language,
+    this.theme,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
       id: json['id'] ?? '',
       phone: json['phone'] ?? '',
-      fullName: json['full_name'] ?? '',
       email: json['email'],
+      fullName: json['full_name'] ?? json['fullName'] ?? '',
       isAdmin: json['is_admin'] ?? false,
       isVerified: json['is_verified'] ?? false,
+      language: json['language'],
+      theme: json['theme'],
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'phone': phone,
+      'email': email,
+      'full_name': fullName,
+      'is_admin': isAdmin,
+      'is_verified': isVerified,
+      'language': language,
+      'theme': theme,
+    };
+  }
+}
+
+class Provider {
+  final String code;
+  final String name;
+  final String type;
+  final String? icon;
+  final String? color;
+  final String? accountLabel;
+  final bool isActive;
+
+  Provider({
+    required this.code,
+    required this.name,
+    required this.type,
+    this.icon,
+    this.color,
+    this.accountLabel,
+    this.isActive = true,
+  });
+
+  factory Provider.fromJson(Map<String, dynamic> json) {
+    return Provider(
+      code: json['code'] ?? '',
+      name: json['name'] ?? '',
+      type: json['type'] ?? '',
+      icon: json['icon'],
+      color: json['color'],
+      accountLabel: json['account_label'],
+      isActive: json['is_active'] ?? true,
+    );
+  }
+}
+
+class Transaction {
+  final String id;
+  final String userId;
+  final String providerCode;
+  final String accountNumber;
+  final double amount;
+  final String status;
+  final String? reference;
+  final String? token;
+  final String? packageName;
+  final String? customerName;
+  final DateTime createdAt;
+  final DateTime? expiresAt;
+
+  Transaction({
+    required this.id,
+    required this.userId,
+    required this.providerCode,
+    required this.accountNumber,
+    required this.amount,
+    required this.status,
+    this.reference,
+    this.token,
+    this.packageName,
+    this.customerName,
+    required this.createdAt,
+    this.expiresAt,
+  });
+
+  factory Transaction.fromJson(Map<String, dynamic> json) {
+    return Transaction(
+      id: json['id'] ?? '',
+      userId: json['user_id'] ?? '',
+      providerCode: json['provider_code'] ?? '',
+      accountNumber: json['account_number'] ?? '',
+      amount: (json['amount'] ?? 0).toDouble(),
+      status: json['status'] ?? 'pending',
+      reference: json['reference'],
+      token: json['token'],
+      packageName: json['package_name'],
+      customerName: json['customer_name'],
+      createdAt: json['created_at'] != null
+          ? DateTime.parse(json['created_at'])
+          : DateTime.now(),
+      expiresAt: json['expires_at'] != null
+          ? DateTime.parse(json['expires_at'])
+          : null,
+    );
+  }
+}
+
+class SavedAccount {
+  final String id;
+  final String userId;
+  final String providerCode;
+  final String accountNumber;
+  final String? customerName;
+  final String? nickname;
+
+  SavedAccount({
+    required this.id,
+    required this.userId,
+    required this.providerCode,
+    required this.accountNumber,
+    this.customerName,
+    this.nickname,
+  });
+
+  factory SavedAccount.fromJson(Map<String, dynamic> json) {
+    return SavedAccount(
+      id: json['id'] ?? '',
+      userId: json['user_id'] ?? '',
+      providerCode: json['provider_code'] ?? json['provider'] ?? '',
+      accountNumber: json['account_number'] ?? '',
+      customerName: json['customer_name'],
+      nickname: json['nickname'],
+    );
+  }
+}
+
+class TvPackage {
+  final String id;
+  final String providerCode;
+  final String name;
+  final double price;
+  final int? channels;
+  final String? description;
+
+  TvPackage({
+    required this.id,
+    required this.providerCode,
+    required this.name,
+    required this.price,
+    this.channels,
+    this.description,
+  });
+
+  factory TvPackage.fromJson(Map<String, dynamic> json) {
+    return TvPackage(
+      id: json['id'] ?? '',
+      providerCode: json['provider_code'] ?? '',
+      name: json['name'] ?? '',
+      price: (json['price'] ?? 0).toDouble(),
+      channels: json['channels'],
+      description: json['description'],
+    );
+  }
+}
+
+class Subscription {
+  final String id;
+  final String userId;
+  final String providerCode;
+  final String accountNumber;
+  final String? packageName;
+  final double? amount;
+  final String status;
+  final DateTime? expiresAt;
+
+  Subscription({
+    required this.id,
+    required this.userId,
+    required this.providerCode,
+    required this.accountNumber,
+    this.packageName,
+    this.amount,
+    required this.status,
+    this.expiresAt,
+  });
+
+  factory Subscription.fromJson(Map<String, dynamic> json) {
+    return Subscription(
+      id: json['id'] ?? '',
+      userId: json['user_id'] ?? '',
+      providerCode: json['provider_code'] ?? '',
+      accountNumber: json['account_number'] ?? '',
+      packageName: json['package_name'],
+      amount: json['amount']?.toDouble(),
+      status: json['status'] ?? 'active',
+      expiresAt: json['expires_at'] != null
+          ? DateTime.parse(json['expires_at'])
+          : null,
     );
   }
 }

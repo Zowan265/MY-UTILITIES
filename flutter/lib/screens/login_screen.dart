@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
 import '../utils/theme.dart';
+import '../widgets/countdown_timer.dart';
 import 'register_screen.dart';
-import 'home_screen.dart';
+import 'forgot_pin_screen.dart';
+import 'main_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -13,65 +17,119 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _phoneController = TextEditingController();
+  final _identifierController = TextEditingController();
   final _pinController = TextEditingController();
-  bool _loading = false;
   bool _obscurePin = true;
-  String? _error;
+  bool _loading = false;
   bool _biometricAvailable = false;
+  bool _biometricEnabled = false;
+  String _biometricLabel = 'Biometrics';
 
   @override
   void initState() {
     super.initState();
-    _checkBiometric();
+    _checkBiometrics();
   }
 
-  Future<void> _checkBiometric() async {
+  Future<void> _checkBiometrics() async {
     final available = await BiometricService.isAvailable();
-    final enabled = await BiometricService.isBiometricEnabled();
-    setState(() => _biometricAvailable = available && enabled);
+    final enabled = await ApiService.isBiometricEnabled();
+    final label = await BiometricService.getBiometricLabel();
     
-    if (_biometricAvailable) {
-      _authenticateWithBiometric();
+    if (mounted) {
+      setState(() {
+        _biometricAvailable = available;
+        _biometricEnabled = enabled;
+        _biometricLabel = label;
+      });
+      
+      // Auto-trigger biometric if available and enabled
+      if (available && enabled) {
+        _loginWithBiometric();
+      }
     }
   }
 
-  Future<void> _authenticateWithBiometric() async {
+  Future<void> _loginWithBiometric() async {
     final authenticated = await BiometricService.authenticate(
-      reason: 'Authenticate to access My Utilities',
+      reason: 'Authenticate to login to My Utilities',
     );
-    if (authenticated && mounted) {
-      // Load saved credentials and login
-      // For now, show a message
-      setState(() => _error = 'Biometric verified. Please enter your PIN.');
+    
+    if (authenticated) {
+      final credentials = await ApiService.getBiometricCredentials();
+      if (credentials != null) {
+        setState(() => _loading = true);
+        
+        final authProvider = Provider.of<AuthProvider>(context, listen: false);
+        final success = await authProvider.login(
+          credentials['identifier']!,
+          credentials['pin']!,
+        );
+        
+        if (mounted) {
+          setState(() => _loading = false);
+          
+          if (success) {
+            Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const MainScreen()),
+            );
+          } else {
+            _showError(authProvider.error ?? 'Biometric login failed');
+          }
+        }
+      }
     }
   }
 
   Future<void> _login() async {
-    if (_phoneController.text.isEmpty || _pinController.text.isEmpty) {
-      setState(() => _error = 'Please enter phone and PIN');
+    if (_identifierController.text.isEmpty) {
+      _showError('Please enter your phone number or email');
+      return;
+    }
+    if (_pinController.text.isEmpty) {
+      _showError('Please enter your PIN');
       return;
     }
 
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    setState(() => _loading = true);
 
-    final result = await ApiService.login(_phoneController.text, _pinController.text);
-    
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final success = await authProvider.login(
+      _identifierController.text.trim(),
+      _pinController.text,
+    );
+
     if (mounted) {
       setState(() => _loading = false);
-      
-      if (result['success'] == true) {
+
+      if (success) {
+        // Save credentials for biometric login if enabled
+        if (_biometricEnabled) {
+          await ApiService.saveCredentialsForBiometric(
+            _identifierController.text.trim(),
+            _pinController.text,
+          );
+        }
+        
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
+          MaterialPageRoute(builder: (_) => const MainScreen()),
         );
       } else {
-        setState(() => _error = result['error'] ?? 'Login failed');
+        _showError(authProvider.error ?? 'Login failed');
       }
     }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.error,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   @override
@@ -85,21 +143,20 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 48),
+              const SizedBox(height: 40),
+              
               // Logo
               Container(
                 width: 80,
                 height: 80,
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [AppColors.primaryLight, Color(0xFF3B82F6)],
+                    colors: [AppColors.primary, AppColors.secondary],
                   ),
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.primaryLight.withAlpha(77),
+                      color: AppColors.primary.withAlpha(77),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -108,6 +165,8 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: const Icon(Icons.bolt, color: Colors.white, size: 40),
               ),
               const SizedBox(height: 32),
+              
+              // Title
               Text(
                 'Welcome back!',
                 style: Theme.of(context).textTheme.headlineMedium?.copyWith(
@@ -120,44 +179,24 @@ class _LoginScreenState extends State<LoginScreen> {
                 'Sign in to manage your utilities',
                 style: TextStyle(
                   fontSize: 16,
-                  color: isDark ? AppColors.mutedForegroundDark : AppColors.mutedForegroundLight,
+                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                 ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 40),
               
-              // Error message
-              if (_error != null)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.error.withAlpha(26),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.error.withAlpha(51)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline, color: AppColors.error, size: 20),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(color: AppColors.error),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              
-              // Phone field
+              // Phone/Email field
               TextField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'Phone Number',
-                  hintText: '0984664723',
-                  prefixIcon: Icon(Icons.phone_outlined),
+                controller: _identifierController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: 'Phone or Email',
+                  hintText: '0984664723 or email@example.com',
+                  prefixIcon: const Icon(Icons.person_outline),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
@@ -168,63 +207,100 @@ class _LoginScreenState extends State<LoginScreen> {
                 obscureText: _obscurePin,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _login(),
                 decoration: InputDecoration(
                   labelText: 'PIN',
-                  hintText: '••••',
+                  hintText: 'Enter your PIN',
                   prefixIcon: const Icon(Icons.lock_outline),
                   counterText: '',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   suffixIcon: IconButton(
                     icon: Icon(_obscurePin ? Icons.visibility_off : Icons.visibility),
                     onPressed: () => setState(() => _obscurePin = !_obscurePin),
                   ),
                 ),
               ),
-              const SizedBox(height: 24),
+              
+              // Forgot PIN link
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ForgotPinScreen()),
+                    );
+                  },
+                  child: const Text('Forgot PIN?'),
+                ),
+              ),
+              const SizedBox(height: 16),
               
               // Login button
               ElevatedButton(
                 onPressed: _loading ? null : _login,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
                 child: _loading
                     ? const SizedBox(
-                        height: 20,
-                        width: 20,
+                        height: 24,
+                        width: 24,
                         child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                       )
-                    : const Text('Sign In'),
+                    : const Text('Sign In', style: TextStyle(fontSize: 16)),
               ),
               
               // Biometric button
-              if (_biometricAvailable) ...[
+              if (_biometricAvailable && _biometricEnabled) ...[
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
-                  onPressed: _authenticateWithBiometric,
-                  icon: const Icon(Icons.fingerprint),
-                  label: const Text('Use Biometrics'),
+                  onPressed: _loading ? null : _loginWithBiometric,
+                  icon: Icon(
+                    _biometricLabel == 'Face ID' ? Icons.face : Icons.fingerprint,
+                  ),
+                  label: Text('Login with $_biometricLabel'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                  ),
                 ),
               ],
               
-              const SizedBox(height: 24),
+              const SizedBox(height: 32),
               
-              // Register link
+              // Divider
               Row(
-                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text(
-                    "Don't have an account? ",
-                    style: TextStyle(
-                      color: isDark ? AppColors.mutedForegroundDark : AppColors.mutedForegroundLight,
+                  Expanded(child: Divider(color: isDark ? AppColors.borderDark : AppColors.borderLight)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      'New to My Utilities?',
+                      style: TextStyle(
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                      );
-                    },
-                    child: const Text('Register'),
-                  ),
+                  Expanded(child: Divider(color: isDark ? AppColors.borderDark : AppColors.borderLight)),
                 ],
+              ),
+              const SizedBox(height: 16),
+              
+              // Register button
+              OutlinedButton(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const RegisterScreen()),
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                ),
+                child: const Text('Create Account'),
               ),
             ],
           ),
@@ -235,7 +311,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
-    _phoneController.dispose();
+    _identifierController.dispose();
     _pinController.dispose();
     super.dispose();
   }
