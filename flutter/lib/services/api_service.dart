@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/models.dart';
@@ -6,17 +7,33 @@ import '../models/models.dart';
 class ApiService {
   // ========== CONFIGURATION ==========
   // Change this URL to your backend server
+  // For local testing: 'http://10.0.2.2:8001/api' (Android emulator)
+  // For local testing: 'http://localhost:8001/api' (iOS simulator)
+  // For production: Your actual backend URL
   static const String baseUrl = 'https://smartpay-utility.preview.emergentagent.com/api';
   
   // Timeout durations (in seconds)
   static const int otpTimeoutSeconds = 120;     // 2 minutes
   static const int paymentTimeoutSeconds = 120; // 2 minutes
   
-  // Secure storage for sensitive data
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
-  );
+  // Secure storage for sensitive data with platform-specific options
+  static FlutterSecureStorage get _storage {
+    if (Platform.isAndroid) {
+      return const FlutterSecureStorage(
+        aOptions: AndroidOptions(
+          encryptedSharedPreferences: true,
+          keyCipherAlgorithm: KeyCipherAlgorithm.RSA_ECB_PKCS1Padding,
+          storageCipherAlgorithm: StorageCipherAlgorithm.AES_GCM_NoPadding,
+        ),
+      );
+    }
+    return const FlutterSecureStorage(
+      iOptions: IOSOptions(
+        accessibility: KeychainAccessibility.first_unlock,
+        accountName: 'my_utilities_app',
+      ),
+    );
+  }
   
   static String? _token;
   static User? _currentUser;

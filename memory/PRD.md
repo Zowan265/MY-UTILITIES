@@ -161,6 +161,12 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - [x] Notifications System
 - [x] Light/Dark Theme Toggle
 - [x] Multi-Language Support (EN/NY/DE)
+- [x] **Flutter Mobile App (iOS/Android)** - COMPLETED April 2026
+  - Biometric login (Face ID, Touch ID, Fingerprint)
+  - Location tagging for payments
+  - PayChangu payment integration with URL launcher
+  - 2-minute countdown timers for OTP and payments
+  - Full UI parity with web app
 
 ### P1 - High Priority (BLOCKED)
 - [ ] Email OTP integration (waiting for user to provide SMTP/email service credentials)
@@ -168,8 +174,7 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - [ ] Transaction search and filtering
 
 ### P2 - Medium Priority
-- [ ] Biometric authentication (WebAuthn/Passkeys) - UI toggle exists, backend not implemented
-- [ ] Location tags for waterboard/ESCOM
+- [ ] Biometric authentication on web (WebAuthn/Passkeys) - UI toggle exists, backend not implemented
 - [ ] Spending analytics charts
 - [ ] Airtime/Data bundles (Airtel/TNM)
 - [ ] Transaction export (CSV)
@@ -177,6 +182,45 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 ### P3 - Nice to Have
 - [ ] In-app support chat
 - [ ] Referral system
+
+## Flutter Mobile App Structure
+
+```
+/app/flutter/
+├── lib/
+│   ├── main.dart              # App entry point
+│   ├── models/models.dart     # Data models
+│   ├── providers/             # State management
+│   │   ├── auth_provider.dart
+│   │   └── theme_provider.dart
+│   ├── screens/               # UI screens
+│   │   ├── splash_screen.dart
+│   │   ├── login_screen.dart
+│   │   ├── register_screen.dart
+│   │   ├── forgot_pin_screen.dart
+│   │   ├── main_screen.dart
+│   │   ├── home_tab.dart
+│   │   ├── services_tab.dart
+│   │   ├── history_tab.dart
+│   │   ├── subscriptions_tab.dart
+│   │   ├── profile_tab.dart
+│   │   ├── buy_token_screen.dart
+│   │   └── payment_screen.dart
+│   ├── services/
+│   │   ├── api_service.dart
+│   │   ├── biometric_service.dart
+│   │   └── location_service.dart
+│   ├── utils/theme.dart
+│   └── widgets/countdown_timer.dart
+├── pubspec.yaml
+├── android/                   # Android config with permissions
+├── ios/                       # iOS config with Info.plist
+└── README.md                  # Setup instructions + PowerShell download script
+```
+
+## Flutter Download Endpoint
+- `GET /api/flutter-files` - Lists all Flutter source files
+- `GET /api/flutter/{path}` - Downloads specific file
 
 ## Test Credentials
 - **Admin**: Phone 0984664723, PIN 7575 (Bilal Luwemba)
@@ -191,5 +235,6 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 - Notifications created on payment webhook
 - Subscription expiry check runs on startup
 - PDF receipts generated with ReportLab
-- All tests passing (100% backend, 100% frontend) - iteration_6.json
-)
+- Flutter app uses same API endpoints as web app
+- Location services work on both iOS (CoreLocation) and Android (Geolocator)
+- Biometric auth uses local_auth package (platform-agnostic)

@@ -25,13 +25,13 @@
 4. Create PIN (4-6 digits)
 5. Confirm PIN
 6. Click "Create Account"
-7. Enter OTP verification code
+7. Enter OTP verification code (shown in `dev_otp` response)
 8. Account created!
 
 ### Forgot PIN
 1. Click "Forgot PIN?" from login page
 2. Enter your email or phone
-3. Receive reset code
+3. Receive reset code (shown in `dev_otp` response)
 4. Enter new PIN
 5. Confirm new PIN
 6. PIN reset & logged in!
@@ -46,3 +46,15 @@ When email is configured, OTPs will be sent for:
 - PIN reset
 - Payment confirmations
 - Subscription expiry alerts
+
+## Flutter Mobile App
+Use same credentials as web app. Backend URL:
+```
+https://smartpay-utility.preview.emergentagent.com/api
+```
+
+## PayChangu Test Mode
+DEMO_MODE is enabled. To use real payments:
+1. Set `DEMO_MODE=false` in `/app/backend/.env`
+2. Ensure valid `PAYCHANGU_SECRET_KEY` is set
+3. Restart backend: `sudo supervisorctl restart backend`

@@ -1,0 +1,688 @@
+import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:intl/intl.dart';
+import '../services/api_service.dart';
+import '../models/models.dart' as models;
+import '../utils/theme.dart';
+import 'payment_screen.dart';
+
+class BuyTokenScreen extends StatefulWidget {
+  final models.Provider provider;
+  final String? prefilledAccount;
+
+  const BuyTokenScreen({
+    super.key,
+    required this.provider,
+    this.prefilledAccount,
+  });
+
+  @override
+  State<BuyTokenScreen> createState() => _BuyTokenScreenState();
+}
+
+class _BuyTokenScreenState extends State<BuyTokenScreen> {
+  final _accountController = TextEditingController();
+  final _amountController = TextEditingController();
+  
+  int _step = 1; // 1: account entry, 2: amount/package, 3: confirm
+  bool _loading = false;
+  bool _validating = false;
+  bool _loadingLocation = false;
+  
+  Map<String, dynamic>? _validationResult;
+  List<models.TvPackage> _packages = [];
+  models.TvPackage? _selectedPackage;
+  Position? _currentPosition;
+  String? _locationAddress;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.prefilledAccount != null) {
+      _accountController.text = widget.prefilledAccount!;
+    }
+    if (widget.provider.type == 'tv') {
+      _loadPackages();
+    }
+    _getCurrentLocation();
+  }
+
+  Future<void> _loadPackages() async {
+    final packages = await ApiService.getTvPackages(widget.provider.code);
+    if (mounted) {
+      setState(() => _packages = packages);
+    }
+  }
+
+  Future<void> _getCurrentLocation() async {
+    setState(() => _loadingLocation = true);
+
+    try {
+      // Check if location services are enabled
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) {
+        setState(() {
+          _loadingLocation = false;
+          _locationAddress = 'Location services disabled';
+        });
+        return;
+      }
+
+      // Check and request permissions
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) {
+          setState(() {
+            _loadingLocation = false;
+            _locationAddress = 'Location permission denied';
+          });
+          return;
+        }
+      }
+
+      if (permission == LocationPermission.deniedForever) {
+        setState(() {
+          _loadingLocation = false;
+          _locationAddress = 'Location permanently denied';
+        });
+        return;
+      }
+
+      // Get current position with platform-specific settings
+      final position = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.medium,
+        timeLimit: const Duration(seconds: 10),
+      );
+
+      setState(() {
+        _currentPosition = position;
+        _locationAddress = 'Lat: ${position.latitude.toStringAsFixed(4)}, '
+            'Long: ${position.longitude.toStringAsFixed(4)}';
+        _loadingLocation = false;
+      });
+    } catch (e) {
+      setState(() {
+        _loadingLocation = false;
+        _locationAddress = 'Could not get location';
+      });
+    }
+  }
+
+  Future<void> _validateAccount() async {
+    final account = _accountController.text.trim();
+    if (account.isEmpty) {
+      _showError('Please enter your ${widget.provider.accountLabel ?? "account number"}');
+      return;
+    }
+
+    setState(() {
+      _validating = true;
+      _error = null;
+    });
+
+    final result = await ApiService.validateMeter(widget.provider.code, account);
+
+    if (mounted) {
+      setState(() => _validating = false);
+
+      if (result['valid'] == true || result['success'] == true) {
+        setState(() {
+          _validationResult = result;
+          _step = 2;
+        });
+      } else {
+        _showError(result['message'] ?? 'Account validation failed');
+      }
+    }
+  }
+
+  Future<void> _proceedToPayment() async {
+    double amount;
+    String? packageName;
+
+    if (widget.provider.type == 'tv') {
+      if (_selectedPackage == null) {
+        _showError('Please select a package');
+        return;
+      }
+      amount = _selectedPackage!.price;
+      packageName = _selectedPackage!.name;
+    } else {
+      final amountText = _amountController.text.trim();
+      if (amountText.isEmpty) {
+        _showError('Please enter an amount');
+        return;
+      }
+      amount = double.tryParse(amountText) ?? 0;
+      if (amount < 100) {
+        _showError('Minimum amount is MWK 100');
+        return;
+      }
+    }
+
+    setState(() => _loading = true);
+
+    final result = await ApiService.createTransaction(
+      providerCode: widget.provider.code,
+      accountNumber: _accountController.text.trim(),
+      amount: amount,
+      packageName: packageName,
+    );
+
+    if (mounted) {
+      setState(() => _loading = false);
+
+      if (result['success'] == true) {
+        final transaction = result['transaction'] as models.Transaction;
+        final timeoutSeconds = result['paymentTimeoutSeconds'] ?? ApiService.paymentTimeoutSeconds;
+        
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => PaymentScreen(
+              transaction: transaction,
+              provider: widget.provider,
+              customerName: _validationResult?['customer_name'],
+              timeoutSeconds: timeoutSeconds,
+              location: _currentPosition,
+            ),
+          ),
+        );
+      } else {
+        _showError(result['error'] ?? 'Failed to create transaction');
+      }
+    }
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: AppColors.error),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    IconData providerIcon;
+    Color providerColor;
+
+    if (widget.provider.type == 'electricity') {
+      providerIcon = Icons.bolt;
+      providerColor = AppColors.electricity;
+    } else if (widget.provider.type == 'water') {
+      providerIcon = Icons.water_drop;
+      providerColor = AppColors.water;
+    } else {
+      providerIcon = Icons.tv;
+      providerColor = AppColors.tv;
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.provider.name),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            if (_step > 1) {
+              setState(() => _step--);
+            } else {
+              Navigator.pop(context);
+            }
+          },
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Provider Header
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [providerColor.withAlpha(204), providerColor],
+                ),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withAlpha(51),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Icon(providerIcon, color: Colors.white, size: 32),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.provider.name,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          _getProviderTypeLabel(),
+                          style: TextStyle(
+                            color: Colors.white.withAlpha(204),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+
+            // Progress Steps
+            _buildProgressIndicator(),
+            const SizedBox(height: 24),
+
+            // Step Content
+            if (_step == 1) _buildAccountStep(isDark),
+            if (_step == 2) _buildAmountStep(isDark),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProgressIndicator() {
+    return Row(
+      children: [
+        _buildStepDot(1, 'Account'),
+        Expanded(child: _buildStepLine(1)),
+        _buildStepDot(2, 'Amount'),
+        Expanded(child: _buildStepLine(2)),
+        _buildStepDot(3, 'Pay'),
+      ],
+    );
+  }
+
+  Widget _buildStepDot(int step, String label) {
+    final isActive = _step >= step;
+    return Column(
+      children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            color: isActive ? AppColors.primary : Colors.grey.withAlpha(51),
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: isActive && _step > step
+                ? const Icon(Icons.check, color: Colors.white, size: 18)
+                : Text(
+                    '$step',
+                    style: TextStyle(
+                      color: isActive ? Colors.white : Colors.grey,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            color: isActive ? AppColors.primary : Colors.grey,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepLine(int afterStep) {
+    final isActive = _step > afterStep;
+    return Container(
+      height: 3,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: isActive ? AppColors.primary : Colors.grey.withAlpha(51),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
+
+  Widget _buildAccountStep(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Enter ${widget.provider.accountLabel ?? "Account Number"}',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        TextField(
+          controller: _accountController,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _validateAccount(),
+          decoration: InputDecoration(
+            labelText: widget.provider.accountLabel ?? 'Account Number',
+            hintText: 'Enter your meter/account number',
+            prefixIcon: const Icon(Icons.numbers),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Location Display
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.cardDark : AppColors.cardLight,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.info.withAlpha(26),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: _loadingLocation
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        _currentPosition != null ? Icons.location_on : Icons.location_off,
+                        color: _currentPosition != null ? AppColors.success : AppColors.warning,
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Location',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      _locationAddress ?? 'Getting location...',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_currentPosition == null && !_loadingLocation)
+                TextButton(
+                  onPressed: _getCurrentLocation,
+                  child: const Text('Retry'),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 24),
+
+        ElevatedButton(
+          onPressed: _validating ? null : _validateAccount,
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+          child: _validating
+              ? const SizedBox(
+                  height: 24,
+                  width: 24,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text('Validate Account'),
+                    SizedBox(width: 8),
+                    Icon(Icons.arrow_forward),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAmountStep(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Customer Info
+        if (_validationResult != null)
+          Container(
+            padding: const EdgeInsets.all(16),
+            margin: const EdgeInsets.only(bottom: 16),
+            decoration: BoxDecoration(
+              color: AppColors.success.withAlpha(26),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.success.withAlpha(51)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle, color: AppColors.success),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Account Verified',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.success,
+                        ),
+                      ),
+                      if (_validationResult!['customer_name'] != null)
+                        Text(
+                          _validationResult!['customer_name'],
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      Text(
+                        _accountController.text,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        // Amount or Package Selection
+        if (widget.provider.type == 'tv') ...[
+          Text(
+            'Select Package',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_packages.isEmpty)
+            const Center(child: CircularProgressIndicator())
+          else
+            ..._packages.map((pkg) => _buildPackageCard(pkg, isDark)),
+        ] else ...[
+          Text(
+            'Enter Amount',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _amountController,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Amount (MWK)',
+              hintText: 'Minimum MWK 100',
+              prefixIcon: Icon(Icons.attach_money),
+              prefixText: 'MWK ',
+            ),
+          ),
+          const SizedBox(height: 12),
+          // Quick amount buttons
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [500, 1000, 2000, 5000, 10000].map((amount) {
+              return ActionChip(
+                label: Text('MWK ${NumberFormat('#,###').format(amount)}'),
+                onPressed: () {
+                  _amountController.text = amount.toString();
+                },
+              );
+            }).toList(),
+          ),
+        ],
+
+        const SizedBox(height: 24),
+
+        ElevatedButton(
+          onPressed: _loading ? null : _proceedToPayment,
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            backgroundColor: AppColors.success,
+          ),
+          child: _loading
+              ? const SizedBox(
+                  height: 24,
+                  width: 24,
+                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('Proceed to Payment'),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.payment),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPackageCard(models.TvPackage pkg, bool isDark) {
+    final isSelected = _selectedPackage?.id == pkg.id;
+
+    return GestureDetector(
+      onTap: () => setState(() => _selectedPackage = pkg),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.primary.withAlpha(26) : (isDark ? AppColors.cardDark : AppColors.cardLight),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? AppColors.primary : (isDark ? AppColors.borderDark : AppColors.borderLight),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isSelected ? AppColors.primary : Colors.grey,
+                  width: 2,
+                ),
+                color: isSelected ? AppColors.primary : Colors.transparent,
+              ),
+              child: isSelected
+                  ? const Icon(Icons.check, color: Colors.white, size: 16)
+                  : null,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    pkg.name,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16,
+                    ),
+                  ),
+                  if (pkg.description != null)
+                    Text(
+                      pkg.description!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  if (pkg.channels != null)
+                    Text(
+                      '${pkg.channels} channels',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Text(
+              'MWK ${NumberFormat('#,###').format(pkg.price)}',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+                color: AppColors.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _getProviderTypeLabel() {
+    switch (widget.provider.type) {
+      case 'electricity':
+        return 'Electricity Token';
+      case 'water':
+        return 'Water Payment';
+      case 'tv':
+        return 'TV Subscription';
+      default:
+        return 'Utility Payment';
+    }
+  }
+
+  @override
+  void dispose() {
+    _accountController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+}
