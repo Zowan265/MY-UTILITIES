@@ -11,6 +11,10 @@
 - Phone: 0991234567 (John Doe) - use forgot PIN to reset
 - Email: newuser@example.com / PIN: 1234
 
+## Contact & Support
+- **Support Email**: info@utilitiesmw.com
+- **Website**: https://smartpay-utility.preview.emergentagent.com
+
 ## Auth Flows
 
 ### Login
@@ -25,27 +29,31 @@
 4. Create PIN (4-6 digits)
 5. Confirm PIN
 6. Click "Create Account"
-7. Enter OTP verification code (shown in `dev_otp` response)
+7. Enter OTP verification code (sent to email if configured, or shown in `dev_otp` response)
 8. Account created!
 
 ### Forgot PIN
 1. Click "Forgot PIN?" from login page
 2. Enter your email or phone
-3. Receive reset code (shown in `dev_otp` response)
+3. Receive reset code (sent to email if configured)
 4. Enter new PIN
 5. Confirm new PIN
 6. PIN reset & logged in!
 
-## Email Integration (Pending)
-Email service not yet configured. OTPs are currently shown in:
-- API response (dev_otp field)
-- Backend logs
+## Email Configuration Status
+- **SMTP Host**: smtp.gmail.com
+- **SMTP Port**: 587
+- **Sender Email**: info@utilitiesmw.com
+- **Status**: Configured but requires App Password
 
-When email is configured, OTPs will be sent for:
-- Registration verification
-- PIN reset
-- Payment confirmations
-- Subscription expiry alerts
+To enable email OTP:
+1. Set up Google App Password for info@utilitiesmw.com
+2. Update SMTP_PASSWORD in `/app/backend/.env`
+3. Restart backend: `sudo supervisorctl restart backend`
+
+Until email is fully configured, OTPs are shown in:
+- API response (`dev_otp` field)
+- Backend logs
 
 ## Flutter Mobile App
 Use same credentials as web app. Backend URL:
@@ -53,8 +61,22 @@ Use same credentials as web app. Backend URL:
 https://smartpay-utility.preview.emergentagent.com/api
 ```
 
+### Download Flutter App Files
+Run this PowerShell script:
+```powershell
+$baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
+$files = @("lib/main.dart","lib/models/models.dart","lib/providers/auth_provider.dart","lib/providers/theme_provider.dart","lib/screens/splash_screen.dart","lib/screens/login_screen.dart","lib/screens/register_screen.dart","lib/screens/forgot_pin_screen.dart","lib/screens/main_screen.dart","lib/screens/home_tab.dart","lib/screens/services_tab.dart","lib/screens/history_tab.dart","lib/screens/subscriptions_tab.dart","lib/screens/profile_tab.dart","lib/screens/buy_token_screen.dart","lib/screens/payment_screen.dart","lib/services/api_service.dart","lib/services/biometric_service.dart","lib/services/location_service.dart","lib/utils/theme.dart","lib/widgets/countdown_timer.dart","pubspec.yaml")
+foreach ($f in $files) { $dir = Split-Path $f; if ($dir) { mkdir $dir -Force | Out-Null }; Invoke-WebRequest "$baseUrl/$f" -OutFile $f }
+```
+
+Then run:
+```bash
+flutter create . --platforms=android,ios
+flutter pub get
+flutter run
+```
+
 ## PayChangu Test Mode
-DEMO_MODE is enabled. To use real payments:
-1. Set `DEMO_MODE=false` in `/app/backend/.env`
-2. Ensure valid `PAYCHANGU_SECRET_KEY` is set
-3. Restart backend: `sudo supervisorctl restart backend`
+DEMO_MODE is disabled by default (live payments). For testing:
+1. Set `DEMO_MODE=true` in `/app/backend/.env`
+2. Restart backend: `sudo supervisorctl restart backend`

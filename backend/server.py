@@ -10,6 +10,9 @@ import random
 import string
 import httpx
 import io
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
 from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional
@@ -56,6 +59,14 @@ api_router = APIRouter(prefix="/api")
 
 # Security
 security = HTTPBearer(auto_error=False)
+
+# Email Configuration
+SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
+SMTP_PORT = int(os.environ.get('SMTP_PORT', '587'))
+SMTP_USER = os.environ.get('SMTP_USER', '')
+SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '')
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'info@utilitiesmw.com')
+SENDER_NAME = os.environ.get('SENDER_NAME', 'Utilities MW')
 
 # Logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -201,6 +212,216 @@ def create_jwt_token(user_id: str, phone: str, is_admin: bool = False) -> str:
         "exp": expire
     }
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+# ============== EMAIL SERVICE ==============
+
+def send_email_sync(to_email: str, subject: str, html_body: str) -> bool:
+    """Send email via SMTP (synchronous version for background tasks)"""
+    if not SMTP_PASSWORD:
+        logger.warning("SMTP_PASSWORD not set - email sending disabled, logging OTP instead")
+        return False
+    
+    try:
+        msg = MIMEMultipart('alternative')
+        msg['Subject'] = subject
+        msg['From'] = f"{SENDER_NAME} <{SENDER_EMAIL}>"
+        msg['To'] = to_email
+        
+        # Create plain text version
+        plain_text = html_body.replace('<br>', '\n').replace('</p>', '\n')
+        import re
+        plain_text = re.sub('<[^<]+?>', '', plain_text)
+        
+        part1 = MIMEText(plain_text, 'plain')
+        part2 = MIMEText(html_body, 'html')
+        
+        msg.attach(part1)
+        msg.attach(part2)
+        
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=10) as server:
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.sendmail(SENDER_EMAIL, [to_email], msg.as_string())
+        
+        logger.info(f"Email sent successfully to {to_email}")
+        return True
+    except Exception as e:
+        logger.error(f"Failed to send email to {to_email}: {e}")
+        return False
+
+def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification"):
+    """Send OTP verification email"""
+    subject_map = {
+        "registration": "Your Utilities MW Verification Code",
+        "verification": "Your Utilities MW Verification Code",
+        "password_reset": "Reset Your Utilities MW PIN",
+        "login": "Your Utilities MW Login Code"
+    }
+    
+    subject = subject_map.get(purpose, "Your Utilities MW Verification Code")
+    
+    html_body = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    </head>
+    <body style="margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f4f4;">
+        <table role="presentation" style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td align="center" style="padding: 40px 0;">
+                    <table role="presentation" style="width: 600px; border-collapse: collapse; background-color: #ffffff; border-radius: 12px; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);">
+                        <!-- Header -->
+                        <tr>
+                            <td style="padding: 40px 40px 20px 40px; text-align: center; background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px 12px 0 0;">
+                                <h1 style="margin: 0; color: #ffffff; font-size: 28px; font-weight: 700;">Utilities MW</h1>
+                                <p style="margin: 10px 0 0 0; color: rgba(255,255,255,0.9); font-size: 14px;">Secure Payment Platform</p>
+                            </td>
+                        </tr>
+                        
+                        <!-- Content -->
+                        <tr>
+                            <td style="padding: 40px;">
+                                <h2 style="margin: 0 0 20px 0; color: #1f2937; font-size: 22px; font-weight: 600;">Verification Code</h2>
+                                <p style="margin: 0 0 30px 0; color: #6b7280; font-size: 16px; line-height: 1.6;">
+                                    Use the following code to complete your {purpose.replace('_', ' ')}. This code will expire in <strong>2 minutes</strong>.
+                                </p>
+                                
+                                <!-- OTP Code Box -->
+                                <div style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); border: 2px solid #10b981; border-radius: 12px; padding: 30px; text-align: center; margin: 0 0 30px 0;">
+                                    <p style="margin: 0 0 10px 0; color: #6b7280; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Your Code</p>
+                                    <h1 style="margin: 0; color: #059669; font-size: 42px; font-weight: 700; letter-spacing: 8px; font-family: 'Courier New', monospace;">{otp_code}</h1>
+                                </div>
+                                
+                                <p style="margin: 0 0 20px 0; color: #6b7280; font-size: 14px; line-height: 1.6;">
+                                    If you didn't request this code, please ignore this email or contact support if you have concerns.
+                                </p>
+                                
+                                <!-- Security Notice -->
+                                <div style="background-color: #fef3c7; border-left: 4px solid #f59e0b; padding: 15px; border-radius: 0 8px 8px 0;">
+                                    <p style="margin: 0; color: #92400e; font-size: 13px;">
+                                        <strong>Security Tip:</strong> Never share this code with anyone. Utilities MW will never ask for your verification code.
+                                    </p>
+                                </div>
+                            </td>
+                        </tr>
+                        
+                        <!-- Footer -->
+                        <tr>
+                            <td style="padding: 30px 40px; background-color: #f9fafb; border-radius: 0 0 12px 12px; text-align: center;">
+                                <p style="margin: 0 0 10px 0; color: #6b7280; font-size: 13px;">
+                                    This email was sent by Utilities MW
+                                </p>
+                                <p style="margin: 0; color: #9ca3af; font-size: 12px;">
+                                    &copy; 2024 Utilities MW. All rights reserved.
+                                </p>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </body>
+    </html>
+    """
+    
+    return send_email_sync(to_email, subject, html_body)
+
+def send_payment_confirmation_email(to_email: str, transaction: dict, provider_name: str, token: str = None):
+    """Send payment confirmation email with optional token"""
+    amount = transaction.get('amount', 0)
+    account = transaction.get('account_number', 'N/A')
+    reference = transaction.get('reference', transaction.get('id', 'N/A'))
+    
+    token_section = ""
+    if token:
+        token_section = f"""
+        <div style="background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%); border: 2px solid #10b981; border-radius: 12px; padding: 25px; text-align: center; margin: 20px 0;">
+            <p style="margin: 0 0 10px 0; color: #6b7280; font-size: 14px; text-transform: uppercase; letter-spacing: 1px;">Your Token</p>
+            <h1 style="margin: 0; color: #059669; font-size: 28px; font-weight: 700; letter-spacing: 4px; font-family: 'Courier New', monospace;">{token}</h1>
+            <p style="margin: 10px 0 0 0; color: #6b7280; font-size: 12px;">Keep this token safe. You'll need it to activate your service.</p>
+        </div>
+        """
+    
+    html_body = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    </head>
+    <body style="margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f4f4;">
+        <table role="presentation" style="width: 100%; border-collapse: collapse;">
+            <tr>
+                <td align="center" style="padding: 40px 0;">
+                    <table role="presentation" style="width: 600px; border-collapse: collapse; background-color: #ffffff; border-radius: 12px; box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);">
+                        <!-- Header -->
+                        <tr>
+                            <td style="padding: 40px 40px 20px 40px; text-align: center; background: linear-gradient(135deg, #10b981 0%, #059669 100%); border-radius: 12px 12px 0 0;">
+                                <div style="width: 60px; height: 60px; background-color: rgba(255,255,255,0.2); border-radius: 50%; margin: 0 auto 15px; display: flex; align-items: center; justify-content: center;">
+                                    <span style="font-size: 30px;">✓</span>
+                                </div>
+                                <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 700;">Payment Successful!</h1>
+                            </td>
+                        </tr>
+                        
+                        <!-- Content -->
+                        <tr>
+                            <td style="padding: 40px;">
+                                <p style="margin: 0 0 25px 0; color: #6b7280; font-size: 16px; line-height: 1.6;">
+                                    Your payment has been processed successfully. Here are the details:
+                                </p>
+                                
+                                <!-- Payment Details -->
+                                <table style="width: 100%; border-collapse: collapse; margin-bottom: 25px;">
+                                    <tr>
+                                        <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #6b7280;">Provider</td>
+                                        <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #1f2937; font-weight: 600; text-align: right;">{provider_name}</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #6b7280;">Account Number</td>
+                                        <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #1f2937; font-weight: 600; text-align: right;">{account}</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #6b7280;">Amount</td>
+                                        <td style="padding: 12px 0; border-bottom: 1px solid #e5e7eb; color: #059669; font-weight: 700; font-size: 18px; text-align: right;">MWK {amount:,.0f}</td>
+                                    </tr>
+                                    <tr>
+                                        <td style="padding: 12px 0; color: #6b7280;">Reference</td>
+                                        <td style="padding: 12px 0; color: #1f2937; font-family: 'Courier New', monospace; font-size: 13px; text-align: right;">{reference}</td>
+                                    </tr>
+                                </table>
+                                
+                                {token_section}
+                                
+                                <p style="margin: 20px 0 0 0; color: #6b7280; font-size: 14px; line-height: 1.6;">
+                                    Thank you for using Utilities MW. If you have any questions, please contact our support team.
+                                </p>
+                            </td>
+                        </tr>
+                        
+                        <!-- Footer -->
+                        <tr>
+                            <td style="padding: 30px 40px; background-color: #f9fafb; border-radius: 0 0 12px 12px; text-align: center;">
+                                <p style="margin: 0 0 10px 0; color: #6b7280; font-size: 13px;">
+                                    Questions? Contact us at info@utilitiesmw.com
+                                </p>
+                                <p style="margin: 0; color: #9ca3af; font-size: 12px;">
+                                    &copy; 2024 Utilities MW. All rights reserved.
+                                </p>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </body>
+    </html>
+    """
+    
+    subject = f"Payment Confirmation - {provider_name} - MWK {amount:,.0f}"
+    return send_email_sync(to_email, subject, html_body)
 
 async def save_meter_number(user_id: str, transaction: dict, provider: dict = None):
     """Auto-save meter number after successful payment if not already saved"""
@@ -467,16 +688,26 @@ async def register(request: RegisterRequest):
     # Log OTP for demo/testing (in production, send via email/SMS)
     logger.info(f"Registration OTP for {identifier}: {otp_code}")
     
-    # TODO: Send OTP via email when email service is configured
-    # await send_email_otp(email, otp_code, "registration")
+    # Send OTP via email if email is provided
+    email_sent = False
+    if email:
+        email_sent = send_otp_email(email, otp_code, "registration")
+        if email_sent:
+            logger.info(f"OTP email sent successfully to {email}")
     
-    return {
+    response = {
         "success": True,
         "message": f"Verification code sent to {identifier}",
         "identifier": identifier,
         "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
-        "dev_otp": otp_code  # Remove in production
+        "email_sent": email_sent
     }
+    
+    # Only include dev_otp if email was not sent successfully
+    if not email_sent:
+        response["dev_otp"] = otp_code  # For testing when email is not configured
+    
+    return response
 
 @api_router.get("/auth/otp-status/{identifier}")
 async def get_otp_status(identifier: str):
@@ -617,14 +848,23 @@ async def forgot_pin(request: ForgotPINRequest):
     
     logger.info(f"Reset PIN OTP for {identifier}: {otp_code}")
     
-    # TODO: Send OTP via email when email service is configured
+    # Send OTP via email if user has email
+    email_sent = False
+    if user.get("email"):
+        email_sent = send_otp_email(user["email"], otp_code, "password_reset")
+        if email_sent:
+            logger.info(f"Reset PIN OTP email sent to {user['email']}")
     
-    return {
+    response = {
         "success": True,
         "message": f"Reset code sent to {identifier}",
-        "identifier": identifier,
-        "dev_otp": otp_code  # Remove in production
+        "identifier": identifier
     }
+    
+    if not email_sent:
+        response["dev_otp"] = otp_code  # For testing when email is not configured
+    
+    return response
 
 @api_router.post("/auth/reset-pin", response_model=TokenResponse)
 async def reset_pin(request: ResetPINRequest):
