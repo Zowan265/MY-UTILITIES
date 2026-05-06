@@ -195,6 +195,149 @@ class NotificationSettings(BaseModel):
     expiry_days_before: int = 3  # Notify X days before expiry
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
+# ============== METER MONITORING MODELS ==============
+
+class MeterReading(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    provider_code: str
+    reading_type: str = "electricity"  # electricity, water
+    current_reading: float
+    previous_reading: Optional[float] = None
+    units_used: Optional[float] = None
+    balance_units: Optional[float] = None
+    balance_amount: Optional[float] = None
+    daily_average: Optional[float] = None
+    estimated_days_remaining: Optional[int] = None
+    last_recharge_date: Optional[str] = None
+    last_recharge_amount: Optional[float] = None
+    reading_date: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class MeterAlert(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    alert_type: str  # low_balance, high_usage, disconnection_warning
+    threshold: float
+    is_active: bool = True
+    last_triggered: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class UsageHistory(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    provider_code: str
+    period_type: str  # daily, weekly, monthly
+    period_start: str
+    period_end: str
+    units_consumed: float
+    cost: float
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+# ============== ORGANIZATION/CHEQUE PAYMENT MODELS ==============
+
+class Organization(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    registration_number: str
+    tax_id: Optional[str] = None
+    address: str
+    city: str
+    contact_person: str
+    contact_phone: str
+    contact_email: str
+    bank_name: Optional[str] = None
+    bank_account: Optional[str] = None
+    credit_limit: float = 0
+    current_balance: float = 0  # Negative means they owe
+    status: str = "pending"  # pending, approved, suspended
+    approved_by: Optional[str] = None
+    approved_at: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class OrganizationMeter(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    organization_id: str
+    meter_number: str
+    provider_code: str
+    meter_type: str  # electricity, water
+    location_name: str
+    address: Optional[str] = None
+    is_active: bool = True
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class ChequePaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    organization_id: str
+    request_number: str = Field(default_factory=lambda: f"CHQ-{datetime.now().strftime('%Y%m%d')}-{''.join(random.choices(string.digits, k=6))}")
+    meters: List[dict]  # List of {meter_number, provider_code, amount}
+    total_amount: float
+    cheque_number: Optional[str] = None
+    cheque_date: Optional[str] = None
+    bank_name: Optional[str] = None
+    notes: Optional[str] = None
+    status: str = "pending"  # pending, approved, processing, completed, rejected
+    submitted_by: str
+    approved_by: Optional[str] = None
+    approved_at: Optional[str] = None
+    processed_at: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class OrganizationInvoice(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    organization_id: str
+    invoice_number: str = Field(default_factory=lambda: f"INV-{datetime.now().strftime('%Y%m%d')}-{''.join(random.choices(string.digits, k=6))}")
+    cheque_request_id: Optional[str] = None
+    meters: List[dict]
+    subtotal: float
+    tax_amount: float = 0
+    total_amount: float
+    due_date: str
+    status: str = "unpaid"  # unpaid, partial, paid
+    paid_amount: float = 0
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class RegisterOrganization(BaseModel):
+    name: str
+    registration_number: str
+    tax_id: Optional[str] = None
+    address: str
+    city: str
+    contact_person: str
+    contact_phone: str
+    contact_email: str
+    bank_name: Optional[str] = None
+    bank_account: Optional[str] = None
+
+class AddOrganizationMeter(BaseModel):
+    meter_number: str
+    provider_code: str
+    meter_type: str
+    location_name: str
+    address: Optional[str] = None
+
+class CreateChequeRequest(BaseModel):
+    meters: List[dict]  # [{meter_number, provider_code, amount}]
+    cheque_number: Optional[str] = None
+    cheque_date: Optional[str] = None
+    bank_name: Optional[str] = None
+    notes: Optional[str] = None
+
+class ApproveChequeRequest(BaseModel):
+    approved: bool
+    rejection_reason: Optional[str] = None
+
 # ============== HELPER FUNCTIONS ==============
 
 def generate_otp() -> str:
@@ -2800,6 +2943,653 @@ async def trigger_expiry_check(
     """Manually trigger subscription expiry check (admin only)"""
     background_tasks.add_task(check_expiring_subscriptions)
     return {"success": True, "message": "Expiry check triggered"}
+
+# ============== REAL-TIME METER MONITORING ==============
+
+@api_router.get("/monitoring/meters")
+async def get_monitored_meters(current_user: dict = Depends(get_current_user)):
+    """Get all meters being monitored by the user"""
+    meters = await db.meter_readings.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).sort("reading_date", -1).to_list(100)
+    
+    # Get unique meters with latest readings
+    unique_meters = {}
+    for meter in meters:
+        key = f"{meter['meter_number']}_{meter['provider_code']}"
+        if key not in unique_meters:
+            unique_meters[key] = meter
+    
+    return list(unique_meters.values())
+
+@api_router.post("/monitoring/meters/add")
+async def add_meter_for_monitoring(
+    meter_number: str,
+    provider_code: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Add a meter for real-time monitoring"""
+    # Check if already monitoring
+    existing = await db.meter_readings.find_one({
+        "user_id": current_user["id"],
+        "meter_number": meter_number,
+        "provider_code": provider_code
+    })
+    
+    if existing:
+        return {"success": True, "message": "Meter already being monitored"}
+    
+    # Create initial reading entry
+    reading = MeterReading(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        provider_code=provider_code,
+        reading_type="electricity" if "escom" in provider_code.lower() else "water",
+        current_reading=0,
+        balance_units=0,
+        balance_amount=0
+    )
+    
+    await db.meter_readings.insert_one(reading.model_dump())
+    
+    return {"success": True, "message": "Meter added for monitoring", "meter": reading.model_dump()}
+
+@api_router.post("/monitoring/meters/{meter_number}/reading")
+async def update_meter_reading(
+    meter_number: str,
+    provider_code: str,
+    current_reading: float,
+    balance_units: Optional[float] = None,
+    balance_amount: Optional[float] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Update meter reading manually or via API"""
+    # Get previous reading
+    previous = await db.meter_readings.find_one(
+        {"user_id": current_user["id"], "meter_number": meter_number, "provider_code": provider_code},
+        {"_id": 0},
+        sort=[("reading_date", -1)]
+    )
+    
+    previous_reading = previous["current_reading"] if previous else 0
+    units_used = current_reading - previous_reading if previous_reading > 0 else 0
+    
+    # Calculate daily average from history
+    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    history = await db.meter_readings.find({
+        "user_id": current_user["id"],
+        "meter_number": meter_number,
+        "reading_date": {"$gte": week_ago}
+    }).to_list(100)
+    
+    daily_average = 0
+    if len(history) > 1:
+        total_units = sum(r.get("units_used", 0) for r in history if r.get("units_used"))
+        days = max(1, len(history))
+        daily_average = total_units / days
+    
+    # Estimate days remaining
+    estimated_days = None
+    if balance_units and daily_average > 0:
+        estimated_days = int(balance_units / daily_average)
+    
+    reading = MeterReading(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        provider_code=provider_code,
+        reading_type="electricity" if "escom" in provider_code.lower() else "water",
+        current_reading=current_reading,
+        previous_reading=previous_reading,
+        units_used=units_used,
+        balance_units=balance_units,
+        balance_amount=balance_amount,
+        daily_average=round(daily_average, 2),
+        estimated_days_remaining=estimated_days
+    )
+    
+    await db.meter_readings.insert_one(reading.model_dump())
+    
+    # Check alerts
+    await check_meter_alerts(current_user["id"], meter_number, balance_units, daily_average)
+    
+    return {"success": True, "reading": reading.model_dump()}
+
+@api_router.get("/monitoring/meters/{meter_number}/history")
+async def get_meter_history(
+    meter_number: str,
+    provider_code: str,
+    period: str = "week",  # week, month, year
+    current_user: dict = Depends(get_current_user)
+):
+    """Get meter usage history"""
+    if period == "week":
+        start_date = datetime.now(timezone.utc) - timedelta(days=7)
+    elif period == "month":
+        start_date = datetime.now(timezone.utc) - timedelta(days=30)
+    else:
+        start_date = datetime.now(timezone.utc) - timedelta(days=365)
+    
+    readings = await db.meter_readings.find({
+        "user_id": current_user["id"],
+        "meter_number": meter_number,
+        "provider_code": provider_code,
+        "reading_date": {"$gte": start_date.isoformat()}
+    }, {"_id": 0}).sort("reading_date", 1).to_list(1000)
+    
+    # Calculate statistics
+    total_units = sum(r.get("units_used", 0) for r in readings if r.get("units_used"))
+    avg_daily = total_units / max(1, len(readings))
+    
+    # Find peak usage
+    peak_usage = max(readings, key=lambda x: x.get("units_used", 0)) if readings else None
+    
+    return {
+        "readings": readings,
+        "statistics": {
+            "total_units_consumed": round(total_units, 2),
+            "average_daily_usage": round(avg_daily, 2),
+            "peak_usage": peak_usage,
+            "reading_count": len(readings)
+        }
+    }
+
+@api_router.post("/monitoring/alerts")
+async def create_meter_alert(
+    meter_number: str,
+    alert_type: str,  # low_balance, high_usage
+    threshold: float,
+    current_user: dict = Depends(get_current_user)
+):
+    """Create an alert for a meter"""
+    alert = MeterAlert(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        alert_type=alert_type,
+        threshold=threshold
+    )
+    
+    await db.meter_alerts.update_one(
+        {"user_id": current_user["id"], "meter_number": meter_number, "alert_type": alert_type},
+        {"$set": alert.model_dump()},
+        upsert=True
+    )
+    
+    return {"success": True, "alert": alert.model_dump()}
+
+@api_router.get("/monitoring/alerts")
+async def get_meter_alerts(current_user: dict = Depends(get_current_user)):
+    """Get all meter alerts for user"""
+    alerts = await db.meter_alerts.find(
+        {"user_id": current_user["id"], "is_active": True},
+        {"_id": 0}
+    ).to_list(100)
+    return alerts
+
+@api_router.get("/monitoring/dashboard")
+async def get_monitoring_dashboard(current_user: dict = Depends(get_current_user)):
+    """Get comprehensive meter monitoring dashboard"""
+    # Get all monitored meters with latest readings
+    pipeline = [
+        {"$match": {"user_id": current_user["id"]}},
+        {"$sort": {"reading_date": -1}},
+        {"$group": {
+            "_id": {"meter_number": "$meter_number", "provider_code": "$provider_code"},
+            "latest": {"$first": "$$ROOT"}
+        }}
+    ]
+    
+    results = await db.meter_readings.aggregate(pipeline).to_list(100)
+    meters = [r["latest"] for r in results]
+    
+    # Remove MongoDB _id
+    for m in meters:
+        m.pop("_id", None)
+    
+    # Get active alerts
+    alerts = await db.meter_alerts.find(
+        {"user_id": current_user["id"], "is_active": True},
+        {"_id": 0}
+    ).to_list(100)
+    
+    # Get recent transactions for these meters
+    meter_numbers = [m["meter_number"] for m in meters]
+    recent_transactions = await db.transactions.find({
+        "user_id": current_user["id"],
+        "account_number": {"$in": meter_numbers},
+        "status": "completed"
+    }, {"_id": 0}).sort("created_at", -1).limit(10).to_list(10)
+    
+    # Calculate totals
+    total_balance = sum(m.get("balance_amount", 0) or 0 for m in meters)
+    low_balance_meters = [m for m in meters if (m.get("balance_units", 0) or 0) < 50]
+    
+    return {
+        "meters": meters,
+        "alerts": alerts,
+        "recent_transactions": recent_transactions,
+        "summary": {
+            "total_meters": len(meters),
+            "total_balance": total_balance,
+            "low_balance_count": len(low_balance_meters),
+            "low_balance_meters": low_balance_meters
+        }
+    }
+
+async def check_meter_alerts(user_id: str, meter_number: str, balance_units: float, daily_average: float):
+    """Check and trigger meter alerts"""
+    alerts = await db.meter_alerts.find({
+        "user_id": user_id,
+        "meter_number": meter_number,
+        "is_active": True
+    }).to_list(10)
+    
+    for alert in alerts:
+        triggered = False
+        message = ""
+        
+        if alert["alert_type"] == "low_balance" and balance_units and balance_units < alert["threshold"]:
+            triggered = True
+            message = f"Low balance alert: {balance_units} units remaining (threshold: {alert['threshold']})"
+        elif alert["alert_type"] == "high_usage" and daily_average and daily_average > alert["threshold"]:
+            triggered = True
+            message = f"High usage alert: {daily_average} units/day (threshold: {alert['threshold']})"
+        
+        if triggered:
+            # Create notification
+            notification = {
+                "id": str(uuid.uuid4()),
+                "user_id": user_id,
+                "type": "meter_alert",
+                "title": f"Meter Alert: {meter_number}",
+                "message": message,
+                "data": {"meter_number": meter_number, "alert_type": alert["alert_type"]},
+                "is_read": False,
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
+            await db.notifications.insert_one(notification)
+            
+            # Update alert last triggered
+            await db.meter_alerts.update_one(
+                {"_id": alert["_id"]},
+                {"$set": {"last_triggered": datetime.now(timezone.utc).isoformat()}}
+            )
+
+# ============== ORGANIZATION & CHEQUE PAYMENTS ==============
+
+@api_router.post("/organizations/register")
+async def register_organization(
+    request: RegisterOrganization,
+    current_user: dict = Depends(get_current_user)
+):
+    """Register a new organization for cheque payments"""
+    # Check if organization already exists
+    existing = await db.organizations.find_one({
+        "$or": [
+            {"registration_number": request.registration_number},
+            {"contact_email": request.contact_email}
+        ]
+    })
+    
+    if existing:
+        raise HTTPException(status_code=400, detail="Organization already registered")
+    
+    org = Organization(
+        name=request.name,
+        registration_number=request.registration_number,
+        tax_id=request.tax_id,
+        address=request.address,
+        city=request.city,
+        contact_person=request.contact_person,
+        contact_phone=request.contact_phone,
+        contact_email=request.contact_email,
+        bank_name=request.bank_name,
+        bank_account=request.bank_account
+    )
+    
+    org_data = org.model_dump()
+    org_data["created_by"] = current_user["id"]
+    org_data["admin_users"] = [current_user["id"]]
+    
+    await db.organizations.insert_one(org_data)
+    
+    return {"success": True, "message": "Organization registered, pending approval", "organization": org_data}
+
+@api_router.get("/organizations/my")
+async def get_my_organizations(current_user: dict = Depends(get_current_user)):
+    """Get organizations user belongs to"""
+    orgs = await db.organizations.find(
+        {"admin_users": current_user["id"]},
+        {"_id": 0}
+    ).to_list(100)
+    return orgs
+
+@api_router.get("/organizations/{org_id}")
+async def get_organization(org_id: str, current_user: dict = Depends(get_current_user)):
+    """Get organization details"""
+    org = await db.organizations.find_one({"id": org_id}, {"_id": 0})
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    
+    # Get meters
+    meters = await db.organization_meters.find(
+        {"organization_id": org_id, "is_active": True},
+        {"_id": 0}
+    ).to_list(1000)
+    
+    # Get pending cheque requests
+    pending_requests = await db.cheque_requests.find(
+        {"organization_id": org_id, "status": {"$in": ["pending", "approved", "processing"]}},
+        {"_id": 0}
+    ).to_list(100)
+    
+    # Get recent invoices
+    invoices = await db.organization_invoices.find(
+        {"organization_id": org_id},
+        {"_id": 0}
+    ).sort("created_at", -1).limit(10).to_list(10)
+    
+    return {
+        "organization": org,
+        "meters": meters,
+        "pending_requests": pending_requests,
+        "recent_invoices": invoices
+    }
+
+@api_router.post("/organizations/{org_id}/meters")
+async def add_organization_meter(
+    org_id: str,
+    request: AddOrganizationMeter,
+    current_user: dict = Depends(get_current_user)
+):
+    """Add a meter to organization"""
+    org = await db.organizations.find_one({"id": org_id, "admin_users": current_user["id"]})
+    if not org:
+        raise HTTPException(status_code=403, detail="Not authorized for this organization")
+    
+    # Check if meter already added
+    existing = await db.organization_meters.find_one({
+        "organization_id": org_id,
+        "meter_number": request.meter_number
+    })
+    
+    if existing:
+        raise HTTPException(status_code=400, detail="Meter already added to organization")
+    
+    meter = OrganizationMeter(
+        organization_id=org_id,
+        meter_number=request.meter_number,
+        provider_code=request.provider_code,
+        meter_type=request.meter_type,
+        location_name=request.location_name,
+        address=request.address
+    )
+    
+    await db.organization_meters.insert_one(meter.model_dump())
+    
+    return {"success": True, "meter": meter.model_dump()}
+
+@api_router.post("/organizations/{org_id}/cheque-request")
+async def create_cheque_payment_request(
+    org_id: str,
+    request: CreateChequeRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """Create a cheque payment request for multiple meters"""
+    org = await db.organizations.find_one({"id": org_id, "admin_users": current_user["id"]})
+    if not org:
+        raise HTTPException(status_code=403, detail="Not authorized for this organization")
+    
+    if org["status"] != "approved":
+        raise HTTPException(status_code=400, detail="Organization not yet approved for cheque payments")
+    
+    # Calculate total
+    total_amount = sum(m["amount"] for m in request.meters)
+    
+    # Check credit limit
+    if org.get("credit_limit", 0) > 0 and (org.get("current_balance", 0) + total_amount) > org["credit_limit"]:
+        raise HTTPException(status_code=400, detail="Exceeds organization credit limit")
+    
+    cheque_request = ChequePaymentRequest(
+        organization_id=org_id,
+        meters=request.meters,
+        total_amount=total_amount,
+        cheque_number=request.cheque_number,
+        cheque_date=request.cheque_date,
+        bank_name=request.bank_name,
+        notes=request.notes,
+        submitted_by=current_user["id"]
+    )
+    
+    await db.cheque_requests.insert_one(cheque_request.model_dump())
+    
+    # Create notification for admins
+    admin_users = await db.users.find({"is_admin": True}).to_list(100)
+    for admin in admin_users:
+        notification = {
+            "id": str(uuid.uuid4()),
+            "user_id": admin["id"],
+            "type": "cheque_request",
+            "title": "New Cheque Payment Request",
+            "message": f"{org['name']} submitted a cheque payment request for MWK {total_amount:,.0f}",
+            "data": {"request_id": cheque_request.id, "organization_id": org_id},
+            "is_read": False,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }
+        await db.notifications.insert_one(notification)
+    
+    return {"success": True, "request": cheque_request.model_dump()}
+
+@api_router.get("/organizations/{org_id}/cheque-requests")
+async def get_organization_cheque_requests(
+    org_id: str,
+    status: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get cheque payment requests for organization"""
+    query = {"organization_id": org_id}
+    if status:
+        query["status"] = status
+    
+    requests = await db.cheque_requests.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return requests
+
+@api_router.put("/admin/cheque-requests/{request_id}/approve")
+async def approve_cheque_request(
+    request_id: str,
+    request: ApproveChequeRequest,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Approve or reject a cheque payment request (admin only)"""
+    cheque_req = await db.cheque_requests.find_one({"id": request_id})
+    if not cheque_req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    
+    if cheque_req["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Request already processed")
+    
+    if request.approved:
+        await db.cheque_requests.update_one(
+            {"id": request_id},
+            {"$set": {
+                "status": "approved",
+                "approved_by": admin_user["id"],
+                "approved_at": datetime.now(timezone.utc).isoformat()
+            }}
+        )
+        
+        # Create invoice
+        org = await db.organizations.find_one({"id": cheque_req["organization_id"]})
+        due_date = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+        
+        invoice = OrganizationInvoice(
+            organization_id=cheque_req["organization_id"],
+            cheque_request_id=request_id,
+            meters=cheque_req["meters"],
+            subtotal=cheque_req["total_amount"],
+            total_amount=cheque_req["total_amount"],
+            due_date=due_date
+        )
+        
+        await db.organization_invoices.insert_one(invoice.model_dump())
+        
+        # Update organization balance
+        await db.organizations.update_one(
+            {"id": cheque_req["organization_id"]},
+            {"$inc": {"current_balance": cheque_req["total_amount"]}}
+        )
+        
+        return {"success": True, "message": "Request approved", "invoice": invoice.model_dump()}
+    else:
+        await db.cheque_requests.update_one(
+            {"id": request_id},
+            {"$set": {
+                "status": "rejected",
+                "rejection_reason": request.rejection_reason,
+                "approved_by": admin_user["id"],
+                "approved_at": datetime.now(timezone.utc).isoformat()
+            }}
+        )
+        
+        return {"success": True, "message": "Request rejected"}
+
+@api_router.put("/admin/cheque-requests/{request_id}/process")
+async def process_cheque_request(
+    request_id: str,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Process an approved cheque payment request - generate tokens (admin only)"""
+    cheque_req = await db.cheque_requests.find_one({"id": request_id})
+    if not cheque_req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    
+    if cheque_req["status"] != "approved":
+        raise HTTPException(status_code=400, detail="Request not approved")
+    
+    # Process each meter payment
+    tokens_generated = []
+    for meter in cheque_req["meters"]:
+        # Generate token (in production, this would call the actual utility API)
+        token = generate_token()
+        
+        # Create transaction record
+        tx = TransactionRecord(
+            user_id=cheque_req["submitted_by"],
+            provider_code=meter["provider_code"],
+            account_number=meter["meter_number"],
+            amount=meter["amount"],
+            status="completed",
+            token=token,
+            reference=f"CHQ-{cheque_req['request_number']}"
+        )
+        tx_data = tx.model_dump()
+        tx_data["organization_id"] = cheque_req["organization_id"]
+        tx_data["cheque_request_id"] = request_id
+        tx_data["completed_at"] = datetime.now(timezone.utc).isoformat()
+        
+        await db.transactions.insert_one(tx_data)
+        
+        tokens_generated.append({
+            "meter_number": meter["meter_number"],
+            "provider_code": meter["provider_code"],
+            "amount": meter["amount"],
+            "token": token
+        })
+    
+    # Update request status
+    await db.cheque_requests.update_one(
+        {"id": request_id},
+        {"$set": {
+            "status": "completed",
+            "processed_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    # Create notification for organization
+    org = await db.organizations.find_one({"id": cheque_req["organization_id"]})
+    org_admins = org.get("admin_users", [])
+    for admin_id in org_admins:
+        notification = {
+            "id": str(uuid.uuid4()),
+            "user_id": admin_id,
+            "type": "cheque_processed",
+            "title": "Cheque Payment Processed",
+            "message": f"Your cheque payment request {cheque_req['request_number']} has been processed. {len(tokens_generated)} tokens generated.",
+            "data": {"request_id": request_id, "tokens": tokens_generated},
+            "is_read": False,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }
+        await db.notifications.insert_one(notification)
+    
+    return {"success": True, "tokens": tokens_generated}
+
+@api_router.get("/admin/cheque-requests")
+async def get_all_cheque_requests(
+    status: Optional[str] = None,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Get all cheque payment requests (admin only)"""
+    query = {}
+    if status:
+        query["status"] = status
+    
+    requests = await db.cheque_requests.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
+    
+    # Enrich with organization info
+    for req in requests:
+        org = await db.organizations.find_one({"id": req["organization_id"]}, {"_id": 0, "name": 1, "contact_person": 1})
+        req["organization"] = org
+    
+    return requests
+
+@api_router.get("/admin/organizations")
+async def get_all_organizations(
+    status: Optional[str] = None,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Get all organizations (admin only)"""
+    query = {}
+    if status:
+        query["status"] = status
+    
+    orgs = await db.organizations.find(query, {"_id": 0}).sort("created_at", -1).to_list(100)
+    return orgs
+
+@api_router.put("/admin/organizations/{org_id}/approve")
+async def approve_organization(
+    org_id: str,
+    approved: bool,
+    credit_limit: float = 0,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Approve or reject organization registration (admin only)"""
+    org = await db.organizations.find_one({"id": org_id})
+    if not org:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    
+    if approved:
+        await db.organizations.update_one(
+            {"id": org_id},
+            {"$set": {
+                "status": "approved",
+                "credit_limit": credit_limit,
+                "approved_by": admin_user["id"],
+                "approved_at": datetime.now(timezone.utc).isoformat()
+            }}
+        )
+        message = "Organization approved"
+    else:
+        await db.organizations.update_one(
+            {"id": org_id},
+            {"$set": {
+                "status": "rejected",
+                "approved_by": admin_user["id"],
+                "approved_at": datetime.now(timezone.utc).isoformat()
+            }}
+        )
+        message = "Organization rejected"
+    
+    return {"success": True, "message": message}
 
 # ============== HEALTH & INIT ==============
 

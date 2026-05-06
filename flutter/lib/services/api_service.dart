@@ -460,4 +460,125 @@ class ApiService {
       return [];
     }
   }
+
+  // ========== REAL-TIME MONITORING ==========
+  static Future<Map<String, dynamic>> getMonitoringDashboard() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/monitoring/dashboard'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {'meters': [], 'alerts': [], 'summary': {}};
+    } catch (e) {
+      return {'meters': [], 'alerts': [], 'summary': {}};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getMeterHistory(String meterNumber, String providerCode, String period) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/monitoring/meters/$meterNumber/history?provider_code=$providerCode&period=$period'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {'readings': [], 'statistics': {}};
+    } catch (e) {
+      return {'readings': [], 'statistics': {}};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createMeterAlert(String meterNumber, String alertType, double threshold) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/monitoring/alerts?meter_number=$meterNumber&alert_type=$alertType&threshold=$threshold'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  // ========== ORGANIZATION / CHEQUE PAYMENTS ==========
+  static Future<List<dynamic>> getMyOrganizations() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/organizations/my'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> getOrganizationDetails(String orgId) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/organizations/$orgId'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, dynamic>> registerOrganization(Map<String, dynamic> data) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/organizations/register'),
+        headers: await _authHeaders,
+        body: jsonEncode(data),
+      ).timeout(const Duration(seconds: 30));
+      
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> addOrganizationMeter(String orgId, Map<String, dynamic> data) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/organizations/$orgId/meters'),
+        headers: await _authHeaders,
+        body: jsonEncode(data),
+      ).timeout(const Duration(seconds: 30));
+      
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createChequeRequest(String orgId, Map<String, dynamic> data) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/organizations/$orgId/cheque-request'),
+        headers: await _authHeaders,
+        body: jsonEncode(data),
+      ).timeout(const Duration(seconds: 30));
+      
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
 }
