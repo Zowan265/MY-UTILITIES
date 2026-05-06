@@ -308,6 +308,141 @@ class OrganizationInvoice(BaseModel):
     paid_amount: float = 0
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
+# ============== SMART AUTOMATION MODELS ==============
+
+class AutoPayRule(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    provider_code: str
+    rule_name: str
+    is_active: bool = True
+    # Conditions
+    trigger_type: str = "low_balance"  # low_balance, scheduled, usage_threshold
+    balance_threshold: Optional[float] = None  # Pay when balance below this
+    schedule_day: Optional[int] = None  # Day of month (1-28)
+    usage_threshold: Optional[float] = None  # Pay when usage exceeds
+    # Payment settings
+    payment_amount: float  # Fixed amount to pay
+    max_monthly_spend: Optional[float] = None  # Safety limit
+    only_if_wallet_above: Optional[float] = None  # Only pay if user has balance
+    # Tracking
+    last_triggered: Optional[str] = None
+    total_payments: int = 0
+    total_amount_paid: float = 0
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class BillPrediction(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    provider_code: str
+    prediction_date: str
+    predicted_amount: float
+    predicted_units: float
+    confidence_score: float  # 0-1
+    factors: List[str]  # e.g., ["seasonal_increase", "usage_trend_up"]
+    actual_amount: Optional[float] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class SmartReminder(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    reminder_type: str  # usage_spike, low_balance, predicted_runout, bill_due
+    message: str
+    priority: str = "normal"  # low, normal, high, urgent
+    is_read: bool = False
+    action_taken: bool = False
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+# ============== GROUP/SPLIT PAYMENT MODELS ==============
+
+class PaymentGroup(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    description: Optional[str] = None
+    group_type: str = "household"  # household, roommates, community, business
+    created_by: str
+    members: List[dict] = []  # [{user_id, name, phone, share_percentage, is_admin}]
+    meters: List[dict] = []  # [{meter_number, provider_code, name}]
+    split_method: str = "equal"  # equal, percentage, custom
+    is_active: bool = True
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class GroupContribution(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    group_id: str
+    meter_number: str
+    provider_code: str
+    total_amount: float
+    contributions: List[dict] = []  # [{user_id, amount, status, paid_at}]
+    status: str = "pending"  # pending, partial, completed
+    due_date: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+# ============== TRUSTED BENEFICIARIES & FRAUD PROTECTION ==============
+
+class TrustedBeneficiary(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    meter_number: str
+    provider_code: str
+    nickname: str
+    customer_name: Optional[str] = None
+    is_verified: bool = False
+    transaction_count: int = 0
+    last_used: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class FraudAlert(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    transaction_id: Optional[str] = None
+    alert_type: str  # unusual_amount, unusual_time, new_beneficiary, rapid_transactions, location_mismatch
+    risk_level: str = "medium"  # low, medium, high, critical
+    description: str
+    details: dict = {}
+    is_resolved: bool = False
+    resolved_by: Optional[str] = None
+    resolved_at: Optional[str] = None
+    action_taken: Optional[str] = None
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class UserSecuritySettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    user_id: str
+    require_confirmation_above: float = 50000  # Confirm transactions above this
+    enable_location_check: bool = True
+    enable_time_restrictions: bool = False
+    allowed_hours_start: int = 6  # 6 AM
+    allowed_hours_end: int = 22  # 10 PM
+    max_daily_transactions: int = 10
+    max_daily_amount: float = 500000
+    notify_on_all_transactions: bool = True
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+# ============== COST SAVING TIPS ==============
+
+class CostSavingTip(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    tip_type: str  # usage_reduction, time_of_use, appliance, seasonal
+    title: str
+    description: str
+    potential_savings: Optional[float] = None
+    is_personalized: bool = True
+    is_dismissed: bool = False
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
 class RegisterOrganization(BaseModel):
     name: str
     registration_number: str
@@ -3590,6 +3725,670 @@ async def approve_organization(
         message = "Organization rejected"
     
     return {"success": True, "message": message}
+
+# ============== SMART AUTOMATION APIs ==============
+
+@api_router.post("/automation/auto-pay-rules")
+async def create_auto_pay_rule(
+    meter_number: str,
+    provider_code: str,
+    rule_name: str,
+    trigger_type: str,
+    payment_amount: float,
+    balance_threshold: Optional[float] = None,
+    schedule_day: Optional[int] = None,
+    max_monthly_spend: Optional[float] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Create an auto-pay rule for a meter"""
+    rule = AutoPayRule(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        provider_code=provider_code,
+        rule_name=rule_name,
+        trigger_type=trigger_type,
+        payment_amount=payment_amount,
+        balance_threshold=balance_threshold,
+        schedule_day=schedule_day,
+        max_monthly_spend=max_monthly_spend
+    )
+    
+    await db.auto_pay_rules.insert_one(rule.model_dump())
+    
+    return {"success": True, "rule": rule.model_dump()}
+
+@api_router.get("/automation/auto-pay-rules")
+async def get_auto_pay_rules(current_user: dict = Depends(get_current_user)):
+    """Get all auto-pay rules for user"""
+    rules = await db.auto_pay_rules.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).to_list(100)
+    return rules
+
+@api_router.put("/automation/auto-pay-rules/{rule_id}/toggle")
+async def toggle_auto_pay_rule(rule_id: str, current_user: dict = Depends(get_current_user)):
+    """Enable/disable an auto-pay rule"""
+    rule = await db.auto_pay_rules.find_one({"id": rule_id, "user_id": current_user["id"]})
+    if not rule:
+        raise HTTPException(status_code=404, detail="Rule not found")
+    
+    new_status = not rule.get("is_active", True)
+    await db.auto_pay_rules.update_one(
+        {"id": rule_id},
+        {"$set": {"is_active": new_status}}
+    )
+    
+    return {"success": True, "is_active": new_status}
+
+@api_router.delete("/automation/auto-pay-rules/{rule_id}")
+async def delete_auto_pay_rule(rule_id: str, current_user: dict = Depends(get_current_user)):
+    """Delete an auto-pay rule"""
+    result = await db.auto_pay_rules.delete_one({"id": rule_id, "user_id": current_user["id"]})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Rule not found")
+    return {"success": True}
+
+@api_router.get("/automation/predictions/{meter_number}")
+async def get_bill_prediction(
+    meter_number: str,
+    provider_code: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Get AI-powered bill prediction based on usage patterns"""
+    # Get historical transactions
+    transactions = await db.transactions.find({
+        "user_id": current_user["id"],
+        "account_number": meter_number,
+        "status": "completed"
+    }).sort("created_at", -1).limit(12).to_list(12)
+    
+    # Get meter readings
+    readings = await db.meter_readings.find({
+        "user_id": current_user["id"],
+        "meter_number": meter_number
+    }).sort("reading_date", -1).limit(30).to_list(30)
+    
+    if not transactions and not readings:
+        return {
+            "has_prediction": False,
+            "message": "Not enough data for prediction. Make a few payments first."
+        }
+    
+    # Calculate trends
+    amounts = [t["amount"] for t in transactions if t.get("amount")]
+    avg_amount = sum(amounts) / len(amounts) if amounts else 0
+    
+    # Simple trend analysis
+    if len(amounts) >= 3:
+        recent_avg = sum(amounts[:3]) / 3
+        older_avg = sum(amounts[3:6]) / 3 if len(amounts) >= 6 else recent_avg
+        trend = "increasing" if recent_avg > older_avg * 1.1 else "decreasing" if recent_avg < older_avg * 0.9 else "stable"
+    else:
+        trend = "stable"
+    
+    # Calculate prediction
+    if trend == "increasing":
+        predicted = avg_amount * 1.15
+        factors = ["Usage trend is increasing", "Consider checking for energy leaks"]
+    elif trend == "decreasing":
+        predicted = avg_amount * 0.9
+        factors = ["Great job! Your usage is decreasing", "Keep up the good habits"]
+    else:
+        predicted = avg_amount
+        factors = ["Usage is stable", "No significant changes detected"]
+    
+    # Seasonal adjustment (rough estimate)
+    month = datetime.now().month
+    if month in [6, 7, 8]:  # Winter in Southern Hemisphere
+        predicted *= 1.1
+        factors.append("Seasonal increase expected (winter)")
+    elif month in [11, 12, 1, 2]:  # Summer
+        predicted *= 1.05
+        factors.append("Slight increase expected (summer cooling)")
+    
+    confidence = min(0.95, 0.5 + (len(transactions) * 0.05))
+    
+    prediction = BillPrediction(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        provider_code=provider_code,
+        prediction_date=(datetime.now(timezone.utc) + timedelta(days=30)).isoformat(),
+        predicted_amount=round(predicted, 0),
+        predicted_units=round(predicted / 150, 1),  # Rough estimate based on rates
+        confidence_score=confidence,
+        factors=factors
+    )
+    
+    return {
+        "has_prediction": True,
+        "prediction": prediction.model_dump(),
+        "historical_average": round(avg_amount, 0),
+        "trend": trend,
+        "tips": _get_saving_tips(trend, avg_amount)
+    }
+
+def _get_saving_tips(trend: str, avg_amount: float) -> List[dict]:
+    """Generate personalized saving tips"""
+    tips = []
+    
+    if trend == "increasing":
+        tips.extend([
+            {"title": "Check for Energy Vampires", "description": "Unplug devices not in use. Phone chargers, TVs on standby consume power.", "potential_savings": avg_amount * 0.05},
+            {"title": "Switch to LED Bulbs", "description": "LED bulbs use 75% less energy than incandescent bulbs.", "potential_savings": avg_amount * 0.1},
+            {"title": "Review Appliance Usage", "description": "Check if any appliance is running inefficiently or too frequently.", "potential_savings": avg_amount * 0.08}
+        ])
+    
+    if avg_amount > 20000:
+        tips.append({
+            "title": "Consider Solar Backup", 
+            "description": "With your usage level, a small solar system could significantly reduce bills.",
+            "potential_savings": avg_amount * 0.3
+        })
+    
+    tips.extend([
+        {"title": "Off-Peak Usage", "description": "Use high-energy appliances during off-peak hours when possible.", "potential_savings": avg_amount * 0.03},
+        {"title": "Regular Maintenance", "description": "Clean filters and maintain appliances for optimal efficiency.", "potential_savings": avg_amount * 0.05}
+    ])
+    
+    return tips[:5]  # Return top 5 tips
+
+@api_router.get("/automation/smart-reminders")
+async def get_smart_reminders(current_user: dict = Depends(get_current_user)):
+    """Get personalized smart reminders"""
+    reminders = await db.smart_reminders.find(
+        {"user_id": current_user["id"], "is_read": False},
+        {"_id": 0}
+    ).sort("created_at", -1).limit(20).to_list(20)
+    return reminders
+
+@api_router.put("/automation/smart-reminders/{reminder_id}/read")
+async def mark_reminder_read(reminder_id: str, current_user: dict = Depends(get_current_user)):
+    """Mark a reminder as read"""
+    await db.smart_reminders.update_one(
+        {"id": reminder_id, "user_id": current_user["id"]},
+        {"$set": {"is_read": True}}
+    )
+    return {"success": True}
+
+# ============== GROUP/SPLIT PAYMENTS ==============
+
+@api_router.post("/groups")
+async def create_payment_group(
+    name: str,
+    group_type: str,
+    description: Optional[str] = None,
+    split_method: str = "equal",
+    current_user: dict = Depends(get_current_user)
+):
+    """Create a payment group for splitting bills"""
+    group = PaymentGroup(
+        name=name,
+        description=description,
+        group_type=group_type,
+        created_by=current_user["id"],
+        members=[{
+            "user_id": current_user["id"],
+            "name": current_user.get("full_name", ""),
+            "phone": current_user.get("phone", ""),
+            "share_percentage": 100,
+            "is_admin": True
+        }],
+        split_method=split_method
+    )
+    
+    await db.payment_groups.insert_one(group.model_dump())
+    
+    return {"success": True, "group": group.model_dump()}
+
+@api_router.get("/groups")
+async def get_my_groups(current_user: dict = Depends(get_current_user)):
+    """Get all groups user is a member of"""
+    groups = await db.payment_groups.find(
+        {"members.user_id": current_user["id"], "is_active": True},
+        {"_id": 0}
+    ).to_list(100)
+    return groups
+
+@api_router.post("/groups/{group_id}/members")
+async def add_group_member(
+    group_id: str,
+    name: str,
+    phone: str,
+    share_percentage: float = 0,
+    current_user: dict = Depends(get_current_user)
+):
+    """Add a member to the group"""
+    group = await db.payment_groups.find_one({"id": group_id})
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    
+    # Check if user is admin
+    is_admin = any(m.get("user_id") == current_user["id"] and m.get("is_admin") for m in group.get("members", []))
+    if not is_admin:
+        raise HTTPException(status_code=403, detail="Only admins can add members")
+    
+    # Check if member already exists
+    if any(m.get("phone") == phone for m in group.get("members", [])):
+        raise HTTPException(status_code=400, detail="Member already in group")
+    
+    # Find user by phone if exists
+    user = await db.users.find_one({"phone": phone})
+    
+    new_member = {
+        "user_id": user["id"] if user else None,
+        "name": name,
+        "phone": phone,
+        "share_percentage": share_percentage,
+        "is_admin": False
+    }
+    
+    await db.payment_groups.update_one(
+        {"id": group_id},
+        {"$push": {"members": new_member}}
+    )
+    
+    return {"success": True, "member": new_member}
+
+@api_router.post("/groups/{group_id}/meters")
+async def add_group_meter(
+    group_id: str,
+    meter_number: str,
+    provider_code: str,
+    name: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Add a meter to the group for bill splitting"""
+    group = await db.payment_groups.find_one({"id": group_id})
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    
+    meter = {
+        "meter_number": meter_number,
+        "provider_code": provider_code,
+        "name": name
+    }
+    
+    await db.payment_groups.update_one(
+        {"id": group_id},
+        {"$push": {"meters": meter}}
+    )
+    
+    return {"success": True, "meter": meter}
+
+@api_router.post("/groups/{group_id}/contributions")
+async def create_group_contribution(
+    group_id: str,
+    meter_number: str,
+    provider_code: str,
+    total_amount: float,
+    due_date: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Create a contribution request for group members"""
+    group = await db.payment_groups.find_one({"id": group_id})
+    if not group:
+        raise HTTPException(status_code=404, detail="Group not found")
+    
+    # Calculate contributions based on split method
+    members = group.get("members", [])
+    contributions = []
+    
+    if group.get("split_method") == "equal":
+        share_amount = total_amount / len(members)
+        for member in members:
+            contributions.append({
+                "user_id": member.get("user_id"),
+                "name": member.get("name"),
+                "phone": member.get("phone"),
+                "amount": round(share_amount, 0),
+                "status": "pending",
+                "paid_at": None
+            })
+    else:  # percentage
+        for member in members:
+            share = member.get("share_percentage", 0) / 100
+            contributions.append({
+                "user_id": member.get("user_id"),
+                "name": member.get("name"),
+                "phone": member.get("phone"),
+                "amount": round(total_amount * share, 0),
+                "status": "pending",
+                "paid_at": None
+            })
+    
+    contribution = GroupContribution(
+        group_id=group_id,
+        meter_number=meter_number,
+        provider_code=provider_code,
+        total_amount=total_amount,
+        contributions=contributions,
+        due_date=due_date or (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    )
+    
+    await db.group_contributions.insert_one(contribution.model_dump())
+    
+    # Send notifications to members
+    for member in members:
+        if member.get("user_id"):
+            notification = {
+                "id": str(uuid.uuid4()),
+                "user_id": member["user_id"],
+                "type": "group_contribution",
+                "title": f"Bill Split Request: {group['name']}",
+                "message": f"You have been requested to contribute MWK {next((c['amount'] for c in contributions if c['user_id'] == member['user_id']), 0):,.0f}",
+                "data": {"contribution_id": contribution.id, "group_id": group_id},
+                "is_read": False,
+                "created_at": datetime.now(timezone.utc).isoformat()
+            }
+            await db.notifications.insert_one(notification)
+    
+    return {"success": True, "contribution": contribution.model_dump()}
+
+@api_router.get("/groups/{group_id}/contributions")
+async def get_group_contributions(group_id: str, current_user: dict = Depends(get_current_user)):
+    """Get all contributions for a group"""
+    contributions = await db.group_contributions.find(
+        {"group_id": group_id},
+        {"_id": 0}
+    ).sort("created_at", -1).to_list(100)
+    return contributions
+
+# ============== TRUSTED BENEFICIARIES ==============
+
+@api_router.post("/beneficiaries")
+async def add_trusted_beneficiary(
+    meter_number: str,
+    provider_code: str,
+    nickname: str,
+    customer_name: Optional[str] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Add a trusted beneficiary"""
+    # Check if already exists
+    existing = await db.trusted_beneficiaries.find_one({
+        "user_id": current_user["id"],
+        "meter_number": meter_number
+    })
+    
+    if existing:
+        raise HTTPException(status_code=400, detail="Beneficiary already exists")
+    
+    beneficiary = TrustedBeneficiary(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        provider_code=provider_code,
+        nickname=nickname,
+        customer_name=customer_name
+    )
+    
+    await db.trusted_beneficiaries.insert_one(beneficiary.model_dump())
+    
+    return {"success": True, "beneficiary": beneficiary.model_dump()}
+
+@api_router.get("/beneficiaries")
+async def get_trusted_beneficiaries(current_user: dict = Depends(get_current_user)):
+    """Get all trusted beneficiaries"""
+    beneficiaries = await db.trusted_beneficiaries.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).sort("last_used", -1).to_list(100)
+    return beneficiaries
+
+@api_router.delete("/beneficiaries/{beneficiary_id}")
+async def remove_trusted_beneficiary(beneficiary_id: str, current_user: dict = Depends(get_current_user)):
+    """Remove a trusted beneficiary"""
+    result = await db.trusted_beneficiaries.delete_one({
+        "id": beneficiary_id,
+        "user_id": current_user["id"]
+    })
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Beneficiary not found")
+    return {"success": True}
+
+# ============== FRAUD PROTECTION ==============
+
+@api_router.get("/security/settings")
+async def get_security_settings(current_user: dict = Depends(get_current_user)):
+    """Get user's security settings"""
+    settings = await db.security_settings.find_one(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    )
+    
+    if not settings:
+        # Return defaults
+        settings = UserSecuritySettings(user_id=current_user["id"]).model_dump()
+    
+    return settings
+
+@api_router.put("/security/settings")
+async def update_security_settings(
+    require_confirmation_above: Optional[float] = None,
+    enable_location_check: Optional[bool] = None,
+    max_daily_transactions: Optional[int] = None,
+    max_daily_amount: Optional[float] = None,
+    notify_on_all_transactions: Optional[bool] = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Update security settings"""
+    updates = {}
+    if require_confirmation_above is not None:
+        updates["require_confirmation_above"] = require_confirmation_above
+    if enable_location_check is not None:
+        updates["enable_location_check"] = enable_location_check
+    if max_daily_transactions is not None:
+        updates["max_daily_transactions"] = max_daily_transactions
+    if max_daily_amount is not None:
+        updates["max_daily_amount"] = max_daily_amount
+    if notify_on_all_transactions is not None:
+        updates["notify_on_all_transactions"] = notify_on_all_transactions
+    
+    await db.security_settings.update_one(
+        {"user_id": current_user["id"]},
+        {"$set": updates},
+        upsert=True
+    )
+    
+    return {"success": True, "message": "Settings updated"}
+
+@api_router.get("/security/fraud-alerts")
+async def get_fraud_alerts(current_user: dict = Depends(get_current_user)):
+    """Get fraud alerts for user"""
+    alerts = await db.fraud_alerts.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).sort("created_at", -1).limit(50).to_list(50)
+    return alerts
+
+@api_router.put("/security/fraud-alerts/{alert_id}/resolve")
+async def resolve_fraud_alert(
+    alert_id: str,
+    action_taken: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Resolve a fraud alert"""
+    await db.fraud_alerts.update_one(
+        {"id": alert_id, "user_id": current_user["id"]},
+        {"$set": {
+            "is_resolved": True,
+            "resolved_by": current_user["id"],
+            "resolved_at": datetime.now(timezone.utc).isoformat(),
+            "action_taken": action_taken
+        }}
+    )
+    return {"success": True}
+
+async def check_fraud_indicators(user_id: str, transaction: dict) -> Optional[FraudAlert]:
+    """Check for fraud indicators in a transaction"""
+    alerts = []
+    
+    # Get user's security settings
+    settings = await db.security_settings.find_one({"user_id": user_id})
+    if not settings:
+        settings = UserSecuritySettings(user_id=user_id).model_dump()
+    
+    # Get user's transaction history
+    today = datetime.now(timezone.utc).date()
+    today_start = datetime.combine(today, datetime.min.time()).isoformat()
+    
+    today_transactions = await db.transactions.find({
+        "user_id": user_id,
+        "created_at": {"$gte": today_start}
+    }).to_list(100)
+    
+    today_total = sum(t.get("amount", 0) for t in today_transactions)
+    today_count = len(today_transactions)
+    
+    # Check unusual amount
+    user_transactions = await db.transactions.find({
+        "user_id": user_id,
+        "status": "completed"
+    }).sort("created_at", -1).limit(20).to_list(20)
+    
+    if user_transactions:
+        avg_amount = sum(t.get("amount", 0) for t in user_transactions) / len(user_transactions)
+        if transaction.get("amount", 0) > avg_amount * 3:
+            alert = FraudAlert(
+                user_id=user_id,
+                transaction_id=transaction.get("id"),
+                alert_type="unusual_amount",
+                risk_level="medium",
+                description=f"Transaction amount MWK {transaction.get('amount'):,.0f} is significantly higher than your average of MWK {avg_amount:,.0f}",
+                details={"amount": transaction.get("amount"), "average": avg_amount}
+            )
+            await db.fraud_alerts.insert_one(alert.model_dump())
+            return alert
+    
+    # Check rapid transactions
+    if today_count > settings.get("max_daily_transactions", 10):
+        alert = FraudAlert(
+            user_id=user_id,
+            transaction_id=transaction.get("id"),
+            alert_type="rapid_transactions",
+            risk_level="high",
+            description=f"You have made {today_count} transactions today, exceeding your daily limit of {settings.get('max_daily_transactions', 10)}",
+            details={"count": today_count, "limit": settings.get("max_daily_transactions", 10)}
+        )
+        await db.fraud_alerts.insert_one(alert.model_dump())
+        return alert
+    
+    # Check daily amount limit
+    if today_total + transaction.get("amount", 0) > settings.get("max_daily_amount", 500000):
+        alert = FraudAlert(
+            user_id=user_id,
+            transaction_id=transaction.get("id"),
+            alert_type="unusual_amount",
+            risk_level="high",
+            description=f"This transaction would exceed your daily spending limit of MWK {settings.get('max_daily_amount', 500000):,.0f}",
+            details={"today_total": today_total, "new_amount": transaction.get("amount"), "limit": settings.get("max_daily_amount", 500000)}
+        )
+        await db.fraud_alerts.insert_one(alert.model_dump())
+        return alert
+    
+    # Check new beneficiary
+    beneficiary = await db.trusted_beneficiaries.find_one({
+        "user_id": user_id,
+        "meter_number": transaction.get("account_number")
+    })
+    
+    if not beneficiary and transaction.get("amount", 0) > 10000:
+        alert = FraudAlert(
+            user_id=user_id,
+            transaction_id=transaction.get("id"),
+            alert_type="new_beneficiary",
+            risk_level="low",
+            description=f"First payment to meter {transaction.get('account_number')}. Consider adding to trusted beneficiaries.",
+            details={"meter_number": transaction.get("account_number")}
+        )
+        await db.fraud_alerts.insert_one(alert.model_dump())
+    
+    return None
+
+# ============== INSIGHTS DASHBOARD ==============
+
+@api_router.get("/insights/dashboard")
+async def get_insights_dashboard(current_user: dict = Depends(get_current_user)):
+    """Get comprehensive usage insights and recommendations"""
+    # Get all user's meters
+    meters = await db.meter_readings.find(
+        {"user_id": current_user["id"]},
+        {"_id": 0}
+    ).sort("reading_date", -1).to_list(100)
+    
+    # Get transactions
+    transactions = await db.transactions.find({
+        "user_id": current_user["id"],
+        "status": "completed"
+    }).sort("created_at", -1).limit(50).to_list(50)
+    
+    # Calculate insights
+    total_spent = sum(t.get("amount", 0) for t in transactions)
+    avg_transaction = total_spent / len(transactions) if transactions else 0
+    
+    # Group by provider
+    by_provider = {}
+    for t in transactions:
+        provider = t.get("provider_code", "Unknown")
+        if provider not in by_provider:
+            by_provider[provider] = {"count": 0, "total": 0}
+        by_provider[provider]["count"] += 1
+        by_provider[provider]["total"] += t.get("amount", 0)
+    
+    # Calculate month-over-month change
+    this_month = datetime.now(timezone.utc).replace(day=1)
+    last_month = (this_month - timedelta(days=1)).replace(day=1)
+    
+    this_month_total = sum(t.get("amount", 0) for t in transactions 
+                          if datetime.fromisoformat(t.get("created_at", "").replace("Z", "+00:00")) >= this_month)
+    last_month_total = sum(t.get("amount", 0) for t in transactions 
+                          if last_month <= datetime.fromisoformat(t.get("created_at", "").replace("Z", "+00:00")) < this_month)
+    
+    if last_month_total > 0:
+        change_percentage = ((this_month_total - last_month_total) / last_month_total) * 100
+    else:
+        change_percentage = 0
+    
+    # Generate personalized tips
+    tips = []
+    if change_percentage > 20:
+        tips.append({
+            "type": "warning",
+            "title": f"Spending Up {change_percentage:.0f}%",
+            "description": "Your utility spending increased significantly this month. Review your usage patterns.",
+            "icon": "trending_up"
+        })
+    elif change_percentage < -10:
+        tips.append({
+            "type": "success",
+            "title": f"Spending Down {abs(change_percentage):.0f}%",
+            "description": "Great job! Your spending decreased this month. Keep up the good habits!",
+            "icon": "trending_down"
+        })
+    
+    # Check for low balance meters
+    low_balance_meters = [m for m in meters if (m.get("balance_units", 0) or 0) < 50]
+    if low_balance_meters:
+        tips.append({
+            "type": "alert",
+            "title": f"{len(low_balance_meters)} Meter(s) Low Balance",
+            "description": "Some of your meters have low balance. Consider topping up soon.",
+            "icon": "warning"
+        })
+    
+    return {
+        "summary": {
+            "total_spent_all_time": total_spent,
+            "average_transaction": round(avg_transaction, 0),
+            "transaction_count": len(transactions),
+            "this_month_total": this_month_total,
+            "last_month_total": last_month_total,
+            "change_percentage": round(change_percentage, 1)
+        },
+        "by_provider": by_provider,
+        "tips": tips,
+        "low_balance_meters": low_balance_meters
+    }
 
 # ============== HEALTH & INIT ==============
 

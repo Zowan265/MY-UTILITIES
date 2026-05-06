@@ -581,4 +581,121 @@ class ApiService {
       return {'success': false, 'error': e.toString()};
     }
   }
+
+  // ========== SMART AUTOMATION ==========
+  static Future<List<dynamic>> getAutoPayRules() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/automation/auto-pay-rules'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> toggleAutoPayRule(String ruleId) async {
+    try {
+      final response = await http.put(
+        Uri.parse('$baseUrl/automation/auto-pay-rules/$ruleId/toggle'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getInsightsDashboard() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/insights/dashboard'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  // ========== PAYMENT GROUPS ==========
+  static Future<List<dynamic>> getPaymentGroups() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/groups'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  // ========== TRUSTED BENEFICIARIES ==========
+  static Future<List<dynamic>> getTrustedBeneficiaries() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/beneficiaries'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> addTrustedBeneficiary(String meterNumber, String providerCode, String nickname) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/beneficiaries?meter_number=$meterNumber&provider_code=$providerCode&nickname=$nickname'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false};
+    }
+  }
+
+  static Future<void> removeTrustedBeneficiary(String id) async {
+    try {
+      await http.delete(
+        Uri.parse('$baseUrl/beneficiaries/$id'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  // ========== FRAUD PROTECTION ==========
+  static Future<List<dynamic>> getFraudAlerts() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/security/fraud-alerts'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> getSecuritySettings() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/security/settings'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {};
+    } catch (e) {
+      return {};
+    }
+  }
 }

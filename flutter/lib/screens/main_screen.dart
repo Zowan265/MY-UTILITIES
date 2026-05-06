@@ -8,6 +8,7 @@ import 'history_tab.dart';
 import 'subscriptions_tab.dart';
 import 'monitoring_tab.dart';
 import 'organization_tab.dart';
+import 'smart_assistant_tab.dart';
 import 'profile_tab.dart';
 
 class MainScreen extends StatefulWidget {
@@ -23,16 +24,16 @@ class _MainScreenState extends State<MainScreen> {
   final List<Widget> _tabs = [
     const HomeTab(),
     const ServicesTab(),
+    const SmartAssistantTab(),
     const MonitoringTab(),
-    const OrganizationTab(),
     const ProfileTab(),
   ];
 
   final List<String> _titles = [
     'My Utilities',
     'Services',
+    'Smart',
     'Monitoring',
-    'Corporate',
     'Profile',
   ];
 
@@ -63,8 +64,8 @@ class _MainScreenState extends State<MainScreen> {
               children: [
                 _buildNavItem(0, Icons.home_outlined, Icons.home, 'Home'),
                 _buildNavItem(1, Icons.grid_view_outlined, Icons.grid_view, 'Services'),
-                _buildNavItem(2, Icons.speed_outlined, Icons.speed, 'Monitor'),
-                _buildNavItem(3, Icons.business_outlined, Icons.business, 'Corporate'),
+                _buildNavItem(2, Icons.auto_awesome_outlined, Icons.auto_awesome, 'Smart'),
+                _buildNavItem(3, Icons.speed_outlined, Icons.speed, 'Monitor'),
                 _buildNavItem(4, Icons.person_outline, Icons.person, 'Profile'),
               ],
             ),
