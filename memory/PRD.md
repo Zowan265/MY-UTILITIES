@@ -192,8 +192,12 @@ A utilities fintech app and website for managing utility payments (waterboard, E
   - Security settings (2FA, transaction limits)
   - Trusted beneficiaries list
 
-### P1 - High Priority (BLOCKED)
-- [ ] Email OTP integration (waiting for user to provide SMTP/email service credentials)
+### P1 - High Priority
+- [ ] **Codebase Refactoring** - IN PROGRESS
+  - Backend modules created: models/, utils/, services/
+  - Architecture documented in /app/memory/ARCHITECTURE.md
+  - Next: Extract routes into separate files
+- [ ] Email OTP integration (BLOCKED - waiting for user SMTP credentials)
 - [ ] Web Push Notifications (browser push)
 - [ ] Transaction search and filtering
 
