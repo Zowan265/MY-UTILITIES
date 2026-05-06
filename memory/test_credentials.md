@@ -62,10 +62,16 @@ https://smartpay-utility.preview.emergentagent.com/api
 ```
 
 ### Download Flutter App Files
-Run this PowerShell script:
+Download the full script:
+```powershell
+Invoke-WebRequest "https://smartpay-utility.preview.emergentagent.com/api/flutter/download_flutter_app.ps1" -OutFile "download_flutter_app.ps1"
+.\download_flutter_app.ps1
+```
+
+Or run inline (26 files including new Monitoring, Organization, Smart tabs):
 ```powershell
 $baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
-$files = @("lib/main.dart","lib/models/models.dart","lib/providers/auth_provider.dart","lib/providers/theme_provider.dart","lib/screens/splash_screen.dart","lib/screens/login_screen.dart","lib/screens/register_screen.dart","lib/screens/forgot_pin_screen.dart","lib/screens/main_screen.dart","lib/screens/home_tab.dart","lib/screens/services_tab.dart","lib/screens/history_tab.dart","lib/screens/subscriptions_tab.dart","lib/screens/profile_tab.dart","lib/screens/buy_token_screen.dart","lib/screens/payment_screen.dart","lib/services/api_service.dart","lib/services/biometric_service.dart","lib/services/location_service.dart","lib/utils/theme.dart","lib/widgets/countdown_timer.dart","pubspec.yaml")
+$files = @("lib/main.dart","lib/models/models.dart","lib/providers/auth_provider.dart","lib/providers/theme_provider.dart","lib/screens/splash_screen.dart","lib/screens/login_screen.dart","lib/screens/register_screen.dart","lib/screens/forgot_pin_screen.dart","lib/screens/main_screen.dart","lib/screens/home_tab.dart","lib/screens/services_tab.dart","lib/screens/history_tab.dart","lib/screens/subscriptions_tab.dart","lib/screens/profile_tab.dart","lib/screens/buy_token_screen.dart","lib/screens/payment_screen.dart","lib/screens/monitoring_tab.dart","lib/screens/organization_tab.dart","lib/screens/smart_assistant_tab.dart","lib/services/api_service.dart","lib/services/biometric_service.dart","lib/services/location_service.dart","lib/utils/theme.dart","lib/widgets/countdown_timer.dart","pubspec.yaml","README.md")
 foreach ($f in $files) { $dir = Split-Path $f; if ($dir) { mkdir $dir -Force | Out-Null }; Invoke-WebRequest "$baseUrl/$f" -OutFile $f }
 ```
 

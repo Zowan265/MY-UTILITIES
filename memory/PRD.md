@@ -167,6 +167,30 @@ A utilities fintech app and website for managing utility payments (waterboard, E
   - PayChangu payment integration with URL launcher
   - 2-minute countdown timers for OTP and payments
   - Full UI parity with web app
+- [x] **Real-Time Meter Monitoring** - COMPLETED December 2026
+  - View all registered meters with balance/usage
+  - Low balance alerts (configurable thresholds)
+  - Meter activity history
+- [x] **Organization Cheque Payments** - COMPLETED December 2026
+  - Register organizations with workflow approval
+  - Cheque payment processing
+  - Bulk utility purchases for organizations
+- [x] **Smart Automation Dashboard** - COMPLETED December 2026
+  - Auto-Pay rules (trigger payments at low balance)
+  - AI spending predictions and trends
+  - Smart reminders for bills
+- [x] **Community/Group Payments** - COMPLETED December 2026
+  - Create payment groups
+  - Group contributions and split payments
+  - Group payment history
+- [x] **Utility Usage Insights** - COMPLETED December 2026
+  - Total spent analytics by provider
+  - Average transaction insights
+  - Cost saving tips
+- [x] **Fraud Protection** - COMPLETED December 2026
+  - Fraud alerts dashboard
+  - Security settings (2FA, transaction limits)
+  - Trusted beneficiaries list
 
 ### P1 - High Priority (BLOCKED)
 - [ ] Email OTP integration (waiting for user to provide SMTP/email service credentials)
@@ -193,7 +217,7 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 │   ├── providers/             # State management
 │   │   ├── auth_provider.dart
 │   │   └── theme_provider.dart
-│   ├── screens/               # UI screens
+│   ├── screens/               # UI screens (15 total)
 │   │   ├── splash_screen.dart
 │   │   ├── login_screen.dart
 │   │   ├── register_screen.dart
@@ -205,7 +229,10 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 │   │   ├── subscriptions_tab.dart
 │   │   ├── profile_tab.dart
 │   │   ├── buy_token_screen.dart
-│   │   └── payment_screen.dart
+│   │   ├── payment_screen.dart
+│   │   ├── monitoring_tab.dart       # NEW: Real-time meter monitoring
+│   │   ├── organization_tab.dart     # NEW: Organization payments
+│   │   └── smart_assistant_tab.dart  # NEW: Smart automation dashboard
 │   ├── services/
 │   │   ├── api_service.dart
 │   │   ├── biometric_service.dart
@@ -213,14 +240,52 @@ A utilities fintech app and website for managing utility payments (waterboard, E
 │   ├── utils/theme.dart
 │   └── widgets/countdown_timer.dart
 ├── pubspec.yaml
+├── download_flutter_app.ps1   # PowerShell download script
 ├── android/                   # Android config with permissions
 ├── ios/                       # iOS config with Info.plist
-└── README.md                  # Setup instructions + PowerShell download script
+└── README.md                  # Setup instructions
 ```
 
 ## Flutter Download Endpoint
 - `GET /api/flutter-files` - Lists all Flutter source files
 - `GET /api/flutter/{path}` - Downloads specific file
+- `GET /api/flutter/download_flutter_app.ps1` - PowerShell download script
+
+## New API Endpoints (December 2026)
+
+### Monitoring APIs
+- GET /api/monitoring/meters - List user's meters
+- GET /api/monitoring/dashboard - Full monitoring dashboard data
+- GET /api/monitoring/alerts - Get meter alerts
+- POST /api/monitoring/meters - Register new meter
+
+### Organization APIs
+- GET /api/organizations - List all organizations
+- GET /api/organizations/my - User's organizations
+- POST /api/organizations - Create organization
+- POST /api/organizations/{id}/cheque-payment - Submit cheque payment
+
+### Smart Automation APIs
+- GET /api/automation/auto-pay-rules - Get user's auto-pay rules
+- POST /api/automation/auto-pay-rules - Create auto-pay rule
+- GET /api/automation/reminders - Get smart reminders
+- GET /api/automation/predictions - Get spending predictions
+
+### Community/Group APIs
+- GET /api/groups - List user's groups
+- POST /api/groups - Create payment group
+- POST /api/groups/{id}/contribute - Add contribution
+
+### Insights APIs
+- GET /api/insights/dashboard - Usage insights dashboard
+- GET /api/insights/by-provider - Breakdown by provider
+
+### Security APIs
+- GET /api/security/fraud-alerts - Get fraud alerts
+- GET /api/security/settings - Get security settings
+- PUT /api/security/settings - Update security settings
+- GET /api/security/beneficiaries - Get trusted beneficiaries
+- POST /api/security/beneficiaries - Add trusted beneficiary
 
 ## Test Credentials
 - **Admin**: Phone 0984664723, PIN 7575 (Bilal Luwemba)
