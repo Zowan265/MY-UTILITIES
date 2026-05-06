@@ -55,6 +55,14 @@ class ApiService {
     return headers;
   }
   
+  // Async version for methods that need to ensure token is loaded
+  static Future<Map<String, String>> get _authHeaders async {
+    if (_token == null) {
+      await loadStoredAuth();
+    }
+    return _headers;
+  }
+  
   // ========== TOKEN MANAGEMENT ==========
   static Future<void> loadStoredAuth() async {
     try {

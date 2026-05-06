@@ -47,11 +47,11 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
 
     if (mounted) {
       setState(() {
-        _autoPayRules = List<Map<String, dynamic>>.from(results[0]);
+        _autoPayRules = List<Map<String, dynamic>>.from(results[0] as List? ?? []);
         _insights = results[1] as Map<String, dynamic>?;
-        _groups = List<Map<String, dynamic>>.from(results[2]);
-        _beneficiaries = List<Map<String, dynamic>>.from(results[3]);
-        _fraudAlerts = (results[4] as List).where((a) => a['is_resolved'] != true).toList().cast<Map<String, dynamic>>();
+        _groups = List<Map<String, dynamic>>.from(results[2] as List? ?? []);
+        _beneficiaries = List<Map<String, dynamic>>.from(results[3] as List? ?? []);
+        _fraudAlerts = (results[4] as List? ?? []).where((a) => a['is_resolved'] != true).toList().cast<Map<String, dynamic>>();
         _securitySettings = results[5] as Map<String, dynamic>? ?? {};
         _loading = false;
       });
