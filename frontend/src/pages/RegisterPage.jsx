@@ -1,0 +1,264 @@
+/**
+ * Register Page Component
+ */
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Zap, User, Mail, Phone, Shield, ChevronRight, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import axios from 'axios';
+import { toast } from 'sonner';
+import { useAuth } from '../contexts/AuthContext';
+import CountdownTimer from '../components/CountdownTimer';
+
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+const API = `${BACKEND_URL}/api`;
+const OTP_TIMEOUT_SECONDS = 120;
+
+const RegisterPage = () => {
+  const [step, setStep] = useState(1);
+  const [formData, setFormData] = useState({ identifier: "", fullName: "", pin: "", confirmPin: "" });
+  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
+  const [loading, setLoading] = useState(false);
+  const [devOtp, setDevOtp] = useState(null);
+  const [otpExpired, setOtpExpired] = useState(false);
+  const [resending, setResending] = useState(false);
+  const { login } = useAuth();
+  const navigate = useNavigate();
+
+  const isEmail = formData.identifier.includes("@");
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    
+    if (!formData.identifier.trim()) {
+      toast.error("Please enter your email or phone number");
+      return;
+    }
+    
+    if (!formData.fullName.trim() || formData.fullName.length < 2) {
+      toast.error("Please enter your full name");
+      return;
+    }
+    
+    if (!formData.pin || formData.pin.length < 4 || formData.pin.length > 6) {
+      toast.error("PIN must be 4-6 digits");
+      return;
+    }
+    
+    if (formData.pin !== formData.confirmPin) {
+      toast.error("PINs do not match");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const requestData = {
+        full_name: formData.fullName,
+        pin: formData.pin
+      };
+      
+      if (isEmail) {
+        requestData.email = formData.identifier;
+      } else {
+        requestData.phone = formData.identifier;
+      }
+      
+      const response = await axios.post(`${API}/auth/register`, requestData);
+      toast.success("Verification code sent!");
+      if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      setOtpExpired(false);
+      setStep(2);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Registration failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setResending(true);
+    try {
+      const response = await axios.post(`${API}/auth/resend-otp?identifier=${encodeURIComponent(formData.identifier)}`);
+      toast.success("New verification code sent!");
+      if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      setOtpExpired(false);
+      setOtp(["", "", "", "", "", ""]);
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to resend code");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleOtpExpire = () => {
+    setOtpExpired(true);
+    toast.error("Verification code expired! Please request a new one.");
+  };
+
+  const handleOtpChange = (index, value) => {
+    if (value.length > 1) return;
+    const newOtp = [...otp];
+    newOtp[index] = value;
+    setOtp(newOtp);
+    if (value && index < 5) {
+      document.getElementById(`otp-${index + 1}`)?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === "Backspace" && !otp[index] && index > 0) {
+      document.getElementById(`otp-${index - 1}`)?.focus();
+    }
+  };
+
+  const handleVerify = async (e) => {
+    e.preventDefault();
+    const code = otp.join("");
+    if (code.length !== 6) {
+      toast.error("Please enter the complete verification code");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await axios.post(`${API}/auth/verify-registration`, { 
+        identifier: formData.identifier, 
+        code 
+      });
+      login(response.data.access_token, response.data.user);
+      toast.success("Account created successfully!");
+      navigate("/");
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Verification failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="absolute inset-0 gradient-primary opacity-30" />
+      
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
+        <div className="text-center mb-8">
+          <div className="w-20 h-20 bg-primary/20 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
+            <Zap className="w-10 h-10 text-primary" />
+          </div>
+          <h1 className="text-3xl font-bold text-foreground">Create Account</h1>
+          <p className="text-muted-foreground mt-2">Join My Utilities today</p>
+        </div>
+
+        <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="register-card">
+          {step === 1 ? (
+            <form onSubmit={handleRegister} className="space-y-5">
+              <div>
+                <label className="block text-sm font-medium mb-2 text-muted-foreground">Full Name</label>
+                <div className="relative">
+                  <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                  <input type="text" value={formData.fullName} onChange={(e) => setFormData(p => ({ ...p, fullName: e.target.value }))}
+                    placeholder="John Doe" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
+                    data-testid="fullname-input" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2 text-muted-foreground">Email or Phone</label>
+                <div className="relative">
+                  {isEmail ? <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" /> 
+                           : <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />}
+                  <input type="text" value={formData.identifier} onChange={(e) => setFormData(p => ({ ...p, identifier: e.target.value }))}
+                    placeholder="email@example.com or 0991234567" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
+                    data-testid="identifier-input" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium mb-2 text-muted-foreground">Create PIN</label>
+                  <div className="relative">
+                    <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                    <input type="password" inputMode="numeric" maxLength={6} value={formData.pin} 
+                      onChange={(e) => setFormData(p => ({ ...p, pin: e.target.value.replace(/\D/g, "") }))}
+                      placeholder="4-6 digits" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all tracking-widest"
+                      data-testid="pin-input" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-2 text-muted-foreground">Confirm PIN</label>
+                  <input type="password" inputMode="numeric" maxLength={6} value={formData.confirmPin}
+                    onChange={(e) => setFormData(p => ({ ...p, confirmPin: e.target.value.replace(/\D/g, "") }))}
+                    placeholder="Repeat PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all tracking-widest"
+                    data-testid="confirm-pin-input" />
+                </div>
+              </div>
+
+              <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg" data-testid="register-btn">
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Create Account <ChevronRight className="w-5 h-5" /></>}
+              </button>
+
+              <button type="button" onClick={() => navigate("/login")} className="w-full py-3 text-muted-foreground hover:text-foreground transition-all flex items-center justify-center gap-2">
+                <ArrowLeft className="w-4 h-4" /> Already have an account? Login
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerify} className="space-y-5">
+              <button type="button" onClick={() => setStep(1)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-2">
+                <ArrowLeft className="w-4 h-4" /> Back
+              </button>
+
+              <div className="text-center">
+                <h3 className="text-lg font-semibold mb-2">Verify Your {isEmail ? "Email" : "Phone"}</h3>
+                <p className="text-sm text-muted-foreground">Enter the 6-digit code sent to {formData.identifier}</p>
+              </div>
+
+              <div className="p-4 bg-muted/50 rounded-xl">
+                <CountdownTimer seconds={OTP_TIMEOUT_SECONDS} onExpire={handleOtpExpire} label="Code expires in" />
+              </div>
+
+              {devOtp && (
+                <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl">
+                  <p className="text-xs text-amber-600 dark:text-amber-400 text-center">Dev Mode - OTP: <span className="font-mono font-bold">{devOtp}</span></p>
+                </div>
+              )}
+
+              <div className="flex justify-center gap-2">
+                {otp.map((digit, i) => (
+                  <input key={i} id={`otp-${i}`} type="text" inputMode="numeric" maxLength={1} value={digit}
+                    onChange={(e) => handleOtpChange(i, e.target.value.replace(/\D/g, ""))}
+                    onKeyDown={(e) => handleOtpKeyDown(i, e)}
+                    className="w-12 h-14 text-center text-xl font-bold bg-input border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    disabled={otpExpired}
+                    data-testid={`otp-input-${i}`} />
+                ))}
+              </div>
+
+              {otpExpired && (
+                <div className="text-center">
+                  <p className="text-sm text-red-500 mb-2">Code expired!</p>
+                  <button type="button" onClick={handleResendOtp} disabled={resending}
+                    className="text-primary hover:underline flex items-center justify-center gap-2 mx-auto">
+                    {resending ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                    Resend Code
+                  </button>
+                </div>
+              )}
+
+              <button type="submit" disabled={loading || otpExpired} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg" data-testid="verify-btn">
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Verify & Complete <ChevronRight className="w-5 h-5" /></>}
+              </button>
+
+              {!otpExpired && (
+                <button type="button" onClick={handleResendOtp} disabled={resending}
+                  className="w-full py-2 text-muted-foreground hover:text-foreground flex items-center justify-center gap-2">
+                  {resending ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Didn't receive code? Resend
+                </button>
+              )}
+            </form>
+          )}
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+export default RegisterPage;

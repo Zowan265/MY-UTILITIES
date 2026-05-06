@@ -1,50 +1,90 @@
 # SmartPay Utility - Flutter App Download Script
-# Run this in PowerShell from your desired project directory
+# IMPORTANT: Run this from a normal directory (NOT System32)
+# Example: cd C:\Users\YourName\Documents then run this script
 
 $baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
 $projectName = "smartpay_utility"
 
-# Create project structure
-$folders = @(
-    "$projectName",
-    "$projectName/lib",
-    "$projectName/lib/models",
-    "$projectName/lib/providers",
-    "$projectName/lib/screens",
-    "$projectName/lib/services",
-    "$projectName/lib/utils",
-    "$projectName/lib/widgets"
-)
-
-foreach ($folder in $folders) {
-    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+# Check if running from System32 and warn user
+if ($PWD.Path -like "*System32*") {
+    Write-Host "WARNING: You are running from System32. Please change to a different directory!" -ForegroundColor Red
+    Write-Host "Run these commands first:" -ForegroundColor Yellow
+    Write-Host "  cd ~\Documents" -ForegroundColor Cyan
+    Write-Host "  # Then run this script again" -ForegroundColor Cyan
+    Write-Host ""
+    $response = Read-Host "Do you want to continue anyway in your Documents folder? (y/n)"
+    if ($response -eq 'y') {
+        Set-Location "$env:USERPROFILE\Documents"
+        Write-Host "Changed to: $PWD" -ForegroundColor Green
+    } else {
+        exit
+    }
 }
 
+Write-Host "Working directory: $PWD" -ForegroundColor Cyan
+Write-Host ""
+
+# Create project structure with full paths
+$basePath = Join-Path $PWD $projectName
+$folders = @(
+    $basePath,
+    (Join-Path $basePath "lib"),
+    (Join-Path $basePath "lib\models"),
+    (Join-Path $basePath "lib\providers"),
+    (Join-Path $basePath "lib\screens"),
+    (Join-Path $basePath "lib\services"),
+    (Join-Path $basePath "lib\utils"),
+    (Join-Path $basePath "lib\widgets")
+)
+
+Write-Host "Creating directories..." -ForegroundColor Yellow
+foreach ($folder in $folders) {
+    if (!(Test-Path $folder)) {
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+        Write-Host "  Created: $folder" -ForegroundColor Gray
+    }
+}
+
+Write-Host ""
 Write-Host "Downloading SmartPay Utility Flutter App..." -ForegroundColor Cyan
+Write-Host ""
 
-# Root files
-Invoke-WebRequest -Uri "$baseUrl/pubspec.yaml" -OutFile "$projectName/pubspec.yaml"
-Write-Host "Downloaded: pubspec.yaml" -ForegroundColor Green
+# Helper function to download files
+function Download-File {
+    param (
+        [string]$url,
+        [string]$outFile
+    )
+    try {
+        Invoke-WebRequest -Uri $url -OutFile $outFile -ErrorAction Stop
+        Write-Host "  OK: $outFile" -ForegroundColor Green
+        return $true
+    } catch {
+        Write-Host "  FAILED: $outFile - $($_.Exception.Message)" -ForegroundColor Red
+        return $false
+    }
+}
 
-Invoke-WebRequest -Uri "$baseUrl/README.md" -OutFile "$projectName/README.md"
-Write-Host "Downloaded: README.md" -ForegroundColor Green
+# Download root files
+Write-Host "[1/7] Root files..." -ForegroundColor Yellow
+Download-File "$baseUrl/pubspec.yaml" (Join-Path $basePath "pubspec.yaml")
+Download-File "$baseUrl/README.md" (Join-Path $basePath "README.md")
 
-# Main entry
-Invoke-WebRequest -Uri "$baseUrl/lib/main.dart" -OutFile "$projectName/lib/main.dart"
-Write-Host "Downloaded: lib/main.dart" -ForegroundColor Green
+# Download main entry
+Write-Host "[2/7] Main entry..." -ForegroundColor Yellow
+Download-File "$baseUrl/lib/main.dart" (Join-Path $basePath "lib\main.dart")
 
-# Models
-Invoke-WebRequest -Uri "$baseUrl/lib/models/models.dart" -OutFile "$projectName/lib/models/models.dart"
-Write-Host "Downloaded: lib/models/models.dart" -ForegroundColor Green
+# Download models
+Write-Host "[3/7] Models..." -ForegroundColor Yellow
+Download-File "$baseUrl/lib/models/models.dart" (Join-Path $basePath "lib\models\models.dart")
 
-# Providers
-Invoke-WebRequest -Uri "$baseUrl/lib/providers/auth_provider.dart" -OutFile "$projectName/lib/providers/auth_provider.dart"
-Write-Host "Downloaded: lib/providers/auth_provider.dart" -ForegroundColor Green
+# Download providers
+Write-Host "[4/7] Providers..." -ForegroundColor Yellow
+Download-File "$baseUrl/lib/providers/auth_provider.dart" (Join-Path $basePath "lib\providers\auth_provider.dart")
+Download-File "$baseUrl/lib/providers/theme_provider.dart" (Join-Path $basePath "lib\providers\theme_provider.dart")
 
-Invoke-WebRequest -Uri "$baseUrl/lib/providers/theme_provider.dart" -OutFile "$projectName/lib/providers/theme_provider.dart"
-Write-Host "Downloaded: lib/providers/theme_provider.dart" -ForegroundColor Green
-
-# Screens (All 14 screens)
+# Download screens
+Write-Host "[5/7] Screens (15 files)..." -ForegroundColor Yellow
 $screens = @(
     "buy_token_screen.dart",
     "forgot_pin_screen.dart",
@@ -64,41 +104,36 @@ $screens = @(
 )
 
 foreach ($screen in $screens) {
-    Invoke-WebRequest -Uri "$baseUrl/lib/screens/$screen" -OutFile "$projectName/lib/screens/$screen"
-    Write-Host "Downloaded: lib/screens/$screen" -ForegroundColor Green
+    Download-File "$baseUrl/lib/screens/$screen" (Join-Path $basePath "lib\screens\$screen")
 }
 
-# Services
-$services = @(
-    "api_service.dart",
-    "biometric_service.dart",
-    "location_service.dart"
-)
-
+# Download services
+Write-Host "[6/7] Services..." -ForegroundColor Yellow
+$services = @("api_service.dart", "biometric_service.dart", "location_service.dart")
 foreach ($service in $services) {
-    Invoke-WebRequest -Uri "$baseUrl/lib/services/$service" -OutFile "$projectName/lib/services/$service"
-    Write-Host "Downloaded: lib/services/$service" -ForegroundColor Green
+    Download-File "$baseUrl/lib/services/$service" (Join-Path $basePath "lib\services\$service")
 }
 
-# Utils
-Invoke-WebRequest -Uri "$baseUrl/lib/utils/theme.dart" -OutFile "$projectName/lib/utils/theme.dart"
-Write-Host "Downloaded: lib/utils/theme.dart" -ForegroundColor Green
-
-# Widgets
-Invoke-WebRequest -Uri "$baseUrl/lib/widgets/countdown_timer.dart" -OutFile "$projectName/lib/widgets/countdown_timer.dart"
-Write-Host "Downloaded: lib/widgets/countdown_timer.dart" -ForegroundColor Green
+# Download utils and widgets
+Write-Host "[7/7] Utils & Widgets..." -ForegroundColor Yellow
+Download-File "$baseUrl/lib/utils/theme.dart" (Join-Path $basePath "lib\utils\theme.dart")
+Download-File "$baseUrl/lib/widgets/countdown_timer.dart" (Join-Path $basePath "lib\widgets\countdown_timer.dart")
 
 Write-Host ""
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "Download Complete!" -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "Next steps:" -ForegroundColor Yellow
-Write-Host "1. cd $projectName" -ForegroundColor White
-Write-Host "2. flutter pub get" -ForegroundColor White
-Write-Host "3. flutter run" -ForegroundColor White
+Write-Host "Project location: $basePath" -ForegroundColor Yellow
 Write-Host ""
-Write-Host "New features included:" -ForegroundColor Cyan
-Write-Host "  - Real-time Meter Monitoring (monitoring_tab.dart)" -ForegroundColor White
-Write-Host "  - Organization Cheque Payments (organization_tab.dart)" -ForegroundColor White
-Write-Host "  - Smart Automation & AI Insights (smart_assistant_tab.dart)" -ForegroundColor White
+Write-Host "Next steps:" -ForegroundColor Yellow
+Write-Host "  1. cd $projectName" -ForegroundColor White
+Write-Host "  2. flutter pub get" -ForegroundColor White
+Write-Host "  3. flutter run" -ForegroundColor White
+Write-Host ""
+Write-Host "Features included:" -ForegroundColor Cyan
+Write-Host "  - Real-time Meter Monitoring" -ForegroundColor White
+Write-Host "  - Organization Cheque Payments" -ForegroundColor White
+Write-Host "  - Smart Automation & AI Insights" -ForegroundColor White
+Write-Host "  - Biometric Authentication" -ForegroundColor White
+Write-Host "  - Location Tagging" -ForegroundColor White
