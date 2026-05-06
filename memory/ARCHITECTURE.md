@@ -54,7 +54,7 @@ The codebase has been fully refactored from monolith to modular architecture:
 ### Extracted Modules
 ```
 /app/frontend/src/
-├── App.js                 # Main app with all pages (functional)
+├── App.js                 # Main app with router (uses extracted components)
 ├── App.css                # Global styles
 ├── contexts/
 │   ├── index.js           # Exports all contexts
@@ -65,22 +65,33 @@ The codebase has been fully refactored from monolith to modular architecture:
 │   └── translations.js    # All translations
 ├── pages/
 │   ├── index.js           # Page exports
-│   └── LoginPage.jsx      # Extracted login page
+│   ├── LoginPage.jsx      # Login page
+│   ├── RegisterPage.jsx   # Registration with OTP
+│   ├── ForgotPINPage.jsx  # PIN reset flow
+│   ├── Dashboard.jsx      # Home dashboard
+│   ├── HistoryPage.jsx    # Transaction history
+│   └── PaymentCallbackPage.jsx # Payment result
 ├── components/
+│   ├── index.js           # Component exports
 │   ├── CountdownTimer.jsx # OTP/Payment timer
 │   ├── ThemeToggle.jsx    # Light/Dark toggle
+│   ├── Layout.jsx         # App wrapper with nav
+│   ├── TransactionItem.jsx # Transaction display
+│   ├── NotificationsDropdown.jsx # Notifications
 │   └── ui/                # Shadcn components
 └── hooks/                 # Custom hooks (ready)
 ```
 
-### Pages Still in App.js (Can Be Extracted Incrementally)
-- RegisterPage, ForgotPINPage
-- Dashboard, AdminDashboard
-- BuyTokenPage, HistoryPage
-- MeterDashboard, SubscriptionDashboard
-- MonitoringDashboard, OrganizationDashboard
-- SmartDashboard, ProfilePage
-- SavedAccountsPage, PaymentCallbackPage
+### Pages Still in App.js (Can Be Extracted)
+- AdminDashboard
+- BuyTokenPage
+- MeterDashboard
+- SubscriptionDashboard
+- MonitoringDashboard
+- OrganizationDashboard
+- SmartDashboard
+- ProfilePage
+- SavedAccountsPage
 
 ---
 

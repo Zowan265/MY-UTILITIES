@@ -1,0 +1,150 @@
+/**
+ * Layout Component - Main app wrapper with sidebar and navigation
+ */
+import React, { useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
+import { 
+  Home, CreditCard, Sparkles, Gauge, Tv, Activity, Users, 
+  History, Wallet, User, Shield, Zap, LogOut, Menu 
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import NotificationsDropdown from './NotificationsDropdown';
+
+const Layout = ({ children }) => {
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const navItems = [
+    { path: "/", icon: Home, label: "Home" },
+    { path: "/buy", icon: CreditCard, label: "Buy Token" },
+    { path: "/smart", icon: Sparkles, label: "Smart" },
+    { path: "/meters", icon: Gauge, label: "Meters" },
+    { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
+    { path: "/monitoring", icon: Activity, label: "Monitoring" },
+    { path: "/organization", icon: Users, label: "Corporate" },
+    { path: "/history", icon: History, label: "History" },
+    { path: "/accounts", icon: Wallet, label: "Saved Meters" },
+    { path: "/profile", icon: User, label: "Profile" },
+  ];
+
+  if (user?.is_admin) {
+    navItems.push({ path: "/admin", icon: Shield, label: "Admin" });
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-card border-r border-border/50 flex-col">
+        <div className="p-6 border-b border-border/50">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 bg-primary/20 rounded-xl flex items-center justify-center">
+              <Zap className="w-5 h-5 text-primary" />
+            </div>
+            <div>
+              <h1 className="font-bold text-foreground">My Utilities</h1>
+              <p className="text-xs text-muted-foreground">Token Manager</p>
+            </div>
+          </div>
+        </div>
+
+        <nav className="flex-1 p-4 space-y-1">
+          {navItems.map((item) => (
+            <button key={item.path} onClick={() => navigate(item.path)}
+              className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}
+              data-testid={`nav-${item.label.toLowerCase().replace(" ", "-")}`}>
+              <item.icon className="w-5 h-5" />
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="p-4 border-t border-border/50">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center">
+                {user?.is_admin ? <Shield className="w-5 h-5 text-primary" /> : <User className="w-5 h-5 text-muted-foreground" />}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium truncate">{user?.full_name || "User"}</p>
+                <p className="text-xs text-muted-foreground truncate">{user?.phone}</p>
+              </div>
+            </div>
+            <NotificationsDropdown />
+          </div>
+          <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all" data-testid="logout-btn">
+            <LogOut className="w-4 h-4" /> Logout
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Header */}
+      <header className="md:hidden fixed top-0 left-0 right-0 h-16 bg-card/95 backdrop-blur-lg border-b border-border/50 z-40 px-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 bg-primary/20 rounded-lg flex items-center justify-center">
+            <Zap className="w-4 h-4 text-primary" />
+          </div>
+          <h1 className="font-bold">My Utilities</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <NotificationsDropdown />
+          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 hover:bg-muted rounded-lg">
+            <Menu className="w-6 h-6" />
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Menu */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="md:hidden fixed inset-0 bg-black/60 z-50" onClick={() => setMobileMenuOpen(false)}>
+            <motion.div initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", damping: 25 }}
+              className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border/50" onClick={(e) => e.stopPropagation()}>
+              <div className="p-4 border-b border-border/50">
+                <p className="font-medium">{user?.full_name || "User"}</p>
+                <p className="text-sm text-muted-foreground">{user?.phone}</p>
+                {user?.is_admin && <span className="inline-block mt-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded">Admin</span>}
+              </div>
+              <nav className="p-4 space-y-1">
+                {navItems.map((item) => (
+                  <button key={item.path} onClick={() => { navigate(item.path); setMobileMenuOpen(false); }}
+                    className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}>
+                    <item.icon className="w-5 h-5" /> {item.label}
+                  </button>
+                ))}
+              </nav>
+              <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-border/50">
+                <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-500/10 rounded-lg">
+                  <LogOut className="w-4 h-4" /> Logout
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden mobile-nav">
+        <div className="flex items-center justify-around py-2">
+          {navItems.slice(0, 5).map((item) => (
+            <button key={item.path} onClick={() => navigate(item.path)}
+              className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-all ${location.pathname === item.path ? "text-primary" : "text-muted-foreground"}`}>
+              <item.icon className="w-5 h-5" />
+              <span className="text-xs">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Main Content */}
+      <main className="md:ml-64 pt-16 md:pt-0 pb-20 md:pb-0 min-h-screen">
+        <div className="p-4 md:p-8">{children}</div>
+      </main>
+    </div>
+  );
+};
+
+export default Layout;

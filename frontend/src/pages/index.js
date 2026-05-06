@@ -4,12 +4,13 @@
 export { default as LoginPage } from './LoginPage';
 export { default as RegisterPage } from './RegisterPage';
 export { default as ForgotPINPage } from './ForgotPINPage';
+export { default as Dashboard } from './Dashboard';
+export { default as HistoryPage } from './HistoryPage';
+export { default as PaymentCallbackPage } from './PaymentCallbackPage';
 
-// The following pages are still in App.js and can be extracted incrementally:
-// - Dashboard (Home)
+// The following pages are still in App.js and can be extracted:
 // - AdminDashboard
 // - BuyTokenPage
-// - HistoryPage
 // - MeterDashboard
 // - SubscriptionDashboard
 // - MonitoringDashboard
@@ -17,4 +18,3 @@ export { default as ForgotPINPage } from './ForgotPINPage';
 // - SmartDashboard
 // - ProfilePage
 // - SavedAccountsPage
-// - PaymentCallbackPage
