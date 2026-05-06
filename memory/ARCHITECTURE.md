@@ -1,168 +1,101 @@
 # SmartPay Utility - Architecture Guide
 
 ## Overview
-This document describes the codebase architecture and provides guidance for future refactoring.
+This document describes the codebase architecture and the ongoing modular refactoring.
 
-## Current Structure (Monolith)
+## Current State (Hybrid)
 
-### Backend (`/app/backend/server.py`)
-**Size**: ~4,500 lines
-**Framework**: FastAPI + MongoDB (Motor async driver)
-
-#### Sections (Line Numbers for Reference):
-```
-Lines 1-74:     Imports & Configuration
-Lines 75-475:   Pydantic Models
-Lines 476-750:  Helper Functions (OTP, JWT, Email)
-Lines 752-860:  Seed Data (Providers, Admin)
-Lines 862-1240: Auth Endpoints
-Lines 1240-1380: Admin Endpoints
-Lines 1381-1500: Provider & Saved Account Endpoints
-Lines 1500-1880: Transaction & Payment Endpoints
-Lines 1884-2190: PayChangu Bill Payments
-Lines 2190-2245: Dashboard Endpoints
-Lines 2245-2500: Meter Monitoring Endpoints
-Lines 2506-2650: PDF Receipt Generation
-Lines 2650-2770: Push Notifications
-Lines 2771-2984: TV Subscription Monitoring
-Lines 2984-3080: Subscription Expiry Check
-Lines 3082-3350: Real-Time Meter Monitoring
-Lines 3353-3728: Organization & Cheque Payments
-Lines 3729-3913: Smart Automation APIs
-Lines 3914-4095: Group/Split Payments
-Lines 4097-4150: Trusted Beneficiaries
-Lines 4149-4305: Fraud Protection
-Lines 4308-4395: Insights Dashboard
-Lines 4396-4470: Health, Flutter & Startup
-```
-
-### Frontend (`/app/frontend/src/App.js`)
-**Size**: ~4,500 lines
-**Framework**: React 19 + Tailwind CSS
-
-#### Components (Line Numbers for Reference):
-```
-Lines 1-17:      Imports
-Lines 18-80:     CountdownTimer Component
-Lines 81-186:    Translations (EN/NY/DE)
-Lines 187-238:   Language & Theme Contexts
-Lines 239-330:   API & Auth Setup
-Lines 332-453:   LoginPage
-Lines 454-720:   RegisterPage
-Lines 721-923:   ForgotPINPage
-Lines 924-1060:  Layout (Sidebar/Header)
-Lines 1061-1196: Dashboard (Home)
-Lines 1197-1435: AdminDashboard
-Lines 1436-1846: BuyTokenPage
-Lines 1847-1940: TransactionItem & HistoryPage
-Lines 1941-2249: MeterDashboard
-Lines 2250-2579: SubscriptionDashboard
-Lines 2580-2836: RealTimeMonitoringDashboard
-Lines 2837-3279: OrganizationDashboard
-Lines 3280-3769: SmartAutomationDashboard
-Lines 3770-3895: NotificationsDropdown
-Lines 3896-4053: SavedAccountsPage & AddAccountModal
-Lines 4054-4386: ProfilePage & ThemeToggle
-Lines 4387-4491: PaymentCallbackPage
-Lines 4492-4545: App Router & ToasterWithTheme
-```
+The codebase is transitioning from a monolith to a modular architecture. Currently:
+- **Backend**: Monolith `server.py` (4470 lines) with extracted modules ready for migration
+- **Frontend**: Monolith `App.js` (4546 lines) with extracted contexts/components ready for migration
 
 ---
 
-## Target Structure (Modular - For Future Refactoring)
+## Backend Structure
 
-### Backend Structure
+### Extracted Modules (Ready for Use)
 ```
 /app/backend/
-├── server.py              # Main app entry, includes routers
 ├── models/
 │   ├── __init__.py
-│   └── schemas.py         # All Pydantic models (DONE)
+│   └── schemas.py         # All Pydantic models (400+ lines)
 ├── routes/
-│   ├── __init__.py
-│   ├── auth.py            # /api/auth/* endpoints
-│   ├── admin.py           # /api/admin/* endpoints
-│   ├── providers.py       # /api/providers/* endpoints
-│   ├── transactions.py    # /api/transactions/* endpoints
-│   ├── payments.py        # /api/paychangu/* endpoints
-│   ├── meters.py          # /api/meters/* endpoints
-│   ├── monitoring.py      # /api/monitoring/* endpoints
-│   ├── organizations.py   # /api/organizations/* endpoints
-│   ├── automation.py      # /api/automation/* endpoints
-│   ├── groups.py          # /api/groups/* endpoints
-│   ├── security.py        # /api/security/* endpoints
-│   ├── notifications.py   # /api/notifications/* endpoints
-│   ├── subscriptions.py   # /api/subscriptions/* endpoints
-│   └── insights.py        # /api/insights/* endpoints
+│   ├── __init__.py        # Exports all routers
+│   ├── auth.py            # Auth endpoints (350 lines)
+│   ├── admin.py           # Admin endpoints (120 lines)
+│   ├── providers.py       # Provider endpoints (70 lines)
+│   ├── transactions.py    # Transaction/Payment endpoints (400 lines)
+│   ├── dashboard.py       # Dashboard stats (60 lines)
+│   ├── flutter.py         # Flutter file serving (50 lines)
+│   └── health.py          # Health endpoints (20 lines)
 ├── services/
 │   ├── __init__.py
-│   ├── email_service.py   # Email sending (DONE)
-│   └── pdf_service.py     # PDF generation (DONE)
+│   ├── email_service.py   # Email sending (200 lines)
+│   └── pdf_service.py     # PDF generation (120 lines)
 └── utils/
     ├── __init__.py
-    ├── config.py          # Configuration (DONE)
-    ├── database.py        # MongoDB connection (DONE)
-    └── auth.py            # JWT/Auth helpers (DONE)
+    ├── config.py          # Configuration (40 lines)
+    ├── database.py        # MongoDB connection (10 lines)
+    └── auth.py            # JWT/Auth helpers (60 lines)
 ```
 
-### Frontend Structure
-```
-/app/frontend/src/
-├── App.js                 # Main router only
-├── App.css                # Global styles
-├── contexts/
-│   ├── AuthContext.jsx
-│   ├── ThemeContext.jsx
-│   └── LanguageContext.jsx
-├── hooks/
-│   └── useApi.js
-├── pages/
-│   ├── LoginPage.jsx
-│   ├── RegisterPage.jsx
-│   ├── ForgotPINPage.jsx
-│   ├── Dashboard.jsx
-│   ├── AdminDashboard.jsx
-│   ├── BuyTokenPage.jsx
-│   ├── HistoryPage.jsx
-│   ├── MeterDashboard.jsx
-│   ├── SubscriptionDashboard.jsx
-│   ├── MonitoringDashboard.jsx
-│   ├── OrganizationDashboard.jsx
-│   ├── SmartDashboard.jsx
-│   ├── ProfilePage.jsx
-│   ├── SavedAccountsPage.jsx
-│   └── PaymentCallbackPage.jsx
-├── components/
-│   ├── Layout.jsx
-│   ├── CountdownTimer.jsx
-│   ├── TransactionItem.jsx
-│   ├── NotificationsDropdown.jsx
-│   ├── ThemeToggle.jsx
-│   └── ui/               # Shadcn components
-└── lib/
-    └── translations.js
-```
+### Still in Monolith (`server.py`)
+The following sections remain in `server.py` and need extraction:
+- PayChangu Bill Payments (lines 1884-2186)
+- Meter Monitoring (lines 2245-2500)
+- PDF Receipt endpoint (uses extracted service)
+- Push Notifications (lines 2650-2770)
+- TV Subscription Monitoring (lines 2771-2984)
+- Real-Time Meter Monitoring (lines 3082-3350)
+- Organization & Cheque Payments (lines 3353-3728)
+- Smart Automation APIs (lines 3729-3913)
+- Group/Split Payments (lines 3914-4095)
+- Trusted Beneficiaries (lines 4097-4150)
+- Fraud Protection (lines 4149-4305)
+- Insights Dashboard (lines 4308-4395)
+- Seed Data functions
 
 ---
 
-## Refactoring Strategy
+## Frontend Structure
 
-### Phase 1: Backend (Lower Risk)
-1. Models are already extracted to `/app/backend/models/schemas.py`
-2. Utils are already extracted to `/app/backend/utils/`
-3. Services are already extracted to `/app/backend/services/`
-4. Next: Extract routes one by one, test after each extraction
+### Extracted Modules (Ready for Use)
+```
+/app/frontend/src/
+├── contexts/
+│   ├── index.js           # Exports all contexts
+│   ├── AuthContext.jsx    # Auth state management
+│   ├── ThemeContext.jsx   # Theme management
+│   └── LanguageContext.jsx # i18n management
+├── lib/
+│   └── translations.js    # EN/NY/DE translations
+├── components/
+│   ├── CountdownTimer.jsx # OTP/Payment timer
+│   ├── ThemeToggle.jsx    # Light/Dark toggle
+│   └── ui/                # Shadcn components
+└── App.js                 # Main app (still monolith)
+```
 
-### Phase 2: Frontend (Higher Risk)
-1. Extract contexts first (AuthContext, ThemeContext, LanguageContext)
-2. Extract shared components (Layout, CountdownTimer, etc.)
-3. Extract pages one by one
-4. Update imports in App.js
-
-### Testing After Each Step
-- Run `curl` tests for backend endpoints
-- Run visual tests for frontend
-- Use `testing_agent_v3_fork` after major changes
+### Components Still in `App.js` (Need Extraction)
+- LoginPage (lines 332-453)
+- RegisterPage (lines 454-720)
+- ForgotPINPage (lines 721-923)
+- Layout (lines 924-1060)
+- Dashboard (lines 1061-1196)
+- AdminDashboard (lines 1197-1435)
+- BuyTokenPage (lines 1436-1846)
+- TransactionItem (lines 1847-1908)
+- HistoryPage (lines 1909-1940)
+- MeterDashboard (lines 1941-2249)
+- SubscriptionDashboard (lines 2250-2579)
+- RealTimeMonitoringDashboard (lines 2580-2836)
+- OrganizationDashboard (lines 2837-3279)
+- SmartAutomationDashboard (lines 3280-3769)
+- NotificationsDropdown (lines 3770-3895)
+- SavedAccountsPage (lines 3896-3982)
+- AddAccountModal (lines 3983-4053)
+- ProfilePage (lines 4054-4361)
+- PaymentCallbackPage (lines 4387-4491)
 
 ---
 

@@ -1,0 +1,377 @@
+"""
+Authentication Routes
+"""
+import hashlib
+import uuid
+import logging
+from datetime import datetime, timezone, timedelta
+from fastapi import APIRouter, HTTPException, Depends
+
+from ..models.schemas import (
+    LoginRequest, RegisterRequest, OTPVerify, ForgotPINRequest, 
+    ResetPINRequest, PINSetup, TokenResponse, UserResponse
+)
+from ..utils.database import db
+from ..utils.auth import get_current_user, create_jwt_token, generate_otp
+from ..utils.config import OTP_TIMEOUT_MINUTES
+from ..services.email_service import send_otp_email
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+def normalize_identifier(identifier: str) -> tuple:
+    """Normalize email or phone and return (type, normalized_value)"""
+    identifier = identifier.strip().lower()
+    
+    if "@" in identifier:
+        return ("email", identifier)
+    
+    phone = identifier.replace(" ", "").replace("-", "")
+    if not phone.startswith("+"):
+        phone = "+265" + phone.lstrip("0")
+    return ("phone", phone)
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(request: LoginRequest):
+    """Login with email/phone and PIN"""
+    id_type, identifier = normalize_identifier(request.identifier)
+    
+    if id_type == "email":
+        user = await db.users.find_one({"email": identifier}, {"_id": 0})
+    else:
+        user = await db.users.find_one({"phone": identifier}, {"_id": 0})
+    
+    if not user:
+        raise HTTPException(status_code=404, detail="Account not found. Please create an account first.")
+    
+    if not user.get("pin_hash"):
+        raise HTTPException(status_code=400, detail="PIN not set. Please reset your PIN.")
+    
+    pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
+    
+    if pin_hash != user.get("pin_hash"):
+        raise HTTPException(status_code=401, detail="Invalid PIN. Please try again.")
+    
+    token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), user.get("is_admin", False))
+    
+    return TokenResponse(
+        access_token=token,
+        user=UserResponse(**{k: v for k, v in user.items() if k != "pin_hash"})
+    )
+
+
+@router.post("/register")
+async def register(request: RegisterRequest):
+    """Register a new user account"""
+    if not request.email and not request.phone:
+        raise HTTPException(status_code=400, detail="Email or phone number is required")
+    
+    if not request.full_name or len(request.full_name.strip()) < 2:
+        raise HTTPException(status_code=400, detail="Full name is required")
+    
+    if not request.pin or len(request.pin) < 4 or len(request.pin) > 6:
+        raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
+    
+    if not request.pin.isdigit():
+        raise HTTPException(status_code=400, detail="PIN must contain only numbers")
+    
+    email = request.email.strip().lower() if request.email else None
+    phone = None
+    if request.phone:
+        _, phone = normalize_identifier(request.phone)
+    
+    if email:
+        existing = await db.users.find_one({"email": email})
+        if existing:
+            raise HTTPException(status_code=400, detail="An account with this email already exists")
+    
+    if phone:
+        existing = await db.users.find_one({"phone": phone})
+        if existing:
+            raise HTTPException(status_code=400, detail="An account with this phone number already exists")
+    
+    otp_code = generate_otp()
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
+    
+    identifier = email or phone
+    
+    await db.otp_codes.update_one(
+        {"identifier": identifier},
+        {"$set": {
+            "identifier": identifier,
+            "code": otp_code,
+            "purpose": "register",
+            "expires_at": expires_at.isoformat(),
+            "verified": False,
+            "user_data": {
+                "email": email,
+                "phone": phone,
+                "full_name": request.full_name.strip(),
+                "pin": request.pin
+            },
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }},
+        upsert=True
+    )
+    
+    logger.info(f"Registration OTP for {identifier}: {otp_code}")
+    
+    email_sent = False
+    if email:
+        email_sent = send_otp_email(email, otp_code, "registration")
+        if email_sent:
+            logger.info(f"OTP email sent successfully to {email}")
+    
+    response = {
+        "success": True,
+        "message": f"Verification code sent to {identifier}",
+        "identifier": identifier,
+        "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
+        "email_sent": email_sent
+    }
+    
+    if not email_sent:
+        response["dev_otp"] = otp_code
+    
+    return response
+
+
+@router.get("/otp-status/{identifier}")
+async def get_otp_status(identifier: str):
+    """Get OTP status and remaining time"""
+    id_type, normalized = normalize_identifier(identifier)
+    
+    otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0})
+    
+    if not otp_record:
+        return {"active": False, "message": "No OTP found"}
+    
+    expires_at = datetime.fromisoformat(otp_record["expires_at"])
+    now = datetime.now(timezone.utc)
+    
+    if now > expires_at:
+        return {"active": False, "expired": True, "message": "OTP expired"}
+    
+    remaining_seconds = int((expires_at - now).total_seconds())
+    
+    return {
+        "active": True,
+        "remaining_seconds": remaining_seconds,
+        "expires_at": otp_record["expires_at"]
+    }
+
+
+@router.post("/resend-otp")
+async def resend_otp(identifier: str):
+    """Resend OTP for registration or reset"""
+    id_type, normalized = normalize_identifier(identifier)
+    
+    otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0})
+    
+    if not otp_record:
+        raise HTTPException(status_code=400, detail="No pending verification found. Please start again.")
+    
+    new_otp = generate_otp()
+    new_expires = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
+    
+    await db.otp_codes.update_one(
+        {"identifier": normalized},
+        {"$set": {
+            "code": new_otp,
+            "expires_at": new_expires.isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    logger.info(f"Resent OTP for {normalized}: {new_otp}")
+    
+    return {
+        "success": True,
+        "message": "New verification code sent",
+        "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
+        "dev_otp": new_otp
+    }
+
+
+@router.post("/verify-registration", response_model=TokenResponse)
+async def verify_registration(request: OTPVerify):
+    """Verify OTP and complete registration"""
+    id_type, identifier = normalize_identifier(request.identifier)
+    
+    otp_record = await db.otp_codes.find_one({"identifier": identifier}, {"_id": 0})
+    
+    if not otp_record:
+        raise HTTPException(status_code=400, detail="No verification code found. Please register again.")
+    
+    if otp_record.get("purpose") != "register":
+        raise HTTPException(status_code=400, detail="Invalid verification code")
+    
+    expires_at = datetime.fromisoformat(otp_record["expires_at"])
+    if datetime.now(timezone.utc) > expires_at:
+        raise HTTPException(status_code=400, detail="Verification code expired. Please register again.")
+    
+    if otp_record["code"] != request.code:
+        raise HTTPException(status_code=400, detail="Invalid verification code")
+    
+    user_data = otp_record.get("user_data", {})
+    
+    pin_hash = hashlib.sha256(user_data["pin"].encode()).hexdigest()
+    
+    user = {
+        "id": str(uuid.uuid4()),
+        "email": user_data.get("email"),
+        "phone": user_data.get("phone"),
+        "full_name": user_data.get("full_name", ""),
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "is_verified": True,
+        "is_admin": False,
+        "pin_hash": pin_hash
+    }
+    
+    await db.users.insert_one(user)
+    await db.otp_codes.delete_one({"identifier": identifier})
+    
+    token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), False)
+    
+    return TokenResponse(
+        access_token=token,
+        user=UserResponse(**{k: v for k, v in user.items() if k != "pin_hash"})
+    )
+
+
+@router.post("/forgot-pin")
+async def forgot_pin(request: ForgotPINRequest):
+    """Send OTP to reset PIN"""
+    id_type, identifier = normalize_identifier(request.identifier)
+    
+    if id_type == "email":
+        user = await db.users.find_one({"email": identifier}, {"_id": 0})
+    else:
+        user = await db.users.find_one({"phone": identifier}, {"_id": 0})
+    
+    if not user:
+        raise HTTPException(status_code=404, detail="Account not found")
+    
+    otp_code = generate_otp()
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
+    
+    await db.otp_codes.update_one(
+        {"identifier": identifier},
+        {"$set": {
+            "identifier": identifier,
+            "code": otp_code,
+            "purpose": "reset_pin",
+            "expires_at": expires_at.isoformat(),
+            "verified": False,
+            "user_id": user["id"],
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }},
+        upsert=True
+    )
+    
+    logger.info(f"Reset PIN OTP for {identifier}: {otp_code}")
+    
+    email_sent = False
+    if user.get("email"):
+        email_sent = send_otp_email(user["email"], otp_code, "password_reset")
+        if email_sent:
+            logger.info(f"Reset PIN OTP email sent to {user['email']}")
+    
+    response = {
+        "success": True,
+        "message": f"Reset code sent to {identifier}",
+        "identifier": identifier
+    }
+    
+    if not email_sent:
+        response["dev_otp"] = otp_code
+    
+    return response
+
+
+@router.post("/reset-pin", response_model=TokenResponse)
+async def reset_pin(request: ResetPINRequest):
+    """Reset PIN with OTP verification"""
+    id_type, identifier = normalize_identifier(request.identifier)
+    
+    if not request.new_pin or len(request.new_pin) < 4 or len(request.new_pin) > 6:
+        raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
+    
+    if not request.new_pin.isdigit():
+        raise HTTPException(status_code=400, detail="PIN must contain only numbers")
+    
+    otp_record = await db.otp_codes.find_one({"identifier": identifier}, {"_id": 0})
+    
+    if not otp_record or otp_record.get("purpose") != "reset_pin":
+        raise HTTPException(status_code=400, detail="No reset code found. Please request a new one.")
+    
+    expires_at = datetime.fromisoformat(otp_record["expires_at"])
+    if datetime.now(timezone.utc) > expires_at:
+        raise HTTPException(status_code=400, detail="Reset code expired. Please request a new one.")
+    
+    if otp_record["code"] != request.code:
+        raise HTTPException(status_code=400, detail="Invalid reset code")
+    
+    pin_hash = hashlib.sha256(request.new_pin.encode()).hexdigest()
+    
+    await db.users.update_one(
+        {"id": otp_record["user_id"]},
+        {"$set": {"pin_hash": pin_hash}}
+    )
+    
+    await db.otp_codes.delete_one({"identifier": identifier})
+    
+    user = await db.users.find_one({"id": otp_record["user_id"]}, {"_id": 0})
+    token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), user.get("is_admin", False))
+    
+    return TokenResponse(
+        access_token=token,
+        user=UserResponse(**{k: v for k, v in user.items() if k != "pin_hash"})
+    )
+
+
+@router.post("/set-pin")
+async def set_pin(request: PINSetup, current_user: dict = Depends(get_current_user)):
+    """Set or update PIN for logged in user"""
+    if len(request.pin) < 4 or len(request.pin) > 6:
+        raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
+    
+    if not request.pin.isdigit():
+        raise HTTPException(status_code=400, detail="PIN must contain only numbers")
+    
+    pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
+    
+    await db.users.update_one(
+        {"id": current_user["id"]},
+        {"$set": {"pin_hash": pin_hash}}
+    )
+    
+    return {"success": True, "message": "PIN updated successfully"}
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(current_user: dict = Depends(get_current_user)):
+    """Get current user info"""
+    return UserResponse(**current_user)
+
+
+@router.put("/profile")
+async def update_profile(
+    full_name: str = None,
+    email: str = None,
+    current_user: dict = Depends(get_current_user)
+):
+    """Update user profile"""
+    update_data = {}
+    if full_name:
+        update_data["full_name"] = full_name
+    if email:
+        update_data["email"] = email.strip().lower()
+    
+    if update_data:
+        await db.users.update_one({"id": current_user["id"]}, {"$set": update_data})
+    
+    updated_user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0})
+    return UserResponse(**{k: v for k, v in updated_user.items() if k != "pin_hash"})
