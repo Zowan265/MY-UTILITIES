@@ -148,35 +148,38 @@ class ApiService {
   static final List<Map<String, dynamic>> _demoTransactions = [
     {
       'id': 'txn_001',
+      'user_id': 'demo_user_001',
       'provider_code': 'ESCOM_PREPAID',
-      'provider_name': 'ESCOM Prepaid',
+      'account_number': '04123456789',
       'amount': 5000.0,
       'status': 'completed',
       'reference': 'ESP123456789',
-      'meter_number': '04123456789',
       'token': '1234-5678-9012-3456-7890',
+      'customer_name': 'Demo Customer',
       'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
     },
     {
       'id': 'txn_002',
+      'user_id': 'demo_user_001',
       'provider_code': 'WATERBOARD_PREPAID',
-      'provider_name': 'Water Board Prepaid',
+      'account_number': '12345678',
       'amount': 3500.0,
       'status': 'completed',
       'reference': 'WBP987654321',
-      'meter_number': '12345678',
       'token': '9876-5432-1098-7654-3210',
+      'customer_name': 'Demo Customer',
       'created_at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
     },
     {
       'id': 'txn_003',
+      'user_id': 'demo_user_001',
       'provider_code': 'DSTV',
-      'provider_name': 'DStv Subscription',
+      'account_number': '1234567890',
       'amount': 15000.0,
       'status': 'completed',
       'reference': 'DSTV456789123',
-      'smartcard_number': '1234567890',
-      'package': 'Compact Plus',
+      'package_name': 'Compact Plus',
+      'customer_name': 'Demo Customer',
       'created_at': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
     },
   ];
@@ -184,17 +187,19 @@ class ApiService {
   static final List<Map<String, dynamic>> _demoSavedAccounts = [
     {
       'id': 'acc_001',
+      'user_id': 'demo_user_001',
       'nickname': 'Home Electricity',
       'provider_code': 'ESCOM_PREPAID',
       'account_number': '04123456789',
-      'location_tag': 'Area 49, Lilongwe',
+      'customer_name': 'Demo Customer',
     },
     {
       'id': 'acc_002',
+      'user_id': 'demo_user_001',
       'nickname': 'Office Water',
       'provider_code': 'WATERBOARD_PREPAID',
       'account_number': '12345678',
-      'location_tag': 'City Center, Blantyre',
+      'customer_name': 'Demo Customer',
     },
   ];
   
@@ -428,13 +433,13 @@ class ApiService {
     if (offlineMode) {
       await Future.delayed(const Duration(milliseconds: 300));
       return [
-        Provider(code: 'ESCOM_PREPAID', name: 'ESCOM Prepaid', category: 'electricity', icon: 'bolt', requiresMeter: true),
-        Provider(code: 'ESCOM_POSTPAID', name: 'ESCOM Postpaid', category: 'electricity', icon: 'bolt', requiresMeter: true),
-        Provider(code: 'WATERBOARD_PREPAID', name: 'Water Board Prepaid', category: 'water', icon: 'water_drop', requiresMeter: true),
-        Provider(code: 'WATERBOARD_POSTPAID', name: 'Water Board Postpaid', category: 'water', icon: 'water_drop', requiresMeter: true),
-        Provider(code: 'DSTV', name: 'DStv', category: 'tv', icon: 'tv', requiresMeter: false),
-        Provider(code: 'GOTV', name: 'GOtv', category: 'tv', icon: 'tv', requiresMeter: false),
-        Provider(code: 'STARTIMES', name: 'StarTimes', category: 'tv', icon: 'tv', requiresMeter: false),
+        Provider(code: 'ESCOM_PREPAID', name: 'ESCOM Prepaid', type: 'electricity', icon: 'bolt'),
+        Provider(code: 'ESCOM_POSTPAID', name: 'ESCOM Postpaid', type: 'electricity', icon: 'bolt'),
+        Provider(code: 'WATERBOARD_PREPAID', name: 'Water Board Prepaid', type: 'water', icon: 'water_drop'),
+        Provider(code: 'WATERBOARD_POSTPAID', name: 'Water Board Postpaid', type: 'water', icon: 'water_drop'),
+        Provider(code: 'DSTV', name: 'DStv', type: 'tv', icon: 'tv'),
+        Provider(code: 'GOTV', name: 'GOtv', type: 'tv', icon: 'tv'),
+        Provider(code: 'STARTIMES', name: 'StarTimes', type: 'tv', icon: 'tv'),
       ];
     }
     
@@ -460,18 +465,18 @@ class ApiService {
       await Future.delayed(const Duration(milliseconds: 300));
       if (providerCode == 'DSTV') {
         return [
-          TvPackage(code: 'DSTV_ACCESS', name: 'DStv Access', price: 4500, duration: 30),
-          TvPackage(code: 'DSTV_FAMILY', name: 'DStv Family', price: 9500, duration: 30),
-          TvPackage(code: 'DSTV_COMPACT', name: 'DStv Compact', price: 15000, duration: 30),
-          TvPackage(code: 'DSTV_COMPACT_PLUS', name: 'DStv Compact Plus', price: 22000, duration: 30),
-          TvPackage(code: 'DSTV_PREMIUM', name: 'DStv Premium', price: 35000, duration: 30),
+          TvPackage(id: 'DSTV_ACCESS', providerCode: 'DSTV', name: 'DStv Access', price: 4500),
+          TvPackage(id: 'DSTV_FAMILY', providerCode: 'DSTV', name: 'DStv Family', price: 9500),
+          TvPackage(id: 'DSTV_COMPACT', providerCode: 'DSTV', name: 'DStv Compact', price: 15000),
+          TvPackage(id: 'DSTV_COMPACT_PLUS', providerCode: 'DSTV', name: 'DStv Compact Plus', price: 22000),
+          TvPackage(id: 'DSTV_PREMIUM', providerCode: 'DSTV', name: 'DStv Premium', price: 35000),
         ];
       } else if (providerCode == 'GOTV') {
         return [
-          TvPackage(code: 'GOTV_LITE', name: 'GOtv Lite', price: 1500, duration: 30),
-          TvPackage(code: 'GOTV_VALUE', name: 'GOtv Value', price: 3500, duration: 30),
-          TvPackage(code: 'GOTV_PLUS', name: 'GOtv Plus', price: 6500, duration: 30),
-          TvPackage(code: 'GOTV_MAX', name: 'GOtv Max', price: 9000, duration: 30),
+          TvPackage(id: 'GOTV_LITE', providerCode: 'GOTV', name: 'GOtv Lite', price: 1500),
+          TvPackage(id: 'GOTV_VALUE', providerCode: 'GOTV', name: 'GOtv Value', price: 3500),
+          TvPackage(id: 'GOTV_PLUS', providerCode: 'GOTV', name: 'GOtv Plus', price: 6500),
+          TvPackage(id: 'GOTV_MAX', providerCode: 'GOTV', name: 'GOtv Max', price: 9000),
         ];
       }
       return [];
@@ -591,11 +596,13 @@ class ApiService {
         'success': true,
         'transaction': Transaction.fromJson({
           'id': txnId,
+          'user_id': 'demo_user_001',
           'provider_code': providerCode,
+          'account_number': accountNumber,
           'amount': amount,
           'status': 'pending',
           'reference': 'DEMO${DateTime.now().millisecondsSinceEpoch}',
-          'meter_number': accountNumber,
+          'customer_name': 'Demo Customer',
           'created_at': DateTime.now().toIso8601String(),
         }),
         'paymentTimeoutSeconds': paymentTimeoutSeconds,
