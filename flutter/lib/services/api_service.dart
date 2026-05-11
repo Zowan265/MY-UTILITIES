@@ -6,11 +6,31 @@ import '../models/models.dart';
 
 class ApiService {
   // ========== CONFIGURATION ==========
-  // Change this URL to your backend server
-  // For local testing: 'http://10.0.2.2:8001/api' (Android emulator)
-  // For local testing: 'http://localhost:8001/api' (iOS simulator)
-  // For production: Your actual backend URL
-  static const String baseUrl = 'https://smartpay-utility.preview.emergentagent.com/api';
+  // API Mode Configuration
+  // Set to true for offline/demo testing without a backend server
+  static const bool offlineMode = true;
+  
+  // Set to true to use local backend (your PC running the server)
+  static const bool useLocalBackend = false;
+  
+  // Your PC's local IP address (find with ipconfig on Windows)
+  // Use this when testing on a real Android device connected to same WiFi
+  static const String localPcIp = '192.168.1.100'; // Change this to your PC's IP
+  
+  // URL Configuration
+  static const String _productionUrl = 'https://smartpay-utility.preview.emergentagent.com/api';
+  static const String _emulatorUrl = 'http://10.0.2.2:8001/api';  // Android emulator -> host PC
+  static const String _localDeviceUrl = 'http://192.168.1.100:8001/api'; // Real device -> PC (update IP)
+  
+  // Automatically select the right URL
+  static String get baseUrl {
+    if (offlineMode) return _productionUrl; // Won't be used in offline mode
+    if (useLocalBackend) {
+      // Check if running on emulator or real device
+      return _emulatorUrl; // Use _localDeviceUrl for real devices
+    }
+    return _productionUrl;
+  }
   
   // Timeout durations (in seconds)
   static const int otpTimeoutSeconds = 120;     // 2 minutes
@@ -115,8 +135,116 @@ class ApiService {
     return null;
   }
   
+  // ========== OFFLINE DEMO DATA ==========
+  static final Map<String, dynamic> _demoUser = {
+    'id': 'demo_user_001',
+    'full_name': 'Demo User',
+    'phone': '0999123456',
+    'email': 'demo@smartpay.mw',
+    'is_admin': false,
+    'created_at': DateTime.now().toIso8601String(),
+  };
+  
+  static final List<Map<String, dynamic>> _demoTransactions = [
+    {
+      'id': 'txn_001',
+      'provider_code': 'ESCOM_PREPAID',
+      'provider_name': 'ESCOM Prepaid',
+      'amount': 5000.0,
+      'status': 'completed',
+      'reference': 'ESP123456789',
+      'meter_number': '04123456789',
+      'token': '1234-5678-9012-3456-7890',
+      'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+    },
+    {
+      'id': 'txn_002',
+      'provider_code': 'WATERBOARD_PREPAID',
+      'provider_name': 'Water Board Prepaid',
+      'amount': 3500.0,
+      'status': 'completed',
+      'reference': 'WBP987654321',
+      'meter_number': '12345678',
+      'token': '9876-5432-1098-7654-3210',
+      'created_at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
+    },
+    {
+      'id': 'txn_003',
+      'provider_code': 'DSTV',
+      'provider_name': 'DStv Subscription',
+      'amount': 15000.0,
+      'status': 'completed',
+      'reference': 'DSTV456789123',
+      'smartcard_number': '1234567890',
+      'package': 'Compact Plus',
+      'created_at': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
+    },
+  ];
+  
+  static final List<Map<String, dynamic>> _demoSavedAccounts = [
+    {
+      'id': 'acc_001',
+      'nickname': 'Home Electricity',
+      'provider_code': 'ESCOM_PREPAID',
+      'account_number': '04123456789',
+      'location_tag': 'Area 49, Lilongwe',
+    },
+    {
+      'id': 'acc_002',
+      'nickname': 'Office Water',
+      'provider_code': 'WATERBOARD_PREPAID',
+      'account_number': '12345678',
+      'location_tag': 'City Center, Blantyre',
+    },
+  ];
+  
+  static final List<Map<String, dynamic>> _demoMeters = [
+    {
+      'meter_number': '04123456789',
+      'provider_code': 'ESCOM_PREPAID',
+      'nickname': 'Home Meter',
+      'current_balance': 125.5,
+      'average_daily_usage': 12.3,
+      'last_reading': DateTime.now().subtract(const Duration(hours: 1)).toIso8601String(),
+      'status': 'normal',
+    },
+    {
+      'meter_number': '12345678',
+      'provider_code': 'WATERBOARD_PREPAID',
+      'nickname': 'Office Water',
+      'current_balance': 45.2,
+      'average_daily_usage': 5.1,
+      'last_reading': DateTime.now().subtract(const Duration(hours: 3)).toIso8601String(),
+      'status': 'low_balance',
+    },
+  ];
+  
+  static final Map<String, dynamic> _demoInsights = {
+    'total_spent_this_month': 23500.0,
+    'average_monthly': 21000.0,
+    'trend': 'up',
+    'trend_percentage': 11.9,
+    'by_category': {
+      'electricity': 12000.0,
+      'water': 6500.0,
+      'tv': 5000.0,
+    },
+    'prediction_next_month': 24500.0,
+  };
+
   // ========== AUTHENTICATION ==========
   static Future<Map<String, dynamic>> login(String identifier, String pin) async {
+    // OFFLINE MODE: Accept demo credentials
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500)); // Simulate network
+      if ((identifier == '0999123456' || identifier == 'demo@smartpay.mw') && pin == '1234') {
+        final user = User.fromJson(_demoUser);
+        await _saveAuth('demo_token_${DateTime.now().millisecondsSinceEpoch}', user);
+        return {'success': true, 'user': user};
+      }
+      return {'success': false, 'error': 'Invalid credentials. Use phone: 0999123456, PIN: 1234'};
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/auth/login'),
@@ -144,6 +272,18 @@ class ApiService {
     String? phone,
     String? email,
   }) async {
+    // OFFLINE MODE: Simulate registration
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {
+        'success': true,
+        'message': 'Demo registration successful',
+        'identifier': phone ?? email ?? 'demo_user',
+        'devOtp': '123456',
+        'expiresInSeconds': otpTimeoutSeconds,
+      };
+    }
+    
     try {
       final body = <String, dynamic>{
         'full_name': fullName,
@@ -177,6 +317,17 @@ class ApiService {
   }
   
   static Future<Map<String, dynamic>> verifyRegistration(String identifier, String code) async {
+    // OFFLINE MODE: Accept any OTP
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (code == '123456') {
+        final user = User.fromJson(_demoUser);
+        await _saveAuth('demo_token_${DateTime.now().millisecondsSinceEpoch}', user);
+        return {'success': true, 'user': user};
+      }
+      return {'success': false, 'error': 'Invalid OTP. Use: 123456'};
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/auth/verify-registration'),
@@ -273,6 +424,20 @@ class ApiService {
   
   // ========== PROVIDERS ==========
   static Future<List<Provider>> getProviders() async {
+    // OFFLINE MODE: Return demo providers
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        Provider(code: 'ESCOM_PREPAID', name: 'ESCOM Prepaid', category: 'electricity', icon: 'bolt', requiresMeter: true),
+        Provider(code: 'ESCOM_POSTPAID', name: 'ESCOM Postpaid', category: 'electricity', icon: 'bolt', requiresMeter: true),
+        Provider(code: 'WATERBOARD_PREPAID', name: 'Water Board Prepaid', category: 'water', icon: 'water_drop', requiresMeter: true),
+        Provider(code: 'WATERBOARD_POSTPAID', name: 'Water Board Postpaid', category: 'water', icon: 'water_drop', requiresMeter: true),
+        Provider(code: 'DSTV', name: 'DStv', category: 'tv', icon: 'tv', requiresMeter: false),
+        Provider(code: 'GOTV', name: 'GOtv', category: 'tv', icon: 'tv', requiresMeter: false),
+        Provider(code: 'STARTIMES', name: 'StarTimes', category: 'tv', icon: 'tv', requiresMeter: false),
+      ];
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/providers'),
@@ -290,6 +455,28 @@ class ApiService {
   }
   
   static Future<List<TvPackage>> getTvPackages(String providerCode) async {
+    // OFFLINE MODE: Return demo TV packages
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (providerCode == 'DSTV') {
+        return [
+          TvPackage(code: 'DSTV_ACCESS', name: 'DStv Access', price: 4500, duration: 30),
+          TvPackage(code: 'DSTV_FAMILY', name: 'DStv Family', price: 9500, duration: 30),
+          TvPackage(code: 'DSTV_COMPACT', name: 'DStv Compact', price: 15000, duration: 30),
+          TvPackage(code: 'DSTV_COMPACT_PLUS', name: 'DStv Compact Plus', price: 22000, duration: 30),
+          TvPackage(code: 'DSTV_PREMIUM', name: 'DStv Premium', price: 35000, duration: 30),
+        ];
+      } else if (providerCode == 'GOTV') {
+        return [
+          TvPackage(code: 'GOTV_LITE', name: 'GOtv Lite', price: 1500, duration: 30),
+          TvPackage(code: 'GOTV_VALUE', name: 'GOtv Value', price: 3500, duration: 30),
+          TvPackage(code: 'GOTV_PLUS', name: 'GOtv Plus', price: 6500, duration: 30),
+          TvPackage(code: 'GOTV_MAX', name: 'GOtv Max', price: 9000, duration: 30),
+        ];
+      }
+      return [];
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/tv-packages/$providerCode'),
@@ -308,6 +495,12 @@ class ApiService {
   
   // ========== TRANSACTIONS ==========
   static Future<List<Transaction>> getTransactions() async {
+    // OFFLINE MODE: Return demo transactions
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return _demoTransactions.map((t) => Transaction.fromJson(t)).toList();
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/transactions'),
@@ -325,6 +518,20 @@ class ApiService {
   }
   
   static Future<Map<String, dynamic>> getStats() async {
+    // OFFLINE MODE: Return demo stats
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'total_transactions': 47,
+        'total_amount': 156000.0,
+        'this_month': 23500.0,
+        'last_month': 21000.0,
+        'pending': 0,
+        'completed': 47,
+        'failed': 2,
+      };
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/stats'),
@@ -342,6 +549,17 @@ class ApiService {
   
   // ========== METER VALIDATION (PayChangu) ==========
   static Future<Map<String, dynamic>> validateMeter(String providerCode, String meterNumber) async {
+    // OFFLINE MODE: Simulate meter validation
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {
+        'valid': true,
+        'customer_name': 'Demo Customer',
+        'address': 'Area 49, Lilongwe',
+        'meter_type': providerCode.contains('PREPAID') ? 'Prepaid' : 'Postpaid',
+      };
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/paychangu/validate'),
@@ -365,6 +583,25 @@ class ApiService {
     required double amount,
     String? packageName,
   }) async {
+    // OFFLINE MODE: Create demo transaction
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      final txnId = 'demo_txn_${DateTime.now().millisecondsSinceEpoch}';
+      return {
+        'success': true,
+        'transaction': Transaction.fromJson({
+          'id': txnId,
+          'provider_code': providerCode,
+          'amount': amount,
+          'status': 'pending',
+          'reference': 'DEMO${DateTime.now().millisecondsSinceEpoch}',
+          'meter_number': accountNumber,
+          'created_at': DateTime.now().toIso8601String(),
+        }),
+        'paymentTimeoutSeconds': paymentTimeoutSeconds,
+      };
+    }
+    
     try {
       final body = <String, dynamic>{
         'provider_code': providerCode,
@@ -396,6 +633,18 @@ class ApiService {
   }
   
   static Future<Map<String, dynamic>> initiatePayment(String transactionId) async {
+    // OFFLINE MODE: Simulate payment success
+    if (offlineMode) {
+      await Future.delayed(const Duration(seconds: 1));
+      return {
+        'success': true,
+        'checkoutUrl': null, // No URL needed in demo
+        'status': 'completed',
+        'token': '${_generateDemoToken()}-${_generateDemoToken()}-${_generateDemoToken()}-${_generateDemoToken()}',
+        'reference': 'DEMO${DateTime.now().millisecondsSinceEpoch}',
+      };
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/payments/initiate?transaction_id=$transactionId'),
@@ -420,7 +669,22 @@ class ApiService {
     }
   }
   
+  // Helper to generate demo tokens
+  static String _generateDemoToken() {
+    final chars = '0123456789';
+    return List.generate(4, (i) => chars[(DateTime.now().microsecond + i * 7) % chars.length]).join();
+  }
+  
   static Future<Map<String, dynamic>> getPaymentStatus(String transactionId) async {
+    // OFFLINE MODE: Always return completed
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'status': 'completed',
+        'token': '1234-5678-9012-3456',
+      };
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/payments/status/$transactionId'),
@@ -435,6 +699,12 @@ class ApiService {
   
   // ========== SAVED ACCOUNTS ==========
   static Future<List<SavedAccount>> getSavedAccounts() async {
+    // OFFLINE MODE: Return demo saved accounts
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return _demoSavedAccounts.map((a) => SavedAccount.fromJson(a)).toList();
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/saved-accounts'),
@@ -471,6 +741,22 @@ class ApiService {
 
   // ========== REAL-TIME MONITORING ==========
   static Future<Map<String, dynamic>> getMonitoringDashboard() async {
+    // OFFLINE MODE: Return demo monitoring data
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'meters': _demoMeters,
+        'alerts': [
+          {'id': 'alert_001', 'type': 'low_balance', 'meter_number': '12345678', 'message': 'Water meter balance low', 'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String()},
+        ],
+        'summary': {
+          'total_meters': 2,
+          'active_alerts': 1,
+          'average_usage': 8.7,
+        },
+      };
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/monitoring/dashboard'),
@@ -487,6 +773,24 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getMeterHistory(String meterNumber, String providerCode, String period) async {
+    // OFFLINE MODE: Return demo history
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      final readings = List.generate(7, (i) => {
+        'date': DateTime.now().subtract(Duration(days: i)).toIso8601String(),
+        'reading': 100 - (i * 12.5),
+        'usage': 12.5,
+      });
+      return {
+        'readings': readings,
+        'statistics': {
+          'average_daily': 12.5,
+          'total_period': 87.5,
+          'trend': 'stable',
+        },
+      };
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/monitoring/meters/$meterNumber/history?provider_code=$providerCode&period=$period'),
@@ -503,6 +807,12 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> createMeterAlert(String meterNumber, String alertType, double threshold) async {
+    // OFFLINE MODE: Simulate alert creation
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {'success': true, 'message': 'Alert created successfully'};
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/monitoring/alerts?meter_number=$meterNumber&alert_type=$alertType&threshold=$threshold'),
@@ -517,6 +827,14 @@ class ApiService {
 
   // ========== ORGANIZATION / CHEQUE PAYMENTS ==========
   static Future<List<dynamic>> getMyOrganizations() async {
+    // OFFLINE MODE: Return demo organizations
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'id': 'org_001', 'name': 'Demo Company Ltd', 'type': 'business', 'role': 'admin', 'members': 5},
+      ];
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/organizations/my'),
@@ -533,6 +851,22 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getOrganizationDetails(String orgId) async {
+    // OFFLINE MODE: Return demo organization details
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'id': orgId,
+        'name': 'Demo Company Ltd',
+        'type': 'business',
+        'members': [
+          {'name': 'Admin User', 'role': 'admin', 'email': 'admin@demo.com'},
+          {'name': 'Staff User', 'role': 'member', 'email': 'staff@demo.com'},
+        ],
+        'pending_payments': [],
+        'balance': 50000.0,
+      };
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/organizations/$orgId'),
@@ -549,6 +883,12 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> registerOrganization(Map<String, dynamic> data) async {
+    // OFFLINE MODE: Simulate organization registration
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {'success': true, 'id': 'org_demo_${DateTime.now().millisecondsSinceEpoch}', 'message': 'Organization registered'};
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/organizations/register'),
@@ -592,6 +932,14 @@ class ApiService {
 
   // ========== SMART AUTOMATION ==========
   static Future<List<dynamic>> getAutoPayRules() async {
+    // OFFLINE MODE: Return demo auto-pay rules
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'id': 'rule_001', 'meter_number': '04123456789', 'provider_code': 'ESCOM_PREPAID', 'threshold': 50.0, 'amount': 5000.0, 'enabled': true, 'last_triggered': null},
+      ];
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/automation/auto-pay-rules'),
@@ -605,6 +953,12 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> toggleAutoPayRule(String ruleId) async {
+    // OFFLINE MODE: Simulate toggle
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {'success': true, 'enabled': true};
+    }
+    
     try {
       final response = await http.put(
         Uri.parse('$baseUrl/automation/auto-pay-rules/$ruleId/toggle'),
@@ -617,6 +971,12 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getInsightsDashboard() async {
+    // OFFLINE MODE: Return demo insights
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return _demoInsights;
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/insights/dashboard'),
@@ -631,6 +991,14 @@ class ApiService {
 
   // ========== PAYMENT GROUPS ==========
   static Future<List<dynamic>> getPaymentGroups() async {
+    // OFFLINE MODE: Return demo groups
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'id': 'grp_001', 'name': 'Family Utilities', 'member_count': 3, 'total_contribution': 15000.0},
+      ];
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/groups'),
@@ -645,6 +1013,14 @@ class ApiService {
 
   // ========== TRUSTED BENEFICIARIES ==========
   static Future<List<dynamic>> getTrustedBeneficiaries() async {
+    // OFFLINE MODE: Return demo beneficiaries
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'id': 'ben_001', 'meter_number': '04123456789', 'provider_code': 'ESCOM_PREPAID', 'nickname': 'Mom\'s House', 'is_verified': true},
+      ];
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/beneficiaries'),
@@ -658,6 +1034,12 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> addTrustedBeneficiary(String meterNumber, String providerCode, String nickname) async {
+    // OFFLINE MODE: Simulate adding beneficiary
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {'success': true, 'id': 'ben_demo_${DateTime.now().millisecondsSinceEpoch}'};
+    }
+    
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/beneficiaries?meter_number=$meterNumber&provider_code=$providerCode&nickname=$nickname'),
@@ -682,6 +1064,12 @@ class ApiService {
 
   // ========== FRAUD PROTECTION ==========
   static Future<List<dynamic>> getFraudAlerts() async {
+    // OFFLINE MODE: Return demo fraud alerts
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return []; // No alerts in demo mode
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/security/fraud-alerts'),
@@ -695,6 +1083,17 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getSecuritySettings() async {
+    // OFFLINE MODE: Return demo security settings
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'two_factor_enabled': false,
+        'biometric_enabled': true,
+        'transaction_limit': 100000.0,
+        'notifications_enabled': true,
+      };
+    }
+    
     try {
       final response = await http.get(
         Uri.parse('$baseUrl/security/settings'),

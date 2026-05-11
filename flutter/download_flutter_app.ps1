@@ -1,6 +1,10 @@
 # SmartPay Utility - Flutter App Download Script
 # IMPORTANT: Run this from a normal directory (NOT System32)
 # Example: cd C:\Users\YourName\Documents then run this script
+#
+# OFFLINE MODE: The app is configured with offlineMode = true
+# This allows testing without connecting to the backend server
+# Demo credentials: Phone: 0999123456, PIN: 1234
 
 $baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
 $projectName = "smartpay_utility"
@@ -126,10 +130,21 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "Project location: $basePath" -ForegroundColor Yellow
 Write-Host ""
+Write-Host "OFFLINE MODE ENABLED" -ForegroundColor Magenta
+Write-Host "Demo credentials:" -ForegroundColor Yellow
+Write-Host "  Phone: 0999123456" -ForegroundColor White
+Write-Host "  PIN: 1234" -ForegroundColor White
+Write-Host "  OTP: 123456 (for registration)" -ForegroundColor White
+Write-Host ""
 Write-Host "Next steps:" -ForegroundColor Yellow
 Write-Host "  1. cd $projectName" -ForegroundColor White
-Write-Host "  2. flutter pub get" -ForegroundColor White
-Write-Host "  3. flutter run" -ForegroundColor White
+Write-Host "  2. flutter create ." -ForegroundColor White
+Write-Host "  3. flutter pub get" -ForegroundColor White
+Write-Host "  4. flutter run" -ForegroundColor White
+Write-Host ""
+Write-Host "To switch to ONLINE mode later:" -ForegroundColor Cyan
+Write-Host "  Edit lib/services/api_service.dart" -ForegroundColor White
+Write-Host "  Set: static const bool offlineMode = false;" -ForegroundColor White
 Write-Host ""
 Write-Host "Features included:" -ForegroundColor Cyan
 Write-Host "  - Real-time Meter Monitoring" -ForegroundColor White
@@ -137,3 +152,4 @@ Write-Host "  - Organization Cheque Payments" -ForegroundColor White
 Write-Host "  - Smart Automation & AI Insights" -ForegroundColor White
 Write-Host "  - Biometric Authentication" -ForegroundColor White
 Write-Host "  - Location Tagging" -ForegroundColor White
+Write-Host "  - OFFLINE Demo Mode" -ForegroundColor Magenta
