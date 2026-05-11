@@ -1112,4 +1112,77 @@ class ApiService {
       return {};
     }
   }
+
+  // ========== NOTIFICATIONS ==========
+  static Future<List<Map<String, dynamic>>> getNotifications() async {
+    // OFFLINE MODE: Return demo notifications
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {
+          'id': 'notif_001',
+          'title': 'Payment Successful!',
+          'message': 'Your ESCOM payment of MWK 5,000 was successful. Your token is ready!',
+          'type': 'payment_success',
+          'read': false,
+          'data': {
+            'transaction_id': 'demo_txn_001',
+            'token': '1234567890123456789',
+            'amount': 5000.0,
+            'provider_code': 'ESCOM_PREPAID',
+          },
+          'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+        },
+      ];
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/notifications'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(jsonDecode(response.body));
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<void> markNotificationRead(String notificationId) async {
+    if (offlineMode) return;
+    
+    try {
+      await http.put(
+        Uri.parse('$baseUrl/notifications/$notificationId/read'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  static Future<int> getUnreadNotificationCount() async {
+    if (offlineMode) return 1;
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/notifications/unread-count'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return data['count'] ?? 0;
+      }
+      return 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  // ========== RECEIPTS ==========
+  static String getReceiptUrl(String transactionId) {
+    return '$baseUrl/transactions/$transactionId/receipt';
+  }
 }

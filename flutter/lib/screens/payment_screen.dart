@@ -198,15 +198,48 @@ class _PaymentScreenState extends State<PaymentScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    TextButton.icon(
-                      onPressed: () {
-                        Clipboard.setData(ClipboardData(text: _token!));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('Token copied!')),
-                        );
-                      },
-                      icon: const Icon(Icons.copy, size: 18),
-                      label: const Text('Copy Token'),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: _token!));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Token copied!')),
+                            );
+                          },
+                          icon: const Icon(Icons.copy, size: 18),
+                          label: const Text('Copy'),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final url = ApiService.getReceiptUrl(widget.transaction.id);
+                            final uri = Uri.parse(url);
+                            if (await canLaunchUrl(uri)) {
+                              await launchUrl(uri, mode: LaunchMode.externalApplication);
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('Could not open PDF')),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.download, size: 18),
+                          label: const Text('PDF'),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final shareText = 'My ${widget.provider.name} token: $_token\nAmount: MWK ${NumberFormat('#,###').format(widget.transaction.amount)}\nAccount: ${widget.transaction.accountNumber}';
+                            Clipboard.setData(ClipboardData(text: shareText));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Token details copied for sharing!')),
+                            );
+                          },
+                          icon: const Icon(Icons.share, size: 18),
+                          label: const Text('Share'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

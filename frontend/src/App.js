@@ -3911,6 +3911,38 @@ const NotificationsDropdown = () => {
                           {notification.title}
                         </p>
                         <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{notification.message}</p>
+                        
+                        {/* Show token prominently for payment success */}
+                        {notification.type === "payment_success" && notification.data?.token && (
+                          <div className="mt-2 p-2 bg-emerald-500/10 rounded-lg border border-emerald-500/20">
+                            <p className="text-xs text-muted-foreground">Your Token:</p>
+                            <p className="font-mono text-sm font-bold text-emerald-500 break-all select-all">
+                              {notification.data.token}
+                            </p>
+                            <div className="flex gap-2 mt-2">
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigator.clipboard.writeText(notification.data.token);
+                                  toast.success("Token copied!");
+                                }}
+                                className="flex items-center gap-1 px-2 py-1 text-xs bg-emerald-500/20 text-emerald-500 rounded hover:bg-emerald-500/30"
+                              >
+                                <Copy className="w-3 h-3" /> Copy
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  window.open(`${api.defaults.baseURL}/transactions/${notification.data.transaction_id}/receipt`, '_blank');
+                                }}
+                                className="flex items-center gap-1 px-2 py-1 text-xs bg-blue-500/20 text-blue-500 rounded hover:bg-blue-500/30"
+                              >
+                                <Download className="w-3 h-3" /> PDF
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        
                         <p className="text-xs text-muted-foreground mt-1">
                           {new Date(notification.created_at).toLocaleDateString()}
                         </p>
@@ -4495,9 +4527,21 @@ const PaymentCallbackPage = () => {
               <div className="token-card rounded-2xl p-6 space-y-4">
                 <p className="text-sm text-muted-foreground">Your Token</p>
                 <p className="token-value">{transaction.token}</p>
-                <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium flex items-center justify-center gap-2">
-                  <Copy className="w-4 h-4" /> Copy Token
-                </button>
+                <div className="grid grid-cols-2 gap-3">
+                  <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="py-3 bg-muted rounded-xl font-medium flex items-center justify-center gap-2">
+                    <Copy className="w-4 h-4" /> Copy Token
+                  </button>
+                  <button onClick={() => window.open(`${API}/transactions/${transaction.id}/receipt`, '_blank')} className="py-3 bg-primary/20 text-primary rounded-xl font-medium flex items-center justify-center gap-2">
+                    <Download className="w-4 h-4" /> Download PDF
+                  </button>
+                </div>
+                {transaction.provider_code && (
+                  <div className="text-xs text-muted-foreground mt-2 space-y-1">
+                    <p>Provider: {transaction.provider_code}</p>
+                    <p>Account: {transaction.account_number}</p>
+                    <p>Amount: MWK {transaction.amount?.toLocaleString()}</p>
+                  </div>
+                )}
               </div>
             )}
             <button onClick={() => navigate(user ? "/" : "/login")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium">{user ? "Go to Dashboard" : "Login"}</button>

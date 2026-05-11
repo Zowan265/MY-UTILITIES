@@ -2018,14 +2018,38 @@ async def payment_return_get(
         status_lower = status.lower()
         if status_lower in ["successful", "success", "completed"]:
             if tx["status"] == "pending":
+                token = generate_token()
                 update_data = {
                     "status": "success",
-                    "token": generate_token(),
+                    "token": token,
                     "token_units": round(tx["amount"] / 50, 2),
                     "completed_at": datetime.now(timezone.utc).isoformat()
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
                 tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
+                
+                # Create success notification with token
+                provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+                provider_name = provider["name"] if provider else tx["provider_code"]
+                await create_notification(
+                    user_id=tx["user_id"],
+                    title="Payment Successful!",
+                    message=f"Your {provider_name} payment of MWK {tx['amount']:,.0f} was successful. Your token is ready!",
+                    notification_type="payment_success",
+                    data={
+                        "transaction_id": tx["id"],
+                        "reference": tx["reference"],
+                        "provider_code": tx["provider_code"],
+                        "provider_name": provider_name,
+                        "amount": tx["amount"],
+                        "token": token,
+                        "token_units": update_data["token_units"],
+                        "account_number": tx["account_number"]
+                    }
+                )
+                
+                # Auto-save meter number
+                await save_meter_number(tx["user_id"], tx, provider)
     
     frontend_url = os.environ.get('FRONTEND_URL')
     if not frontend_url:
@@ -2071,14 +2095,38 @@ async def payment_return_post(request: Request):
         status_lower = status.lower()
         if status_lower in ["successful", "success", "completed"]:
             if tx["status"] == "pending":
+                token = generate_token()
                 update_data = {
                     "status": "success",
-                    "token": generate_token(),
+                    "token": token,
                     "token_units": round(tx["amount"] / 50, 2),
                     "completed_at": datetime.now(timezone.utc).isoformat()
                 }
                 await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
                 tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
+                
+                # Create success notification with token
+                provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+                provider_name = provider["name"] if provider else tx["provider_code"]
+                await create_notification(
+                    user_id=tx["user_id"],
+                    title="Payment Successful!",
+                    message=f"Your {provider_name} payment of MWK {tx['amount']:,.0f} was successful. Your token is ready!",
+                    notification_type="payment_success",
+                    data={
+                        "transaction_id": tx["id"],
+                        "reference": tx["reference"],
+                        "provider_code": tx["provider_code"],
+                        "provider_name": provider_name,
+                        "amount": tx["amount"],
+                        "token": token,
+                        "token_units": update_data["token_units"],
+                        "account_number": tx["account_number"]
+                    }
+                )
+                
+                # Auto-save meter number
+                await save_meter_number(tx["user_id"], tx, provider)
     
     frontend_url = os.environ.get('FRONTEND_URL')
     if not frontend_url:
