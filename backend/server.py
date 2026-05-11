@@ -4407,7 +4407,7 @@ async def get_flutter_file(file_path: str):
     from fastapi.responses import PlainTextResponse
     
     # Security: Only allow specific file extensions
-    allowed_extensions = ['.dart', '.yaml', '.yml']
+    allowed_extensions = ['.dart', '.yaml', '.yml', '.ps1', '.md']
     if not any(file_path.endswith(ext) for ext in allowed_extensions):
         raise HTTPException(status_code=400, detail="Invalid file type")
     
