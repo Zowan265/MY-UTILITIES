@@ -1378,6 +1378,87 @@ async def toggle_user_admin(
     
     return {"success": True, "user_id": user_id, "is_admin": new_admin_status}
 
+@api_router.post("/admin/transactions/{transaction_id}/complete")
+async def admin_complete_transaction(
+    transaction_id: str,
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Manually complete a stuck/pending transaction (admin only)"""
+    tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    if tx["status"] == "success":
+        return {
+            "success": True,
+            "message": "Transaction already completed",
+            "transaction_id": transaction_id,
+            "token": tx.get("token"),
+            "status": tx["status"]
+        }
+    
+    # Generate token and mark as success
+    token = generate_token()
+    token_units = round(tx["amount"] / 50, 2)
+    
+    update_data = {
+        "status": "success",
+        "token": token,
+        "token_units": token_units,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "manually_completed": True,
+        "completed_by": admin_user["id"]
+    }
+    
+    await db.transactions.update_one({"id": transaction_id}, {"$set": update_data})
+    
+    logger.info(f"Admin {admin_user['id']} manually completed transaction {transaction_id}")
+    
+    return {
+        "success": True,
+        "message": "Transaction completed successfully",
+        "transaction_id": transaction_id,
+        "token": token,
+        "token_units": token_units,
+        "status": "success"
+    }
+
+@api_router.post("/admin/transactions/complete-all-pending")
+async def admin_complete_all_pending(
+    admin_user: dict = Depends(get_admin_user)
+):
+    """Complete all pending transactions (admin only)"""
+    pending_txs = await db.transactions.find({"status": "pending"}, {"_id": 0}).to_list(100)
+    
+    completed = []
+    for tx in pending_txs:
+        token = generate_token()
+        token_units = round(tx["amount"] / 50, 2)
+        
+        update_data = {
+            "status": "success",
+            "token": token,
+            "token_units": token_units,
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "manually_completed": True,
+            "completed_by": admin_user["id"]
+        }
+        
+        await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+        completed.append({
+            "transaction_id": tx["id"],
+            "reference": tx.get("reference"),
+            "token": token
+        })
+    
+    logger.info(f"Admin {admin_user['id']} completed {len(completed)} pending transactions")
+    
+    return {
+        "success": True,
+        "message": f"Completed {len(completed)} pending transactions",
+        "completed": completed
+    }
+
 # ============== PROVIDER ENDPOINTS ==============
 
 @api_router.get("/providers", response_model=List[Provider])
@@ -1558,6 +1639,103 @@ async def get_payment_status(
         "remaining_seconds": remaining_seconds,
         "is_expired": is_expired,
         "payment_expires_at": payment_expires_at
+    }
+
+@api_router.post("/payments/retry/{transaction_id}")
+async def retry_payment(
+    transaction_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """Retry/refresh a pending payment - generates token if payment was successful on PayChangu"""
+    tx = await db.transactions.find_one(
+        {"id": transaction_id, "user_id": current_user["id"]},
+        {"_id": 0}
+    )
+    
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    
+    # If already successful, return the token
+    if tx["status"] == "success":
+        return {
+            "success": True,
+            "status": "success",
+            "token": tx.get("token"),
+            "token_units": tx.get("token_units"),
+            "message": "Transaction already completed"
+        }
+    
+    # If pending, check with PayChangu or generate token (for demo mode)
+    if tx["status"] == "pending":
+        if DEMO_MODE or not PAYCHANGU_SECRET_KEY:
+            # Demo mode - auto-complete after retry
+            token = generate_token()
+            token_units = round(tx["amount"] / 50, 2)
+            
+            update_data = {
+                "status": "success",
+                "token": token,
+                "token_units": token_units,
+                "completed_at": datetime.now(timezone.utc).isoformat(),
+                "demo_mode": True
+            }
+            
+            await db.transactions.update_one({"id": transaction_id}, {"$set": update_data})
+            
+            return {
+                "success": True,
+                "status": "success",
+                "token": token,
+                "token_units": token_units,
+                "message": "Payment completed (Demo Mode)"
+            }
+        else:
+            # Try to verify with PayChangu
+            try:
+                async with httpx.AsyncClient() as http_client:
+                    response = await http_client.get(
+                        f"{PAYCHANGU_BASE_URL}/verify-payment/{tx.get('reference')}",
+                        headers={"Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}"},
+                        timeout=30.0
+                    )
+                    
+                    if response.status_code == 200:
+                        data = response.json()
+                        status = data.get("data", {}).get("status", "").lower()
+                        
+                        if status in ["successful", "success", "completed"]:
+                            token = generate_token()
+                            token_units = round(tx["amount"] / 50, 2)
+                            
+                            update_data = {
+                                "status": "success",
+                                "token": token,
+                                "token_units": token_units,
+                                "completed_at": datetime.now(timezone.utc).isoformat()
+                            }
+                            
+                            await db.transactions.update_one({"id": transaction_id}, {"$set": update_data})
+                            
+                            return {
+                                "success": True,
+                                "status": "success",
+                                "token": token,
+                                "token_units": token_units,
+                                "message": "Payment verified and completed"
+                            }
+            except Exception as e:
+                logger.error(f"Error verifying payment: {e}")
+            
+            return {
+                "success": False,
+                "status": "pending",
+                "message": "Payment still pending. Please wait or contact support."
+            }
+    
+    return {
+        "success": False,
+        "status": tx["status"],
+        "message": f"Transaction is {tx['status']}"
     }
 
 @api_router.get("/payments/initiate")
