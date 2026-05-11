@@ -1395,7 +1395,25 @@ const AdminDashboard = () => {
 
       {activeTab === "transactions" && (
         <div className="bg-card border border-border/50 rounded-xl p-6">
-          <h3 className="font-semibold mb-4">Recent Transactions</h3>
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="font-semibold">Recent Transactions</h3>
+            <button
+              onClick={async () => {
+                if (window.confirm("Complete ALL pending transactions? This will generate tokens for all pending payments.")) {
+                  try {
+                    const res = await api.post("/admin/transactions/complete-all-pending");
+                    toast.success(`Completed ${res.data.completed?.length || 0} transactions`);
+                    fetchAnalytics();
+                  } catch (error) {
+                    toast.error("Failed to complete transactions");
+                  }
+                }
+              }}
+              className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/20 text-emerald-500 rounded-lg hover:bg-emerald-500/30 text-sm"
+            >
+              <CheckCircle className="w-4 h-4" /> Complete All Pending
+            </button>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
@@ -1405,6 +1423,7 @@ const AdminDashboard = () => {
                   <th className="text-left py-3 px-4 text-muted-foreground font-medium">Amount</th>
                   <th className="text-left py-3 px-4 text-muted-foreground font-medium">Status</th>
                   <th className="text-left py-3 px-4 text-muted-foreground font-medium">Date</th>
+                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -1421,6 +1440,28 @@ const AdminDashboard = () => {
                       }`}>{tx.status}</span>
                     </td>
                     <td className="py-3 px-4 text-muted-foreground">{new Date(tx.created_at).toLocaleString()}</td>
+                    <td className="py-3 px-4">
+                      {tx.status === "pending" ? (
+                        <button
+                          onClick={async () => {
+                            try {
+                              const res = await api.post(`/admin/transactions/${tx.id}/complete`);
+                              toast.success(`Token generated: ${res.data.token}`);
+                              fetchAnalytics();
+                            } catch (error) {
+                              toast.error("Failed to complete transaction");
+                            }
+                          }}
+                          className="flex items-center gap-1 px-2 py-1 bg-emerald-500/20 text-emerald-500 rounded hover:bg-emerald-500/30 text-xs"
+                        >
+                          <CheckCircle className="w-3 h-3" /> Complete
+                        </button>
+                      ) : tx.status === "success" && tx.token ? (
+                        <span className="text-xs font-mono text-muted-foreground">{tx.token?.slice(0, 10)}...</span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
