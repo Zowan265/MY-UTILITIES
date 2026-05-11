@@ -960,7 +960,7 @@ const Layout = ({ children }) => {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
           {navItems.map((item) => (
             <button key={item.path} onClick={() => navigate(item.path)}
               className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}
@@ -971,7 +971,7 @@ const Layout = ({ children }) => {
           ))}
         </nav>
 
-        <div className="p-4 border-t border-border/50">
+        <div className="p-4 border-t border-border/50 flex-shrink-0">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center">
@@ -1012,13 +1012,13 @@ const Layout = ({ children }) => {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="md:hidden fixed inset-0 bg-black/60 z-50" onClick={() => setMobileMenuOpen(false)}>
             <motion.div initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", damping: 25 }}
-              className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border/50" onClick={(e) => e.stopPropagation()}>
-              <div className="p-4 border-b border-border/50">
+              className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border/50 flex flex-col" onClick={(e) => e.stopPropagation()}>
+              <div className="p-4 border-b border-border/50 flex-shrink-0">
                 <p className="font-medium">{user?.full_name || "User"}</p>
                 <p className="text-sm text-muted-foreground">{user?.phone}</p>
                 {user?.is_admin && <span className="inline-block mt-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded">Admin</span>}
               </div>
-              <nav className="p-4 space-y-1">
+              <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
                 {navItems.map((item) => (
                   <button key={item.path} onClick={() => { navigate(item.path); setMobileMenuOpen(false); }}
                     className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}>
@@ -1026,7 +1026,7 @@ const Layout = ({ children }) => {
                   </button>
                 ))}
               </nav>
-              <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-border/50">
+              <div className="p-4 border-t border-border/50 flex-shrink-0">
                 <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-500/10 rounded-lg">
                   <LogOut className="w-4 h-4" /> Logout
                 </button>
