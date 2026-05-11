@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/location_service.dart';
 import '../models/models.dart' as models;
 import '../utils/theme.dart';
 import 'payment_screen.dart';
@@ -36,6 +37,8 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   models.TvPackage? _selectedPackage;
   Position? _currentPosition;
   String? _locationAddress;
+  String? _locationCity;
+  String? _locationCountry;
   String? _error;
 
   @override
@@ -61,54 +64,151 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     setState(() => _loadingLocation = true);
 
     try {
-      // Check if location services are enabled
-      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-      if (!serviceEnabled) {
-        setState(() {
-          _loadingLocation = false;
-          _locationAddress = 'Location services disabled';
-        });
-        return;
-      }
-
-      // Check and request permissions
-      LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-        if (permission == LocationPermission.denied) {
-          setState(() {
-            _loadingLocation = false;
-            _locationAddress = 'Location permission denied';
-          });
-          return;
-        }
-      }
-
-      if (permission == LocationPermission.deniedForever) {
-        setState(() {
-          _loadingLocation = false;
-          _locationAddress = 'Location permanently denied';
-        });
-        return;
-      }
-
-      // Get current position with platform-specific settings
-      final position = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.medium,
-        timeLimit: const Duration(seconds: 10),
+      // Use the enhanced LocationService with global support
+      final result = await LocationService.getCurrentPosition(
+        accuracy: LocationAccuracy.medium,
+        timeout: const Duration(seconds: 30),
+        includeAddress: true, // Get address from coordinates
       );
 
-      setState(() {
-        _currentPosition = position;
-        _locationAddress = 'Lat: ${position.latitude.toStringAsFixed(4)}, '
-            'Long: ${position.longitude.toStringAsFixed(4)}';
-        _loadingLocation = false;
-      });
+      if (mounted) {
+        if (result.success && result.position != null) {
+          setState(() {
+            _currentPosition = result.position;
+            _locationCity = result.city;
+            _locationCountry = result.country;
+            // Show city, country if available, otherwise coordinates
+            if (result.city != null && result.city!.isNotEmpty) {
+              _locationAddress = result.locationString;
+            } else if (result.address != null) {
+              // Truncate long addresses
+              _locationAddress = result.address!.length > 50 
+                  ? '${result.address!.substring(0, 50)}...'
+                  : result.address;
+            } else {
+              _locationAddress = LocationService.formatPositionShort(result.position!);
+            }
+            _loadingLocation = false;
+          });
+        } else {
+          setState(() {
+            _loadingLocation = false;
+            _locationAddress = result.error ?? 'Could not get location';
+          });
+          
+          // Show option to open settings if permission denied
+          if (result.errorType == LocationErrorType.permissionDenied) {
+            _showLocationPermissionDialog();
+          } else if (result.errorType == LocationErrorType.serviceDisabled) {
+            _showLocationServiceDialog();
+          }
+        }
+      }
     } catch (e) {
-      setState(() {
-        _loadingLocation = false;
-        _locationAddress = 'Could not get location';
-      });
+      if (mounted) {
+        setState(() {
+          _loadingLocation = false;
+          _locationAddress = 'Could not get location';
+        });
+      }
+    }
+  }
+
+  void _showLocationPermissionDialog() {
+    final isIOS = Platform.isIOS;
+    
+    if (isIOS) {
+      showCupertinoDialog(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('Location Permission'),
+          content: const Text('Location permission is required to tag your purchase location. Please enable it in Settings.'),
+          actions: [
+            CupertinoDialogAction(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              child: const Text('Open Settings'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                LocationService.openAppSettings();
+              },
+            ),
+          ],
+        ),
+      );
+    } else {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Location Permission'),
+          content: const Text('Location permission is required to tag your purchase location. Please enable it in Settings.'),
+          actions: [
+            TextButton(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            TextButton(
+              child: const Text('Open Settings'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                LocationService.openAppSettings();
+              },
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  void _showLocationServiceDialog() {
+    final isIOS = Platform.isIOS;
+    
+    if (isIOS) {
+      showCupertinoDialog(
+        context: context,
+        builder: (ctx) => CupertinoAlertDialog(
+          title: const Text('Location Services Disabled'),
+          content: const Text('Please enable Location Services to tag your purchase location.'),
+          actions: [
+            CupertinoDialogAction(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            CupertinoDialogAction(
+              isDefaultAction: true,
+              child: const Text('Open Settings'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                LocationService.openLocationSettings();
+              },
+            ),
+          ],
+        ),
+      );
+    } else {
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Location Services Disabled'),
+          content: const Text('Please enable Location Services to tag your purchase location.'),
+          actions: [
+            TextButton(
+              child: const Text('Cancel'),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            TextButton(
+              child: const Text('Open Settings'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                LocationService.openLocationSettings();
+              },
+            ),
+          ],
+        ),
+      );
     }
   }
 
