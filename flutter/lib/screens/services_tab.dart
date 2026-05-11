@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
@@ -22,6 +24,7 @@ class _ServicesTabState extends State<ServicesTab> {
   }
 
   Future<void> _loadProviders() async {
+    setState(() => _loading = true);
     final providers = await ApiService.getProviders();
     if (mounted) {
       setState(() {
@@ -31,77 +34,134 @@ class _ServicesTabState extends State<ServicesTab> {
     }
   }
 
+  void _navigateToProvider(Provider provider) {
+    Navigator.push(
+      context,
+      Platform.isIOS
+          ? CupertinoPageRoute(builder: (_) => BuyTokenScreen(provider: provider))
+          : MaterialPageRoute(builder: (_) => BuyTokenScreen(provider: provider)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isIOS = Platform.isIOS;
+    
     final electricity = _providers.where((p) => p.type == 'electricity').toList();
     final water = _providers.where((p) => p.type == 'water').toList();
     final tv = _providers.where((p) => p.type == 'tv').toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Services'),
-      ),
+      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      appBar: isIOS
+          ? CupertinoNavigationBar(
+              middle: const Text('Services'),
+              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+            ) as PreferredSizeWidget?
+          : AppBar(
+              title: const Text('Services'),
+              centerTitle: false,
+              elevation: 0,
+            ),
       body: RefreshIndicator(
         onRefresh: _loadProviders,
+        color: AppColors.primary,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  _buildSection('Electricity', Icons.bolt, AppColors.electricity, electricity),
+                  // Electricity Section
+                  _buildSection(
+                    'Electricity',
+                    'Buy prepaid or pay postpaid electricity',
+                    Icons.bolt,
+                    AppColors.electricity,
+                    electricity,
+                    isDark,
+                  ),
                   const SizedBox(height: 24),
-                  _buildSection('Water', Icons.water_drop, AppColors.water, water),
+                  
+                  // Water Section
+                  _buildSection(
+                    'Water',
+                    'Pay water bills and buy prepaid tokens',
+                    Icons.water_drop,
+                    AppColors.water,
+                    water,
+                    isDark,
+                  ),
                   const SizedBox(height: 24),
-                  _buildSection('TV & Internet', Icons.tv, AppColors.tv, tv),
+                  
+                  // TV & Internet Section
+                  _buildSection(
+                    'TV & Internet',
+                    'Subscribe to DStv, GOtv, StarTimes & more',
+                    Icons.tv,
+                    AppColors.tv,
+                    tv,
+                    isDark,
+                  ),
+                  const SizedBox(height: 24),
+                  
+                  // Additional Services
+                  _buildComingSoonSection(isDark),
                 ],
               ),
       ),
     );
   }
 
-  Widget _buildSection(String title, IconData icon, Color color, List<Provider> providers) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
+  Widget _buildSection(
+    String title,
+    String subtitle,
+    IconData icon,
+    Color color,
+    List<Provider> providers,
+    bool isDark,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: color.withAlpha(26),
-                borderRadius: BorderRadius.circular(10),
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: color, size: 20),
+              child: Icon(icon, color: color, size: 24),
             ),
             const SizedBox(width: 12),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : Colors.black87,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         if (providers.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.cardDark : AppColors.cardLight,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: isDark ? AppColors.borderDark : AppColors.borderLight,
-              ),
-            ),
-            child: Text(
-              'No providers available',
-              style: TextStyle(
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-          )
+          _buildEmptyState('No ${title.toLowerCase()} providers available', isDark)
         else
           GridView.builder(
             shrinkWrap: true,
@@ -110,38 +170,35 @@ class _ServicesTabState extends State<ServicesTab> {
               crossAxisCount: 2,
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
-              childAspectRatio: 1.3,
+              childAspectRatio: 1.4,
             ),
             itemCount: providers.length,
             itemBuilder: (context, index) {
-              return _buildProviderCard(providers[index], icon, color);
+              return _buildProviderCard(providers[index], icon, color, isDark);
             },
           ),
       ],
     );
   }
 
-  Widget _buildProviderCard(Provider provider, IconData icon, Color color) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    return InkWell(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => BuyTokenScreen(provider: provider),
-          ),
-        );
-      },
-      borderRadius: BorderRadius.circular(16),
+  Widget _buildProviderCard(Provider provider, IconData icon, Color color, bool isDark) {
+    return GestureDetector(
+      onTap: () => _navigateToProvider(provider),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : AppColors.cardLight,
+          color: isDark ? AppColors.cardDark : Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            color: isDark ? AppColors.borderDark : Colors.grey.shade200,
           ),
+          boxShadow: isDark ? [] : [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -149,7 +206,7 @@ class _ServicesTabState extends State<ServicesTab> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: color.withAlpha(26),
+                color: color.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(icon, color: color, size: 28),
@@ -157,16 +214,108 @@ class _ServicesTabState extends State<ServicesTab> {
             const SizedBox(height: 12),
             Text(
               provider.name,
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 14,
+                color: isDark ? Colors.white : Colors.black87,
               ),
               textAlign: TextAlign.center,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.green.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Text(
+                'Available',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Colors.green,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(String message, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.cardDark : Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
+        ),
+      ),
+      child: Center(
+        child: Text(
+          message,
+          style: TextStyle(
+            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComingSoonSection(bool isDark) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            AppColors.primary.withOpacity(0.1),
+            AppColors.secondary.withOpacity(0.1),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppColors.primary.withOpacity(0.2),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(Icons.rocket_launch, color: AppColors.primary, size: 28),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'More Services Coming Soon!',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Airtime, Data, School fees & more',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

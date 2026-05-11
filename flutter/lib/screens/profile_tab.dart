@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
@@ -42,14 +44,21 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isIOS = Platform.isIOS;
     final authProvider = Provider.of<AuthProvider>(context);
     final themeProvider = Provider.of<ThemeProvider>(context);
     final user = authProvider.user;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Profile'),
-      ),
+      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      appBar: isIOS
+          ? CupertinoNavigationBar(
+              middle: const Text('Profile'),
+              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+            ) as PreferredSizeWidget?
+          : AppBar(
+              title: const Text('Profile'),
+            ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

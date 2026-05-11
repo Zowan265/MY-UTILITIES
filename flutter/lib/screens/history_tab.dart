@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
@@ -41,25 +43,32 @@ class _HistoryTabState extends State<HistoryTab> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isIOS = Platform.isIOS;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Transaction History'),
-        actions: [
-          PopupMenuButton<String>(
-            icon: const Icon(Icons.filter_list),
-            onSelected: (value) => setState(() => _filter = value),
-            itemBuilder: (context) => [
-              const PopupMenuItem(value: 'all', child: Text('All')),
-              const PopupMenuItem(value: 'completed', child: Text('Completed')),
-              const PopupMenuItem(value: 'pending', child: Text('Pending')),
-              const PopupMenuItem(value: 'failed', child: Text('Failed')),
-            ],
-          ),
-        ],
-      ),
+      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      appBar: isIOS
+          ? CupertinoNavigationBar(
+              middle: const Text('Transaction History'),
+              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+              trailing: CupertinoButton(
+                padding: EdgeInsets.zero,
+                child: const Icon(CupertinoIcons.line_horizontal_3_decrease),
+                onPressed: () => _showFilterSheet(context, isIOS),
+              ),
+            ) as PreferredSizeWidget?
+          : AppBar(
+              title: const Text('Transaction History'),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.filter_list),
+                  onPressed: () => _showFilterSheet(context, isIOS),
+                ),
+              ],
+            ),
       body: RefreshIndicator(
         onRefresh: _loadTransactions,
+        color: AppColors.primary,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _filteredTransactions.isEmpty
@@ -73,6 +82,83 @@ class _HistoryTabState extends State<HistoryTab> {
                   ),
       ),
     );
+  }
+  
+  void _showFilterSheet(BuildContext context, bool isIOS) {
+    if (isIOS) {
+      showCupertinoModalPopup(
+        context: context,
+        builder: (_) => CupertinoActionSheet(
+          title: const Text('Filter Transactions'),
+          actions: [
+            CupertinoActionSheetAction(
+              onPressed: () { setState(() => _filter = 'all'); Navigator.pop(context); },
+              child: Text('All', style: TextStyle(color: _filter == 'all' ? AppColors.primary : null)),
+            ),
+            CupertinoActionSheetAction(
+              onPressed: () { setState(() => _filter = 'completed'); Navigator.pop(context); },
+              child: Text('Completed', style: TextStyle(color: _filter == 'completed' ? AppColors.primary : null)),
+            ),
+            CupertinoActionSheetAction(
+              onPressed: () { setState(() => _filter = 'pending'); Navigator.pop(context); },
+              child: Text('Pending', style: TextStyle(color: _filter == 'pending' ? AppColors.primary : null)),
+            ),
+            CupertinoActionSheetAction(
+              onPressed: () { setState(() => _filter = 'failed'); Navigator.pop(context); },
+              child: Text('Failed', style: TextStyle(color: _filter == 'failed' ? AppColors.primary : null)),
+            ),
+          ],
+          cancelButton: CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ),
+      );
+    } else {
+      showModalBottomSheet(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (_) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(height: 16),
+              const Text('Filter Transactions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              ListTile(
+                leading: Icon(Icons.all_inclusive, color: _filter == 'all' ? AppColors.primary : null),
+                title: const Text('All'),
+                trailing: _filter == 'all' ? Icon(Icons.check, color: AppColors.primary) : null,
+                onTap: () { setState(() => _filter = 'all'); Navigator.pop(context); },
+              ),
+              ListTile(
+                leading: Icon(Icons.check_circle, color: _filter == 'completed' ? Colors.green : null),
+                title: const Text('Completed'),
+                trailing: _filter == 'completed' ? const Icon(Icons.check, color: Colors.green) : null,
+                onTap: () { setState(() => _filter = 'completed'); Navigator.pop(context); },
+              ),
+              ListTile(
+                leading: Icon(Icons.pending, color: _filter == 'pending' ? Colors.amber : null),
+                title: const Text('Pending'),
+                trailing: _filter == 'pending' ? const Icon(Icons.check, color: Colors.amber) : null,
+                onTap: () { setState(() => _filter = 'pending'); Navigator.pop(context); },
+              ),
+              ListTile(
+                leading: Icon(Icons.error, color: _filter == 'failed' ? Colors.red : null),
+                title: const Text('Failed'),
+                trailing: _filter == 'failed' ? const Icon(Icons.check, color: Colors.red) : null,
+                onTap: () { setState(() => _filter = 'failed'); Navigator.pop(context); },
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      );
+    }
   }
 
   Widget _buildEmptyState(bool isDark) {
