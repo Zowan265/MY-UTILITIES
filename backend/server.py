@@ -1560,6 +1560,14 @@ async def get_payment_status(
         "payment_expires_at": payment_expires_at
     }
 
+@api_router.get("/payments/initiate")
+async def initiate_payment_get():
+    """Handle GET requests to payment initiate - redirect or show error"""
+    raise HTTPException(
+        status_code=400, 
+        detail="Payment initiation requires a POST request. Please use the app to initiate payments."
+    )
+
 @api_router.post("/payments/initiate")
 async def initiate_payment(
     transaction_id: str,
@@ -1703,10 +1711,33 @@ async def initiate_payment(
         logger.error(f"PayChangu request error: {e}")
         raise HTTPException(status_code=500, detail="Payment service unavailable")
 
-@api_router.post("/webhook/paychangu")
-async def handle_paychangu_webhook(payload: dict):
-    """Handle PayChangu webhook"""
-    logger.info(f"PayChangu webhook: {payload}")
+@api_router.api_route("/webhook/paychangu", methods=["GET", "POST", "PUT", "PATCH"])
+async def handle_paychangu_webhook(request: Request):
+    """Handle PayChangu webhook - accepts GET, POST, PUT, PATCH"""
+    # Try to get payload from different sources
+    payload = {}
+    
+    try:
+        if request.method == "GET":
+            payload = dict(request.query_params)
+        else:
+            content_type = request.headers.get("content-type", "")
+            if "application/json" in content_type:
+                payload = await request.json()
+            elif "application/x-www-form-urlencoded" in content_type:
+                form_data = await request.form()
+                payload = dict(form_data)
+            else:
+                # Try JSON first, then query params
+                try:
+                    payload = await request.json()
+                except:
+                    payload = dict(request.query_params)
+    except Exception as e:
+        logger.error(f"Error parsing webhook payload: {e}")
+        payload = dict(request.query_params)
+    
+    logger.info(f"PayChangu webhook ({request.method}): {payload}")
     
     data = payload.get("data", payload)
     reference = data.get("tx_ref") or data.get("reference") or payload.get("tx_ref")
