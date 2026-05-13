@@ -17,10 +17,10 @@ export { default as RewardsPage } from './RewardsPage';
 export { default as QRCodePage } from './QRCodePage';
 export { default as InsightsPage } from './InsightsPage';
 
-// The following pages are still in App.js and can be extracted:
-// - BuyTokenPage
-// - MeterDashboard
-// - SubscriptionDashboard
-// - MonitoringDashboard
-// - OrganizationDashboard
-// - SmartDashboard
+// Extracted Pages from App.js
+export { default as BuyTokenPage } from './BuyTokenPage';
+export { default as MeterDashboardPage } from './MeterDashboardPage';
+export { default as SubscriptionDashboardPage } from './SubscriptionDashboardPage';
+export { default as RealTimeMonitoringPage } from './RealTimeMonitoringPage';
+export { default as OrganizationDashboardPage } from './OrganizationDashboardPage';
+export { default as SmartAutomationPage } from './SmartAutomationPage';

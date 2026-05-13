@@ -120,6 +120,19 @@ A comprehensive, multi-language fintech application for utility payments, TV sub
 
 ## Changelog
 
+### 2026-05-13 - Frontend Refactoring Complete
+- **App.js reduced from ~4600 lines to ~2300 lines** (50% reduction)
+- Extracted 6 page components to `/app/frontend/src/pages/`:
+  - `BuyTokenPage.jsx` - Token purchase flow (4 steps)
+  - `MeterDashboardPage.jsx` - Meter usage monitoring
+  - `SubscriptionDashboardPage.jsx` - TV subscription tracking
+  - `RealTimeMonitoringPage.jsx` - Real-time meter monitoring
+  - `OrganizationDashboardPage.jsx` - Corporate payment management
+  - `SmartAutomationPage.jsx` - Smart automation, groups, security, insights
+- Updated `pages/index.js` with all 19 page exports
+- All extracted pages verified working via screenshots
+- Clean import structure in App.js
+
 ### 2026-05-13 - Major Feature Release
 - Implemented Digital Wallet with 4% platform fee
 - Added Rewards/Loyalty Program with 2% points
@@ -146,8 +159,8 @@ A comprehensive, multi-language fintech application for utility payments, TV sub
 ## Roadmap
 
 ### P0 - High Priority
-- Complete frontend extraction from App.js (still ~4600 lines)
-- Full backend route modularization
+- ~~Complete frontend extraction from App.js~~ DONE
+- Full backend route modularization (server.py still contains legacy routes)
 
 ### P1 - Medium Priority  
 - WebAuthn/Passkey biometric authentication
