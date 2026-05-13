@@ -5,8 +5,8 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 
-from ..utils.database import db
-from ..utils.auth import get_admin_user
+from utils.database import db
+from utils.auth import get_admin_user
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 

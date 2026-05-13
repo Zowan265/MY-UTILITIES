@@ -4,8 +4,8 @@ Dashboard Routes
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends
 
-from ..utils.database import db
-from ..utils.auth import get_current_user
+from utils.database import db
+from utils.auth import get_current_user
 
 router = APIRouter(tags=["Dashboard"])
 

@@ -7,14 +7,14 @@ import logging
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, HTTPException, Depends
 
-from ..models.schemas import (
+from models.schemas import (
     LoginRequest, RegisterRequest, OTPVerify, ForgotPINRequest, 
     ResetPINRequest, PINSetup, TokenResponse, UserResponse
 )
-from ..utils.database import db
-from ..utils.auth import get_current_user, create_jwt_token, generate_otp
-from ..utils.config import OTP_TIMEOUT_MINUTES
-from ..services.email_service import send_otp_email
+from utils.database import db
+from utils.auth import get_current_user, create_jwt_token, generate_otp
+from utils.config import OTP_TIMEOUT_MINUTES
+from services.email_service import send_otp_email
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])

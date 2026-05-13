@@ -6,12 +6,12 @@ from datetime import datetime, timezone, timedelta
 from typing import List
 from fastapi import APIRouter, HTTPException, Depends
 
-from ..models.schemas import (
+from models.schemas import (
     Organization, OrganizationMeter, ChequePaymentRequest,
     RegisterOrganization, AddOrganizationMeter, CreateChequeRequest, ApproveChequeRequest
 )
-from ..utils.database import db
-from ..utils.auth import get_current_user, get_admin_user
+from utils.database import db
+from utils.auth import get_current_user, get_admin_user
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
 

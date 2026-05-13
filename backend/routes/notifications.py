@@ -5,9 +5,9 @@ import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Depends
 
-from ..models.schemas import PushSubscription, NotificationSettings
-from ..utils.database import db
-from ..utils.auth import get_current_user
+from models.schemas import PushSubscription, NotificationSettings
+from utils.database import db
+from utils.auth import get_current_user
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 

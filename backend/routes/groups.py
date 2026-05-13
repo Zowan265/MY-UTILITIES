@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 
-from ..models.schemas import PaymentGroup, GroupContribution
-from ..utils.database import db
-from ..utils.auth import get_current_user
+from models.schemas import PaymentGroup, GroupContribution
+from utils.database import db
+from utils.auth import get_current_user
 
 router = APIRouter(prefix="/groups", tags=["Groups"])
 
