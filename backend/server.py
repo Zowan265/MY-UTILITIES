@@ -51,6 +51,10 @@ PAYCHANGU_BASE_URL = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu
 # Demo Mode - Set to "true" for offline/local testing without real PayChangu API
 DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
 
+# Platform Fee Configuration (4% deducted from payments)
+PLATFORM_FEE_PERCENT = 4.0  # 4% platform fee
+REWARDS_PERCENT = 2.0  # 2% rewards points (2 points per K1 spent)
+
 # Create the main app
 app = FastAPI(title="My Utilities API", version="1.0.0")
 
@@ -165,6 +169,11 @@ class Transaction(BaseModel):
     package_name: Optional[str] = None
     expires_at: Optional[str] = None
     reminder_sent: bool = False
+    fee: Optional[float] = None
+    fee_percent: Optional[float] = None
+    total_amount: Optional[float] = None
+    points_earned: Optional[int] = None
+    points_to_earn: Optional[int] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
 
@@ -748,6 +757,76 @@ async def get_admin_user(current_user: dict = Depends(get_current_user)):
     if not current_user.get("is_admin"):
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+async def award_transaction_rewards(user_id: str, amount: float, transaction_id: str, provider_code: str):
+    """Award 2% reward points when a transaction completes"""
+    try:
+        # Calculate points (2% = 2 points per K1)
+        points_earned = int(amount * (REWARDS_PERCENT / 100))
+        
+        if points_earned > 0:
+            # Get or create wallet
+            wallet = await db.wallets.find_one({"user_id": user_id}, {"_id": 0})
+            if not wallet:
+                wallet = {
+                    "id": str(uuid.uuid4()),
+                    "user_id": user_id,
+                    "balance": 0.0,
+                    "currency": "MWK",
+                    "points": 0,
+                    "total_earned_points": 0,
+                    "created_at": datetime.now(timezone.utc).isoformat()
+                }
+                await db.wallets.insert_one(wallet)
+            
+            # Update wallet points
+            await db.wallets.update_one(
+                {"user_id": user_id},
+                {"$inc": {"points": points_earned, "total_earned_points": points_earned},
+                 "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}}
+            )
+            
+            # Record points history
+            await db.points_history.insert_one({
+                "id": str(uuid.uuid4()),
+                "user_id": user_id,
+                "type": "earned",
+                "points": points_earned,
+                "description": f"Payment for {provider_code} - MWK {amount:,.0f}",
+                "transaction_id": transaction_id,
+                "created_at": datetime.now(timezone.utc).isoformat()
+            })
+            
+            # Check referral completion (first payment awards referrer bonus)
+            referral = await db.referrals.find_one({"referred_id": user_id, "completed": False})
+            if referral:
+                # Award referrer bonus
+                await db.wallets.update_one(
+                    {"user_id": referral["referrer_id"]},
+                    {"$inc": {"points": 500, "total_earned_points": 500}}
+                )
+                await db.referrals.update_one(
+                    {"id": referral["id"]},
+                    {"$set": {"completed": True, "completed_at": datetime.now(timezone.utc).isoformat()}}
+                )
+                # Notify referrer
+                await db.notifications.insert_one({
+                    "id": str(uuid.uuid4()),
+                    "user_id": referral["referrer_id"],
+                    "title": "Referral Bonus!",
+                    "message": f"Your friend made their first payment. You earned 500 bonus points!",
+                    "type": "referral_bonus",
+                    "data": {"points": 500},
+                    "read": False,
+                    "created_at": datetime.now(timezone.utc).isoformat()
+                })
+            
+            logger.info(f"Awarded {points_earned} points to user {user_id} for transaction {transaction_id}")
+            return points_earned
+    except Exception as e:
+        logger.error(f"Error awarding rewards: {e}")
+    return 0
+
 
 # ============== SEED DATA ==============
 
@@ -1520,7 +1599,7 @@ async def create_transaction(
     tx: TransactionCreate,
     current_user: dict = Depends(get_current_user)
 ):
-    """Create a new transaction (buy tokens)"""
+    """Create a new transaction (buy tokens) with 4% platform fee"""
     provider = await db.providers.find_one({"code": tx.provider_code}, {"_id": 0})
     if not provider:
         raise HTTPException(status_code=400, detail="Invalid provider")
@@ -1531,6 +1610,13 @@ async def create_transaction(
     
     # Payment session timeout (2 minutes)
     payment_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=PAYMENT_TIMEOUT_MINUTES)).isoformat()
+    
+    # Calculate 4% platform fee (deducted from payment)
+    fee = round(tx.amount * (PLATFORM_FEE_PERCENT / 100), 2)
+    total_amount = tx.amount + fee
+    
+    # Calculate 2% rewards points
+    points_to_earn = int(tx.amount * (REWARDS_PERCENT / 100))
     
     transaction = Transaction(
         user_id=current_user["id"],
@@ -1543,13 +1629,24 @@ async def create_transaction(
     
     tx_dict = transaction.model_dump()
     tx_dict["payment_expires_at"] = payment_expires_at
+    tx_dict["fee"] = fee
+    tx_dict["fee_percent"] = PLATFORM_FEE_PERCENT
+    tx_dict["total_amount"] = total_amount
+    tx_dict["points_to_earn"] = points_to_earn
     
     await db.transactions.insert_one(tx_dict)
     
-    # Return with payment expiry info
+    # Return with payment expiry info and fee breakdown
     return {
         **tx_dict,
-        "payment_timeout_seconds": PAYMENT_TIMEOUT_MINUTES * 60
+        "payment_timeout_seconds": PAYMENT_TIMEOUT_MINUTES * 60,
+        "fee_breakdown": {
+            "service_amount": tx.amount,
+            "platform_fee": fee,
+            "fee_percent": PLATFORM_FEE_PERCENT,
+            "total_to_pay": total_amount,
+            "points_to_earn": points_to_earn
+        }
     }
 
 @api_router.get("/transactions", response_model=List[Transaction])
@@ -1824,8 +1921,11 @@ async def initiate_payment(
         if not frontend_url:
             raise HTTPException(status_code=500, detail="FRONTEND_URL environment variable not configured")
         
+        # Use total amount (including 4% platform fee)
+        payment_amount = tx.get("total_amount", tx["amount"])
+        
         payload = {
-            "amount": str(int(tx["amount"])),
+            "amount": str(int(payment_amount)),
             "currency": "MWK",
             "email": current_user.get("email") or f"{current_user['phone'].replace('+', '')}@myutilities.mw",
             "first_name": current_user.get("full_name", "Customer").split()[0] if current_user.get("full_name") else "Customer",
@@ -1963,17 +2063,28 @@ async def handle_paychangu_webhook(request: Request):
             # Auto-save meter number for quick reuse
             await save_meter_number(tx["user_id"], tx, provider)
             
+            # Award 2% reward points
+            points_earned = await award_transaction_rewards(
+                tx["user_id"], 
+                tx["amount"], 
+                tx["id"], 
+                tx["provider_code"]
+            )
+            update_data["points_earned"] = points_earned
+            
             # Create payment success notification
+            points_msg = f" You earned {points_earned} reward points!" if points_earned > 0 else ""
             await create_notification(
                 user_id=tx["user_id"],
                 title="Payment Successful",
-                message=f"Your {tx['provider_code']} payment of MWK {tx['amount']:,.0f} was successful. Token: {token[:10]}...",
+                message=f"Your {tx['provider_code']} payment of MWK {tx['amount']:,.0f} was successful. Token: {token[:10]}...{points_msg}",
                 notification_type="payment_success",
                 data={
                     "transaction_id": tx["id"],
                     "provider_code": tx["provider_code"],
                     "amount": tx["amount"],
-                    "token": token
+                    "token": token,
+                    "points_earned": points_earned
                 }
             )
         elif new_status == "failed":
@@ -4701,8 +4812,27 @@ async def list_flutter_files():
     
     return {"files": sorted(files)}
 
-# Include the router
+# Include the main router
 app.include_router(api_router)
+
+# Import and include new feature routers
+from routes.wallet import router as wallet_router
+from routes.rewards import router as rewards_router
+from routes.scheduling import router as scheduling_router
+from routes.qr_codes import router as qr_router
+from routes.split_bills import router as split_bills_router
+from routes.insights import router as insights_router
+from routes.security import router as security_router
+
+app.include_router(wallet_router, prefix="/api")
+app.include_router(rewards_router, prefix="/api")
+app.include_router(scheduling_router, prefix="/api")
+app.include_router(qr_router, prefix="/api")
+app.include_router(split_bills_router, prefix="/api")
+app.include_router(insights_router, prefix="/api")
+app.include_router(security_router, prefix="/api")
+
+logger.info("All feature routes initialized: wallet, rewards, scheduling, qr_codes, split_bills, insights, security")
 
 # CORS
 app.add_middleware(

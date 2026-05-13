@@ -11,9 +11,13 @@ import {
   Users, TrendingUp, BarChart3, Activity, Gauge, AlertTriangle,
   Calendar, PieChart, ArrowUpRight, ArrowDownRight, Lightbulb, Info,
   Bell, Download, Clock, FileText, BellRing, Settings, Sun, Moon,
-  Sparkles, TrendingDown, Star, CheckCircle
+  Sparkles, TrendingDown, Star, CheckCircle, QrCode, Gift, Target
 } from "lucide-react";
 import LandingPage from "./components/LandingPage";
+import WalletPage from "./pages/WalletPage";
+import RewardsPage from "./pages/RewardsPage";
+import QRCodePage from "./pages/QRCodePage";
+import InsightsPage from "./pages/InsightsPage";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -930,13 +934,17 @@ const Layout = ({ children }) => {
   const navItems = [
     { path: "/", icon: Home, label: "Home" },
     { path: "/buy", icon: CreditCard, label: "Buy Token" },
+    { path: "/wallet", icon: Wallet, label: "Wallet" },
+    { path: "/rewards", icon: Gift, label: "Rewards" },
+    { path: "/qr", icon: QrCode, label: "QR Codes" },
+    { path: "/insights", icon: Target, label: "Insights" },
     { path: "/smart", icon: Sparkles, label: "Smart" },
     { path: "/meters", icon: Gauge, label: "Meters" },
     { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
     { path: "/monitoring", icon: Activity, label: "Monitoring" },
     { path: "/organization", icon: Users, label: "Corporate" },
     { path: "/history", icon: History, label: "History" },
-    { path: "/accounts", icon: Wallet, label: "Saved Meters" },
+    { path: "/accounts", icon: CreditCard, label: "Saved Meters" },
     { path: "/profile", icon: User, label: "Profile" },
   ];
 
@@ -4600,6 +4608,10 @@ function App() {
                 <Route path="/organization" element={<ProtectedRoute><Layout><OrganizationDashboard /></Layout></ProtectedRoute>} />
                 <Route path="/smart" element={<ProtectedRoute><Layout><SmartAutomationDashboard /></Layout></ProtectedRoute>} />
                 <Route path="/profile" element={<ProtectedRoute><Layout><ProfilePage /></Layout></ProtectedRoute>} />
+                <Route path="/wallet" element={<ProtectedRoute><Layout><WalletPage /></Layout></ProtectedRoute>} />
+                <Route path="/rewards" element={<ProtectedRoute><Layout><RewardsPage /></Layout></ProtectedRoute>} />
+                <Route path="/qr" element={<ProtectedRoute><Layout><QRCodePage /></Layout></ProtectedRoute>} />
+                <Route path="/insights" element={<ProtectedRoute><Layout><InsightsPage /></Layout></ProtectedRoute>} />
                 <Route path="/admin" element={<AdminRoute><Layout><AdminDashboard /></Layout></AdminRoute>} />
                 <Route path="/payment/callback" element={<PaymentCallbackPage />} />
                 <Route path="*" element={<Navigate to="/welcome" replace />} />

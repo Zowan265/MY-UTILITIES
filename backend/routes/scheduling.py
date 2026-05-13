@@ -5,14 +5,29 @@ Bill Reminders & Scheduling Routes
 - Due date tracking
 - Calendar view
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone, timedelta
 from enum import Enum
 import uuid
+import os
+from motor.motor_asyncio import AsyncIOMotorClient
+from jose import jwt, JWTError
 
 router = APIRouter(prefix="/scheduling", tags=["Scheduling"])
+
+# Database connection
+mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
+client = AsyncIOMotorClient(mongo_url)
+db = client[os.environ.get('DB_NAME', 'test_database')]
+
+# JWT Config
+JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
+JWT_ALGORITHM = "HS256"
+
+security = HTTPBearer(auto_error=False)
 
 class FrequencyType(str, Enum):
     once = "once"
@@ -32,9 +47,9 @@ class ScheduledPaymentCreate(BaseModel):
     account_number: str
     amount: float
     frequency: FrequencyType
-    start_date: str  # ISO format
+    start_date: str
     end_date: Optional[str] = None
-    custom_days: Optional[int] = None  # For custom frequency
+    custom_days: Optional[int] = None
     enabled: bool = True
     nickname: Optional[str] = None
 
@@ -42,30 +57,36 @@ class ReminderCreate(BaseModel):
     reminder_type: ReminderType
     provider_code: Optional[str] = None
     account_number: Optional[str] = None
-    days_before: int = 3  # Days before due date
-    threshold: Optional[float] = None  # For low balance reminders
+    days_before: int = 3
+    threshold: Optional[float] = None
     message: Optional[str] = None
     enabled: bool = True
 
 class DueDateCreate(BaseModel):
     provider_code: str
     account_number: str
-    due_day: int  # Day of month (1-31)
+    due_day: int
     nickname: Optional[str] = None
 
-# Dependency injection
-db = None
-get_current_user = None
-
-def init_router(database, auth_dependency):
-    global db, get_current_user
-    db = database
-    get_current_user = auth_dependency
-    return router
+# Auth dependency
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    if not credentials:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user_id = payload.get("sub")
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        user = await db.users.find_one({"id": user_id}, {"_id": 0})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        return user
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid token")
 
 # Routes - Scheduled Payments
 @router.get("/scheduled")
-async def get_scheduled_payments(current_user: dict = Depends(lambda: get_current_user)):
+async def get_scheduled_payments(current_user: dict = Depends(get_current_user)):
     """Get all scheduled payments"""
     schedules = await db.scheduled_payments.find(
         {"user_id": current_user["id"]},
@@ -77,19 +98,17 @@ async def get_scheduled_payments(current_user: dict = Depends(lambda: get_curren
 @router.post("/scheduled")
 async def create_scheduled_payment(
     payment: ScheduledPaymentCreate,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Create a new scheduled payment"""
     if payment.amount < 100:
         raise HTTPException(status_code=400, detail="Minimum amount is MWK 100")
     
-    # Parse start date
     try:
         start = datetime.fromisoformat(payment.start_date.replace('Z', '+00:00'))
     except:
         raise HTTPException(status_code=400, detail="Invalid start date format")
     
-    # Calculate next run
     now = datetime.now(timezone.utc)
     next_run = start if start > now else now
     
@@ -101,7 +120,7 @@ async def create_scheduled_payment(
         "provider_code": payment.provider_code,
         "account_number": payment.account_number,
         "amount": payment.amount,
-        "frequency": payment.frequency,
+        "frequency": payment.frequency.value,
         "start_date": payment.start_date,
         "end_date": payment.end_date,
         "custom_days": payment.custom_days,
@@ -122,7 +141,7 @@ async def create_scheduled_payment(
 async def update_scheduled_payment(
     schedule_id: str,
     payment: ScheduledPaymentCreate,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Update a scheduled payment"""
     existing = await db.scheduled_payments.find_one({
@@ -139,7 +158,7 @@ async def update_scheduled_payment(
             "provider_code": payment.provider_code,
             "account_number": payment.account_number,
             "amount": payment.amount,
-            "frequency": payment.frequency,
+            "frequency": payment.frequency.value,
             "start_date": payment.start_date,
             "end_date": payment.end_date,
             "custom_days": payment.custom_days,
@@ -154,7 +173,7 @@ async def update_scheduled_payment(
 @router.delete("/scheduled/{schedule_id}")
 async def delete_scheduled_payment(
     schedule_id: str,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Delete a scheduled payment"""
     result = await db.scheduled_payments.delete_one({
@@ -170,7 +189,7 @@ async def delete_scheduled_payment(
 @router.put("/scheduled/{schedule_id}/toggle")
 async def toggle_scheduled_payment(
     schedule_id: str,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Enable/disable a scheduled payment"""
     schedule = await db.scheduled_payments.find_one({
@@ -191,7 +210,7 @@ async def toggle_scheduled_payment(
 
 # Routes - Reminders
 @router.get("/reminders")
-async def get_reminders(current_user: dict = Depends(lambda: get_current_user)):
+async def get_reminders(current_user: dict = Depends(get_current_user)):
     """Get all reminders"""
     reminders = await db.reminders.find(
         {"user_id": current_user["id"]},
@@ -203,7 +222,7 @@ async def get_reminders(current_user: dict = Depends(lambda: get_current_user)):
 @router.post("/reminders")
 async def create_reminder(
     reminder: ReminderCreate,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Create a new reminder"""
     reminder_id = str(uuid.uuid4())
@@ -211,7 +230,7 @@ async def create_reminder(
     reminder_doc = {
         "id": reminder_id,
         "user_id": current_user["id"],
-        "reminder_type": reminder.reminder_type,
+        "reminder_type": reminder.reminder_type.value,
         "provider_code": reminder.provider_code,
         "account_number": reminder.account_number,
         "days_before": reminder.days_before,
@@ -229,7 +248,7 @@ async def create_reminder(
 @router.delete("/reminders/{reminder_id}")
 async def delete_reminder(
     reminder_id: str,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Delete a reminder"""
     result = await db.reminders.delete_one({
@@ -244,36 +263,37 @@ async def delete_reminder(
 
 # Routes - Due Dates
 @router.get("/due-dates")
-async def get_due_dates(current_user: dict = Depends(lambda: get_current_user)):
+async def get_due_dates(current_user: dict = Depends(get_current_user)):
     """Get all tracked due dates"""
     due_dates = await db.due_dates.find(
         {"user_id": current_user["id"]},
         {"_id": 0}
     ).to_list(100)
     
-    # Calculate next due date for each
     today = datetime.now(timezone.utc)
     for dd in due_dates:
         due_day = dd["due_day"]
-        # Calculate next due date
-        if today.day <= due_day:
-            next_due = today.replace(day=due_day)
-        else:
-            # Next month
-            if today.month == 12:
-                next_due = today.replace(year=today.year + 1, month=1, day=due_day)
+        try:
+            if today.day <= due_day:
+                next_due = today.replace(day=due_day, hour=0, minute=0, second=0, microsecond=0)
             else:
-                next_due = today.replace(month=today.month + 1, day=due_day)
-        
-        dd["next_due_date"] = next_due.isoformat()
-        dd["days_until_due"] = (next_due - today).days
+                if today.month == 12:
+                    next_due = today.replace(year=today.year + 1, month=1, day=min(due_day, 28), hour=0, minute=0, second=0, microsecond=0)
+                else:
+                    next_due = today.replace(month=today.month + 1, day=min(due_day, 28), hour=0, minute=0, second=0, microsecond=0)
+            
+            dd["next_due_date"] = next_due.isoformat()
+            dd["days_until_due"] = (next_due.date() - today.date()).days
+        except:
+            dd["next_due_date"] = None
+            dd["days_until_due"] = None
     
     return due_dates
 
 @router.post("/due-dates")
 async def create_due_date(
     due_date: DueDateCreate,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Track a new due date"""
     if due_date.due_day < 1 or due_date.due_day > 31:
@@ -299,7 +319,7 @@ async def create_due_date(
 @router.delete("/due-dates/{due_date_id}")
 async def delete_due_date(
     due_date_id: str,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Stop tracking a due date"""
     result = await db.due_dates.delete_one({
@@ -317,43 +337,37 @@ async def delete_due_date(
 async def get_calendar(
     month: Optional[int] = None,
     year: Optional[int] = None,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Get calendar view of scheduled payments and due dates"""
     now = datetime.now(timezone.utc)
     target_month = month or now.month
     target_year = year or now.year
     
-    # Get scheduled payments for the month
     start_of_month = datetime(target_year, target_month, 1, tzinfo=timezone.utc)
     if target_month == 12:
         end_of_month = datetime(target_year + 1, 1, 1, tzinfo=timezone.utc)
     else:
         end_of_month = datetime(target_year, target_month + 1, 1, tzinfo=timezone.utc)
     
-    # Get due dates
     due_dates = await db.due_dates.find(
         {"user_id": current_user["id"]},
         {"_id": 0}
     ).to_list(100)
     
-    # Get scheduled payments
     schedules = await db.scheduled_payments.find(
         {"user_id": current_user["id"], "enabled": True},
         {"_id": 0}
     ).to_list(100)
     
-    # Get past transactions for the month
     transactions = await db.transactions.find({
         "user_id": current_user["id"],
         "status": "success",
         "created_at": {"$gte": start_of_month.isoformat(), "$lt": end_of_month.isoformat()}
     }, {"_id": 0}).to_list(100)
     
-    # Build calendar events
     events = []
     
-    # Add due dates
     for dd in due_dates:
         events.append({
             "type": "due_date",
@@ -363,29 +377,33 @@ async def get_calendar(
             "account_number": dd["account_number"]
         })
     
-    # Add scheduled payments
     for schedule in schedules:
         if schedule.get("next_run"):
-            next_run = datetime.fromisoformat(schedule["next_run"].replace('Z', '+00:00'))
-            if next_run.month == target_month and next_run.year == target_year:
-                events.append({
-                    "type": "scheduled",
-                    "day": next_run.day,
-                    "title": f"Scheduled: {schedule['nickname']}",
-                    "amount": schedule["amount"],
-                    "provider_code": schedule["provider_code"]
-                })
+            try:
+                next_run = datetime.fromisoformat(schedule["next_run"].replace('Z', '+00:00'))
+                if next_run.month == target_month and next_run.year == target_year:
+                    events.append({
+                        "type": "scheduled",
+                        "day": next_run.day,
+                        "title": f"Scheduled: {schedule['nickname']}",
+                        "amount": schedule["amount"],
+                        "provider_code": schedule["provider_code"]
+                    })
+            except:
+                pass
     
-    # Add completed transactions
     for tx in transactions:
-        tx_date = datetime.fromisoformat(tx["created_at"].replace('Z', '+00:00'))
-        events.append({
-            "type": "completed",
-            "day": tx_date.day,
-            "title": f"Paid: {tx['provider_code']}",
-            "amount": tx["amount"],
-            "reference": tx.get("reference")
-        })
+        try:
+            tx_date = datetime.fromisoformat(tx["created_at"].replace('Z', '+00:00'))
+            events.append({
+                "type": "completed",
+                "day": tx_date.day,
+                "title": f"Paid: {tx['provider_code']}",
+                "amount": tx["amount"],
+                "reference": tx.get("reference")
+            })
+        except:
+            pass
     
     return {
         "month": target_month,
@@ -396,7 +414,7 @@ async def get_calendar(
 @router.get("/upcoming")
 async def get_upcoming_payments(
     days: int = 7,
-    current_user: dict = Depends(lambda: get_current_user)
+    current_user: dict = Depends(get_current_user)
 ):
     """Get upcoming scheduled payments and due dates"""
     now = datetime.now(timezone.utc)
@@ -404,7 +422,6 @@ async def get_upcoming_payments(
     
     upcoming = []
     
-    # Get due dates
     due_dates = await db.due_dates.find(
         {"user_id": current_user["id"]},
         {"_id": 0}
@@ -422,7 +439,6 @@ async def get_upcoming_payments(
                 "account_number": dd["account_number"]
             })
     
-    # Get scheduled payments
     schedules = await db.scheduled_payments.find({
         "user_id": current_user["id"],
         "enabled": True,
@@ -430,18 +446,25 @@ async def get_upcoming_payments(
     }, {"_id": 0}).to_list(100)
     
     for schedule in schedules:
-        next_run = datetime.fromisoformat(schedule["next_run"].replace('Z', '+00:00'))
-        upcoming.append({
-            "type": "scheduled",
-            "date": schedule["next_run"],
-            "days_until": (next_run - now).days,
-            "title": schedule["nickname"],
-            "amount": schedule["amount"],
-            "provider_code": schedule["provider_code"],
-            "account_number": schedule["account_number"]
-        })
+        try:
+            next_run = datetime.fromisoformat(schedule["next_run"].replace('Z', '+00:00'))
+            upcoming.append({
+                "type": "scheduled",
+                "date": schedule["next_run"],
+                "days_until": (next_run.date() - now.date()).days,
+                "title": schedule["nickname"],
+                "amount": schedule["amount"],
+                "provider_code": schedule["provider_code"],
+                "account_number": schedule["account_number"]
+            })
+        except:
+            pass
     
-    # Sort by date
     upcoming.sort(key=lambda x: x["date"])
     
     return upcoming
+
+# Export for initialization
+def init_router(database=None, auth_dependency=None):
+    """Initialize router - for compatibility with server.py"""
+    return router
