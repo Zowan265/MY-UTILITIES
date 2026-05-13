@@ -16,7 +16,27 @@ class HistoryTab extends StatefulWidget {
 class _HistoryTabState extends State<HistoryTab> {
   List<Transaction> _transactions = [];
   bool _loading = true;
-  String _filter = 'all'; // all, completed, pending, failed
+  String _statusFilter = 'all';
+  String _providerFilter = 'all';
+  String _searchQuery = '';
+  bool _showFilters = false;
+  final _searchController = TextEditingController();
+  
+  final List<Map<String, dynamic>> _statusOptions = [
+    {'value': 'all', 'label': 'All Status'},
+    {'value': 'completed', 'label': 'Completed'},
+    {'value': 'pending', 'label': 'Pending'},
+    {'value': 'failed', 'label': 'Failed'},
+  ];
+  
+  final List<Map<String, dynamic>> _providerOptions = [
+    {'value': 'all', 'label': 'All Providers'},
+    {'value': 'ESCOM', 'label': 'ESCOM'},
+    {'value': 'LLWB', 'label': 'Lilongwe Water'},
+    {'value': 'BWB', 'label': 'Blantyre Water'},
+    {'value': 'DSTV', 'label': 'DStv'},
+    {'value': 'GOTV', 'label': 'GOtv'},
+  ];
 
   @override
   void initState() {
@@ -26,7 +46,13 @@ class _HistoryTabState extends State<HistoryTab> {
 
   Future<void> _loadTransactions() async {
     setState(() => _loading = true);
-    final transactions = await ApiService.getTransactions();
+    
+    final transactions = await ApiService.getTransactionsFiltered(
+      search: _searchQuery.isNotEmpty ? _searchQuery : null,
+      status: _statusFilter != 'all' ? _statusFilter : null,
+      providerCode: _providerFilter != 'all' ? _providerFilter : null,
+    );
+    
     if (mounted) {
       setState(() {
         _transactions = transactions;
@@ -35,159 +61,187 @@ class _HistoryTabState extends State<HistoryTab> {
     }
   }
 
-  List<Transaction> get _filteredTransactions {
-    if (_filter == 'all') return _transactions;
-    return _transactions.where((tx) => tx.status == _filter).toList();
+  void _onSearchChanged(String value) {
+    setState(() => _searchQuery = value);
+    // Debounce search
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (_searchQuery == value) {
+        _loadTransactions();
+      }
+    });
+  }
+
+  void _clearFilters() {
+    setState(() {
+      _statusFilter = 'all';
+      _providerFilter = 'all';
+      _searchQuery = '';
+      _searchController.clear();
+    });
+    _loadTransactions();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isIOS = Platform.isIOS;
+    final hasActiveFilters = _statusFilter != 'all' || _providerFilter != 'all' || _searchQuery.isNotEmpty;
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: isIOS
-          ? CupertinoNavigationBar(
-              middle: const Text('Transaction History'),
-              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-              trailing: CupertinoButton(
-                padding: EdgeInsets.zero,
-                child: const Icon(CupertinoIcons.line_horizontal_3_decrease),
-                onPressed: () => _showFilterSheet(context, isIOS),
-              ),
-            ) as PreferredSizeWidget?
-          : AppBar(
-              title: const Text('Transaction History'),
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.filter_list),
-                  onPressed: () => _showFilterSheet(context, isIOS),
-                ),
-              ],
+      appBar: AppBar(
+        title: const Text('Transaction History'),
+        actions: [
+          if (hasActiveFilters)
+            TextButton(
+              onPressed: _clearFilters,
+              child: const Text('Clear'),
             ),
-      body: RefreshIndicator(
-        onRefresh: _loadTransactions,
-        color: AppColors.primary,
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _filteredTransactions.isEmpty
-                ? _buildEmptyState(isDark)
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _filteredTransactions.length,
-                    itemBuilder: (context, index) {
-                      return _buildTransactionCard(_filteredTransactions[index], isDark);
-                    },
-                  ),
+          IconButton(
+            icon: Icon(_showFilters ? Icons.filter_list_off : Icons.filter_list),
+            onPressed: () => setState(() => _showFilters = !_showFilters),
+          ),
+        ],
       ),
-    );
-  }
-  
-  void _showFilterSheet(BuildContext context, bool isIOS) {
-    if (isIOS) {
-      showCupertinoModalPopup(
-        context: context,
-        builder: (_) => CupertinoActionSheet(
-          title: const Text('Filter Transactions'),
-          actions: [
-            CupertinoActionSheetAction(
-              onPressed: () { setState(() => _filter = 'all'); Navigator.pop(context); },
-              child: Text('All', style: TextStyle(color: _filter == 'all' ? AppColors.primary : null)),
-            ),
-            CupertinoActionSheetAction(
-              onPressed: () { setState(() => _filter = 'completed'); Navigator.pop(context); },
-              child: Text('Completed', style: TextStyle(color: _filter == 'completed' ? AppColors.primary : null)),
-            ),
-            CupertinoActionSheetAction(
-              onPressed: () { setState(() => _filter = 'pending'); Navigator.pop(context); },
-              child: Text('Pending', style: TextStyle(color: _filter == 'pending' ? AppColors.primary : null)),
-            ),
-            CupertinoActionSheetAction(
-              onPressed: () { setState(() => _filter = 'failed'); Navigator.pop(context); },
-              child: Text('Failed', style: TextStyle(color: _filter == 'failed' ? AppColors.primary : null)),
-            ),
-          ],
-          cancelButton: CupertinoActionSheetAction(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-        ),
-      );
-    } else {
-      showModalBottomSheet(
-        context: context,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (_) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
-              const SizedBox(height: 16),
-              const Text('Filter Transactions', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: Icon(Icons.all_inclusive, color: _filter == 'all' ? AppColors.primary : null),
-                title: const Text('All'),
-                trailing: _filter == 'all' ? Icon(Icons.check, color: AppColors.primary) : null,
-                onTap: () { setState(() => _filter = 'all'); Navigator.pop(context); },
-              ),
-              ListTile(
-                leading: Icon(Icons.check_circle, color: _filter == 'completed' ? Colors.green : null),
-                title: const Text('Completed'),
-                trailing: _filter == 'completed' ? const Icon(Icons.check, color: Colors.green) : null,
-                onTap: () { setState(() => _filter = 'completed'); Navigator.pop(context); },
-              ),
-              ListTile(
-                leading: Icon(Icons.pending, color: _filter == 'pending' ? Colors.amber : null),
-                title: const Text('Pending'),
-                trailing: _filter == 'pending' ? const Icon(Icons.check, color: Colors.amber) : null,
-                onTap: () { setState(() => _filter = 'pending'); Navigator.pop(context); },
-              ),
-              ListTile(
-                leading: Icon(Icons.error, color: _filter == 'failed' ? Colors.red : null),
-                title: const Text('Failed'),
-                trailing: _filter == 'failed' ? const Icon(Icons.check, color: Colors.red) : null,
-                onTap: () { setState(() => _filter = 'failed'); Navigator.pop(context); },
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        ),
-      );
-    }
-  }
-
-  Widget _buildEmptyState(bool isDark) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      body: Column(
         children: [
+          // Search Bar
           Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.cardDark : AppColors.cardLight,
-              borderRadius: BorderRadius.circular(50),
-            ),
-            child: Icon(
-              Icons.receipt_long_outlined,
-              size: 64,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+            padding: const EdgeInsets.all(16),
+            color: isDark ? AppColors.surfaceDark : Colors.white,
+            child: TextField(
+              controller: _searchController,
+              onChanged: _onSearchChanged,
+              decoration: InputDecoration(
+                hintText: 'Search by reference, meter number...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchQuery.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchController.clear();
+                          _onSearchChanged('');
+                        },
+                      )
+                    : null,
+                filled: true,
+                fillColor: isDark ? AppColors.backgroundDark : Colors.grey[100],
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              ),
             ),
           ),
-          const SizedBox(height: 24),
-          Text(
-            _filter == 'all' ? 'No transactions yet' : 'No $_filter transactions',
-            style: Theme.of(context).textTheme.titleLarge,
+          
+          // Filter Chips
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: _showFilters ? null : 0,
+            child: _showFilters
+                ? Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    color: isDark ? AppColors.surfaceDark : Colors.white,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Status Filter
+                        const Text('Status', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: _statusOptions.map((option) {
+                              final isSelected = _statusFilter == option['value'];
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(option['label']),
+                                  selected: isSelected,
+                                  onSelected: (selected) {
+                                    setState(() => _statusFilter = option['value']);
+                                    _loadTransactions();
+                                  },
+                                  selectedColor: AppColors.primary.withOpacity(0.2),
+                                  labelStyle: TextStyle(
+                                    color: isSelected ? AppColors.primary : null,
+                                    fontWeight: isSelected ? FontWeight.w600 : null,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 12),
+                        
+                        // Provider Filter
+                        const Text('Provider', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                        const SizedBox(height: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: _providerOptions.map((option) {
+                              final isSelected = _providerFilter == option['value'];
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(option['label']),
+                                  selected: isSelected,
+                                  onSelected: (selected) {
+                                    setState(() => _providerFilter = option['value']);
+                                    _loadTransactions();
+                                  },
+                                  selectedColor: AppColors.primary.withOpacity(0.2),
+                                  labelStyle: TextStyle(
+                                    color: isSelected ? AppColors.primary : null,
+                                    fontWeight: isSelected ? FontWeight.w600 : null,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  )
+                : const SizedBox.shrink(),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Your payment history will appear here',
-            style: TextStyle(
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+          
+          // Results Count
+          if (!_loading && hasActiveFilters)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              width: double.infinity,
+              color: isDark ? AppColors.surfaceDark.withOpacity(0.5) : Colors.grey[100],
+              child: Text(
+                '${_transactions.length} result${_transactions.length == 1 ? '' : 's'} found',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Colors.grey[600],
+                ),
+              ),
+            ),
+          
+          // Transaction List
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _loadTransactions,
+              color: AppColors.primary,
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _transactions.isEmpty
+                      ? _buildEmptyState(isDark, hasActiveFilters)
+                      : ListView.builder(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _transactions.length,
+                          itemBuilder: (context, index) {
+                            return _buildTransactionCard(_transactions[index], isDark);
+                          },
+                        ),
             ),
           ),
         ],
@@ -195,67 +249,210 @@ class _HistoryTabState extends State<HistoryTab> {
     );
   }
 
-  Widget _buildTransactionCard(Transaction tx, bool isDark) {
-    IconData icon;
-    Color color;
-    String providerName = tx.providerCode;
+  Widget _buildEmptyState(bool isDark, bool hasFilters) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              hasFilters ? Icons.search_off : Icons.receipt_long_outlined,
+              size: 80,
+              color: Colors.grey[400],
+            ),
+            const SizedBox(height: 16),
+            Text(
+              hasFilters ? 'No matching transactions' : 'No transactions yet',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: isDark ? Colors.white70 : Colors.grey[700],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              hasFilters
+                  ? 'Try adjusting your search or filters'
+                  : 'Your transaction history will appear here',
+              style: TextStyle(
+                color: Colors.grey[500],
+              ),
+              textAlign: TextAlign.center,
+            ),
+            if (hasFilters) ...[
+              const SizedBox(height: 16),
+              TextButton.icon(
+                onPressed: _clearFilters,
+                icon: const Icon(Icons.clear_all),
+                label: const Text('Clear Filters'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
-    if (tx.providerCode.toLowerCase().contains('escom')) {
-      icon = Icons.bolt;
-      color = AppColors.electricity;
-      providerName = 'ESCOM Electricity';
-    } else if (tx.providerCode.toLowerCase().contains('water') || 
-               tx.providerCode.toLowerCase().contains('wb') ||
-               tx.providerCode.toLowerCase().contains('llwb')) {
-      icon = Icons.water_drop;
-      color = AppColors.water;
-      providerName = 'Water Board';
-    } else if (tx.providerCode.toLowerCase().contains('dstv')) {
-      icon = Icons.tv;
-      color = AppColors.tv;
-      providerName = 'DStv';
-    } else if (tx.providerCode.toLowerCase().contains('gotv')) {
-      icon = Icons.tv;
-      color = AppColors.tv;
-      providerName = 'GOtv';
-    } else {
-      icon = Icons.receipt;
-      color = AppColors.primary;
-    }
-
-    final statusColor = tx.status == 'completed'
-        ? AppColors.success
-        : (tx.status == 'failed' ? AppColors.error : AppColors.warning);
-
+  Widget _buildTransactionCard(Transaction transaction, bool isDark) {
     final dateFormat = DateFormat('MMM d, yyyy • h:mm a');
+    final providerIcon = _getProviderIcon(transaction.providerCode);
+    final providerColor = _getProviderColor(transaction.providerCode);
+    final statusColor = _getStatusColor(transaction.status);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
+        color: isDark ? AppColors.surfaceDark : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          onTap: () => _showTransactionDetails(transaction, isDark),
           borderRadius: BorderRadius.circular(16),
-          onTap: () => _showTransactionDetails(tx),
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Column(
+            child: Row(
               children: [
+                // Provider Icon
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: providerColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(providerIcon, color: providerColor, size: 24),
+                ),
+                
+                const SizedBox(width: 12),
+                
+                // Details
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        transaction.providerCode,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 15,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        transaction.accountNumber,
+                        style: TextStyle(
+                          color: Colors.grey[600],
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        dateFormat.format(DateTime.parse(transaction.createdAt)),
+                        style: TextStyle(
+                          color: Colors.grey[500],
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                
+                // Amount & Status
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      'MWK ${NumberFormat('#,###').format(transaction.amount)}',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: statusColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        transaction.status.toUpperCase(),
+                        style: TextStyle(
+                          color: statusColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showTransactionDetails(Transaction transaction, bool isDark) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.surfaceDark : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.6,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          expand: false,
+          builder: (context, scrollController) => SingleChildScrollView(
+            controller: scrollController,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Handle
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[400],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                
+                // Header
                 Row(
                   children: [
                     Container(
-                      padding: const EdgeInsets.all(12),
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
-                        color: color.withAlpha(26),
-                        borderRadius: BorderRadius.circular(14),
+                        color: _getProviderColor(transaction.providerCode).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(16),
                       ),
-                      child: Icon(icon, color: color, size: 24),
+                      child: Icon(
+                        _getProviderIcon(transaction.providerCode),
+                        color: _getProviderColor(transaction.providerCode),
+                        size: 28,
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -263,81 +460,97 @@ class _HistoryTabState extends State<HistoryTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            providerName,
+                            transaction.providerCode,
                             style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
                             ),
                           ),
-                          const SizedBox(height: 4),
                           Text(
-                            tx.accountNumber,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                            ),
+                            transaction.accountNumber,
+                            style: TextStyle(color: Colors.grey[600]),
                           ),
                         ],
                       ),
                     ),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          'MWK ${NumberFormat('#,###').format(tx.amount)}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: _getStatusColor(transaction.status).withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Text(
+                        transaction.status.toUpperCase(),
+                        style: TextStyle(
+                          color: _getStatusColor(transaction.status),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
                         ),
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: statusColor.withAlpha(26),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            tx.status.toUpperCase(),
-                            style: TextStyle(
-                              color: statusColor,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      dateFormat.format(tx.createdAt),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                
+                const SizedBox(height: 24),
+                
+                // Amount
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.backgroundDark : Colors.grey[50],
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Amount',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'MWK ${NumberFormat('#,###').format(transaction.amount)}',
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                
+                const SizedBox(height: 20),
+                
+                // Details
+                _buildDetailRow('Reference', transaction.reference ?? 'N/A', isDark),
+                _buildDetailRow('Date', DateFormat('MMMM d, yyyy • h:mm a').format(DateTime.parse(transaction.createdAt)), isDark),
+                if (transaction.token != null)
+                  _buildDetailRow('Token', transaction.token!, isDark, isToken: true),
+                if (transaction.customerName != null)
+                  _buildDetailRow('Customer', transaction.customerName!, isDark),
+                
+                const SizedBox(height: 20),
+                
+                // Actions
+                if (transaction.status == 'completed') ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        // Share token
+                      },
+                      icon: const Icon(Icons.share),
+                      label: const Text('Share Receipt'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
-                    if (tx.token != null && tx.status == 'completed')
-                      Row(
-                        children: [
-                          Icon(Icons.key, size: 14, color: AppColors.success),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Token received',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.success,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -346,78 +559,9 @@ class _HistoryTabState extends State<HistoryTab> {
     );
   }
 
-  void _showTransactionDetails(Transaction tx) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: isDark ? AppColors.borderDark : AppColors.borderLight,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'Transaction Details',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 24),
-            _detailRow('Provider', tx.providerCode, isDark),
-            _detailRow('Account', tx.accountNumber, isDark),
-            _detailRow('Amount', 'MWK ${NumberFormat('#,###').format(tx.amount)}', isDark),
-            _detailRow('Status', tx.status.toUpperCase(), isDark),
-            if (tx.reference != null)
-              _detailRow('Reference', tx.reference!, isDark),
-            if (tx.token != null && tx.status == 'completed')
-              _detailRow('Token', tx.token!, isDark, isToken: true),
-            if (tx.customerName != null)
-              _detailRow('Customer', tx.customerName!, isDark),
-            _detailRow('Date', DateFormat('MMMM d, yyyy • h:mm a').format(tx.createdAt), isDark),
-            const SizedBox(height: 24),
-            if (tx.token != null && tx.status == 'completed')
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    // Copy token to clipboard
-                    Navigator.pop(context);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Token copied to clipboard')),
-                    );
-                  },
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Copy Token'),
-                ),
-              ),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _detailRow(String label, String value, bool isDark, {bool isToken = false}) {
+  Widget _buildDetailRow(String label, String value, bool isDark, {bool isToken = false}) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -425,24 +569,68 @@ class _HistoryTabState extends State<HistoryTab> {
             width: 100,
             child: Text(
               label,
-              style: TextStyle(
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
+              style: TextStyle(color: Colors.grey[600]),
             ),
           ),
           Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontFamily: isToken ? 'monospace' : null,
-                fontSize: isToken ? 14 : null,
-                color: isToken ? AppColors.success : null,
-              ),
-            ),
+            child: isToken
+                ? Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isDark ? AppColors.backgroundDark : Colors.grey[100],
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: SelectableText(
+                      value,
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                  )
+                : Text(
+                    value,
+                    style: const TextStyle(fontWeight: FontWeight.w500),
+                  ),
           ),
         ],
       ),
     );
+  }
+
+  IconData _getProviderIcon(String providerCode) {
+    if (providerCode.contains('ESCOM')) return Icons.bolt;
+    if (providerCode.contains('WATER') || providerCode.contains('WB')) return Icons.water_drop;
+    if (providerCode.contains('DSTV') || providerCode.contains('GOTV') || providerCode.contains('TV')) return Icons.tv;
+    return Icons.receipt;
+  }
+
+  Color _getProviderColor(String providerCode) {
+    if (providerCode.contains('ESCOM')) return Colors.yellow[700]!;
+    if (providerCode.contains('WATER') || providerCode.contains('WB')) return Colors.blue;
+    if (providerCode.contains('DSTV')) return Colors.purple;
+    if (providerCode.contains('GOTV')) return Colors.green;
+    return AppColors.primary;
+  }
+
+  Color _getStatusColor(String status) {
+    switch (status.toLowerCase()) {
+      case 'completed':
+      case 'success':
+        return Colors.green;
+      case 'pending':
+        return Colors.orange;
+      case 'failed':
+        return Colors.red;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 }

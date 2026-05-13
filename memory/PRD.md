@@ -120,6 +120,20 @@ A comprehensive, multi-language fintech application for utility payments, TV sub
 
 ## Changelog
 
+### 2026-05-13 - Flutter App Major Update
+- **Push Notifications**: Added local notification service with payment alerts, low balance warnings, subscription expiry alerts
+- **Multi-language Support**: Added English and Chichewa (ny) localizations with ARB files
+- **New Screens Added**:
+  - `WalletTab` - Digital wallet with balance, add funds, transaction history
+  - `RewardsTab` - Points display, achievements, leaderboard, redemption
+  - `QRCodeTab` - Generate payment QR codes, scan to pay
+  - `InsightsTab` - Spending analytics with pie charts, tips
+- **History Tab Enhanced**: Search by reference/meter, filter by status/provider
+- **Services Tab Updated**: Quick action cards for Wallet, Rewards, QR, Insights
+- **Profile Tab Enhanced**: Working language selector, notification settings with toggle
+- **Dependencies Added**: `qr_flutter`, `mobile_scanner`, `fl_chart`, `flutter_local_notifications`, `flutter_localizations`
+- **PowerShell Download Script**: Created `download_app.ps1` and `download_app.bat` for easy app download
+
 ### 2026-05-13 - Backend Modularization Complete
 - **server.py reduced from ~4856 lines to ~144 lines** (97% reduction!)
 - All routes now organized in `/app/backend/routes/`:

@@ -5,6 +5,10 @@ import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
 import 'buy_token_screen.dart';
+import 'wallet_tab.dart';
+import 'rewards_tab.dart';
+import 'qr_code_tab.dart';
+import 'insights_tab.dart';
 
 class ServicesTab extends StatefulWidget {
   const ServicesTab({super.key});
@@ -72,6 +76,10 @@ class _ServicesTabState extends State<ServicesTab> {
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  // Quick Actions
+                  _buildQuickActionsSection(isDark),
+                  const SizedBox(height: 24),
+                  
                   // Electricity Section
                   _buildSection(
                     'Electricity',
@@ -103,13 +111,137 @@ class _ServicesTabState extends State<ServicesTab> {
                     tv,
                     isDark,
                   ),
-                  const SizedBox(height: 24),
-                  
-                  // Additional Services
-                  _buildComingSoonSection(isDark),
                 ],
               ),
       ),
+    );
+  }
+
+  Widget _buildQuickActionsSection(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Quick Actions',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: isDark ? Colors.white : Colors.black87,
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: _buildQuickActionCard(
+                'Wallet',
+                Icons.account_balance_wallet,
+                AppColors.primary,
+                isDark,
+                () => _navigateToScreen('wallet'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildQuickActionCard(
+                'Rewards',
+                Icons.stars,
+                Colors.amber,
+                isDark,
+                () => _navigateToScreen('rewards'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildQuickActionCard(
+                'QR Code',
+                Icons.qr_code,
+                Colors.teal,
+                isDark,
+                () => _navigateToScreen('qr'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildQuickActionCard(
+                'Insights',
+                Icons.insights,
+                Colors.purple,
+                isDark,
+                () => _navigateToScreen('insights'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuickActionCard(String label, IconData icon, Color color, bool isDark, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.surfaceDark : Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.05),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: color, size: 24),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: isDark ? Colors.white70 : Colors.black87,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _navigateToScreen(String screen) {
+    Widget page;
+    switch (screen) {
+      case 'wallet':
+        page = const WalletTab();
+        break;
+      case 'rewards':
+        page = const RewardsTab();
+        break;
+      case 'qr':
+        page = const QRCodeTab();
+        break;
+      case 'insights':
+        page = const InsightsTab();
+        break;
+      default:
+        return;
+    }
+    Navigator.push(
+      context,
+      Platform.isIOS
+          ? CupertinoPageRoute(builder: (_) => page)
+          : MaterialPageRoute(builder: (_) => page),
     );
   }
 

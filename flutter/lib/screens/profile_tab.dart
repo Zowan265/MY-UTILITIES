@@ -2,10 +2,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
+import '../providers/language_provider.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
+import '../services/notification_service.dart';
 import '../utils/theme.dart';
 import 'login_screen.dart';
 
@@ -20,11 +23,13 @@ class _ProfileTabState extends State<ProfileTab> {
   bool _biometricAvailable = false;
   bool _biometricEnabled = false;
   String _biometricLabel = 'Biometrics';
+  bool _pushNotificationsEnabled = true;
 
   @override
   void initState() {
     super.initState();
     _loadBiometricSettings();
+    _loadNotificationSettings();
   }
 
   Future<void> _loadBiometricSettings() async {
@@ -37,6 +42,15 @@ class _ProfileTabState extends State<ProfileTab> {
         _biometricAvailable = available;
         _biometricEnabled = enabled;
         _biometricLabel = label;
+      });
+    }
+  }
+
+  Future<void> _loadNotificationSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _pushNotificationsEnabled = prefs.getBool('push_notifications') ?? true;
       });
     }
   }
@@ -214,7 +228,7 @@ class _ProfileTabState extends State<ProfileTab> {
             icon: Icons.language,
             iconColor: AppColors.secondary,
             title: 'Language',
-            subtitle: 'English',
+            subtitle: Provider.of<LanguageProvider>(context).currentLanguageName,
             onTap: () => _showLanguageSelector(),
           ),
 
@@ -380,52 +394,155 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   void _showNotificationSettings() {
-    showDialog(
+    showModalBottomSheet(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Notification Settings'),
-        content: const Text('Push notification settings coming soon.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+      backgroundColor: Colors.transparent,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setModalState) => Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           ),
-        ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Notification Settings',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 20),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.notifications_active, color: AppColors.primary),
+                ),
+                title: const Text('Push Notifications'),
+                subtitle: const Text('Payment alerts, low balance warnings'),
+                trailing: Switch(
+                  value: _pushNotificationsEnabled,
+                  onChanged: (value) async {
+                    final prefs = await SharedPreferences.getInstance();
+                    await prefs.setBool('push_notifications', value);
+                    
+                    if (value) {
+                      await NotificationService().requestPermissions();
+                    }
+                    
+                    setModalState(() {});
+                    setState(() => _pushNotificationsEnabled = value);
+                    
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(value 
+                            ? 'Push notifications enabled' 
+                            : 'Push notifications disabled'),
+                        ),
+                      );
+                    }
+                  },
+                  activeColor: AppColors.primary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.warning_amber, color: Colors.orange),
+                ),
+                title: const Text('Low Balance Alerts'),
+                subtitle: const Text('Get notified when balance is low'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Configure in Smart Assistant')),
+                  );
+                },
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
       ),
     );
   }
 
   void _showLanguageSelector() {
-    showDialog(
+    final languageProvider = Provider.of<LanguageProvider>(context, listen: false);
+    
+    showModalBottomSheet(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Select Language'),
-        children: [
-          _languageOption('English', 'en', true),
-          _languageOption('Chichewa', 'ny', false),
-          _languageOption('Deutsch', 'de', false),
-        ],
-      ),
-    );
-  }
-
-  Widget _languageOption(String name, String code, bool selected) {
-    return SimpleDialogOption(
-      onPressed: () {
-        Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Language set to $name')),
-        );
-      },
-      child: Row(
-        children: [
-          if (selected)
-            const Icon(Icons.check, color: AppColors.primary)
-          else
-            const SizedBox(width: 24),
-          const SizedBox(width: 12),
-          Text(name),
-        ],
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Select Language',
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 20),
+            ...LanguageProvider.supportedLocales.map((locale) {
+              final isSelected = languageProvider.locale.languageCode == locale.languageCode;
+              final name = LanguageProvider.languageNames[locale.languageCode] ?? locale.languageCode;
+              
+              return ListTile(
+                leading: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: isSelected 
+                      ? AppColors.primary.withOpacity(0.1) 
+                      : Colors.grey.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Center(
+                    child: Text(
+                      locale.languageCode.toUpperCase(),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isSelected ? AppColors.primary : Colors.grey,
+                      ),
+                    ),
+                  ),
+                ),
+                title: Text(name),
+                trailing: isSelected 
+                  ? const Icon(Icons.check_circle, color: AppColors.primary)
+                  : null,
+                onTap: () {
+                  languageProvider.setLocale(locale);
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Language changed to $name')),
+                  );
+                },
+              );
+            }).toList(),
+            const SizedBox(height: 20),
+          ],
+        ),
       ),
     );
   }

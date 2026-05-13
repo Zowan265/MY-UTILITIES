@@ -1185,4 +1185,240 @@ class ApiService {
   static String getReceiptUrl(String transactionId) {
     return '$baseUrl/transactions/$transactionId/receipt';
   }
+
+  // ========== WALLET ==========
+  static Future<Map<String, dynamic>> getWallet(String token) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'balance': 15000.0,
+        'pending_balance': 0.0,
+        'currency': 'MWK',
+        'auto_topup_enabled': false,
+      };
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/wallet'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'balance': 0.0};
+    } catch (e) {
+      return {'balance': 0.0};
+    }
+  }
+
+  static Future<List<dynamic>> getWalletTransactions(String token) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'id': 'wt1', 'type': 'credit', 'amount': 10000, 'description': 'Top up', 'created_at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String()},
+        {'id': 'wt2', 'type': 'debit', 'amount': 5000, 'description': 'ESCOM Payment', 'created_at': DateTime.now().subtract(const Duration(days: 2)).toIso8601String()},
+      ];
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/wallet/transactions'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> addWalletFunds(String token, double amount) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {'success': true, 'message': 'Funds added (Demo)'};
+    }
+    
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/wallet/add-funds?amount=$amount'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  // ========== REWARDS ==========
+  static Future<Map<String, dynamic>> getRewardsSummary(String token) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'total_points': 2500,
+        'points_this_month': 450,
+        'rank': 12,
+        'level': 'Gold',
+      };
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/rewards/summary'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'total_points': 0};
+    } catch (e) {
+      return {'total_points': 0};
+    }
+  }
+
+  static Future<List<dynamic>> getAchievements(String token) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'id': 'a1', 'name': 'First Payment', 'icon': '🎉', 'unlocked': true},
+        {'id': 'a2', 'name': 'Regular User', 'icon': '⭐', 'unlocked': true},
+        {'id': 'a3', 'name': 'Power User', 'icon': '⚡', 'unlocked': false},
+        {'id': 'a4', 'name': 'Top Saver', 'icon': '💰', 'unlocked': false},
+      ];
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/rewards/achievements'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<List<dynamic>> getLeaderboard(String token) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {'name': 'John M.', 'total_points': 5200, 'is_current_user': false},
+        {'name': 'Sarah K.', 'total_points': 4800, 'is_current_user': false},
+        {'name': 'You', 'total_points': 2500, 'is_current_user': true},
+      ];
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/rewards/leaderboard'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> redeemPoints(String token, int points, String type) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {'success': true, 'amount': points * 0.5};
+    }
+    
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/rewards/redeem'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+        body: jsonEncode({'points': points, 'redemption_type': type}),
+      ).timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  // ========== INSIGHTS ==========
+  static Future<Map<String, dynamic>> getInsights(String token) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'summary': {
+          'this_month_total': 23500,
+          'last_month_total': 21000,
+          'change_percentage': 11.9,
+          'transaction_count': 12,
+          'average_transaction': 1958,
+        },
+        'by_provider': {
+          'ESCOM': {'total': 12000, 'count': 5},
+          'LLWB': {'total': 6500, 'count': 4},
+          'DSTV': {'total': 5000, 'count': 3},
+        },
+        'tips': [
+          {'type': 'success', 'title': 'Good job!', 'description': 'You spent less on water this month'},
+          {'type': 'warning', 'title': 'Electricity usage up', 'description': 'Your electricity spending increased by 15%'},
+        ],
+      };
+    }
+    
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/insights/dashboard'),
+        headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  // ========== TRANSACTIONS WITH SEARCH/FILTER ==========
+  static Future<List<Transaction>> getTransactionsFiltered({
+    String? search,
+    String? status,
+    String? providerCode,
+    String? startDate,
+    String? endDate,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      var txns = _demoTransactions;
+      
+      if (search != null && search.isNotEmpty) {
+        txns = txns.where((t) => 
+          (t['reference'] ?? '').toString().toLowerCase().contains(search.toLowerCase()) ||
+          (t['account_number'] ?? '').toString().toLowerCase().contains(search.toLowerCase())
+        ).toList();
+      }
+      
+      if (status != null && status.isNotEmpty) {
+        txns = txns.where((t) => t['status'] == status).toList();
+      }
+      
+      if (providerCode != null && providerCode.isNotEmpty) {
+        txns = txns.where((t) => t['provider_code'] == providerCode).toList();
+      }
+      
+      return txns.map((t) => Transaction.fromJson(t)).toList();
+    }
+    
+    try {
+      final params = <String, String>{};
+      if (search != null) params['search'] = search;
+      if (status != null) params['status'] = status;
+      if (providerCode != null) params['provider_code'] = providerCode;
+      if (startDate != null) params['start_date'] = startDate;
+      if (endDate != null) params['end_date'] = endDate;
+      
+      final uri = Uri.parse('$baseUrl/transactions').replace(queryParameters: params);
+      final response = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 30));
+      
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        return data.map((t) => Transaction.fromJson(t)).toList();
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
 }
