@@ -6,8 +6,8 @@ import { motion } from 'framer-motion';
 import { Shield, Users, TrendingUp, Activity, BarChart3, RefreshCw, Zap, Tv, Droplets } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
 const AdminDashboard = () => {
   const [analytics, setAnalytics] = useState(null);
@@ -19,7 +19,7 @@ const AdminDashboard = () => {
   const fetchAnalytics = async () => {
     try {
       const token = localStorage.getItem("auth_token");
-      const response = await axios.get(`${BACKEND_URL}/api/admin/analytics`, {
+      const response = await axios.get(`${API_URL}/admin/analytics`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setAnalytics(response.data);

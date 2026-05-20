@@ -16,6 +16,8 @@ import os
 from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
 
+from utils.config import FRONTEND_URL
+
 router = APIRouter(prefix="/rewards", tags=["Rewards"])
 
 # Database connection
@@ -235,8 +237,7 @@ async def get_referral_code(current_user: dict = Depends(get_current_user)):
     completed_referrals = await db.referrals.count_documents({"referrer_id": current_user["id"], "completed": True})
     total_earned = completed_referrals * REFERRAL_BONUS_POINTS
     
-    # Get frontend URL for referral link
-    frontend_url = os.environ.get('FRONTEND_URL', 'https://smartpay-utility.preview.emergentagent.com')
+    frontend_url = FRONTEND_URL
     
     return {
         "referral_code": referral_code,

@@ -4,14 +4,14 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Zap, User, Mail, Phone, Shield, ChevronRight, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import { User, Mail, Phone, Shield, ChevronRight, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import { AppBrandLogo } from '../components/AppBrandLogo';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
+import { API_URL, ALLOW_DEV_OTP } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
 const OTP_TIMEOUT_SECONDS = 120;
 
 const RegisterPage = () => {
@@ -63,7 +63,7 @@ const RegisterPage = () => {
         requestData.phone = formData.identifier;
       }
       
-      const response = await axios.post(`${API}/auth/register`, requestData);
+      const response = await axios.post(`${API_URL}/auth/register`, requestData);
       toast.success("Verification code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       setOtpExpired(false);
@@ -78,7 +78,7 @@ const RegisterPage = () => {
   const handleResendOtp = async () => {
     setResending(true);
     try {
-      const response = await axios.post(`${API}/auth/resend-otp?identifier=${encodeURIComponent(formData.identifier)}`);
+      const response = await axios.post(`${API_URL}/auth/resend-otp?identifier=${encodeURIComponent(formData.identifier)}`);
       toast.success("New verification code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       setOtpExpired(false);
@@ -121,7 +121,7 @@ const RegisterPage = () => {
 
     setLoading(true);
     try {
-      const response = await axios.post(`${API}/auth/verify-registration`, { 
+      const response = await axios.post(`${API_URL}/auth/verify-registration`, { 
         identifier: formData.identifier, 
         code 
       });
@@ -141,11 +141,9 @@ const RegisterPage = () => {
       
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
         <div className="text-center mb-8">
-          <div className="w-20 h-20 bg-primary/20 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Zap className="w-10 h-10 text-primary" />
-          </div>
-          <h1 className="text-3xl font-bold text-foreground">Create Account</h1>
-          <p className="text-muted-foreground mt-2">Join My Utilities today</p>
+          <AppBrandLogo banner className="mb-4" />
+          <h1 className="text-3xl font-bold text-foreground mt-4">Create Account</h1>
+          <p className="text-muted-foreground mt-2">Join SMARTPAY UTILITIES today</p>
         </div>
 
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="register-card">
@@ -215,7 +213,7 @@ const RegisterPage = () => {
                 <CountdownTimer seconds={OTP_TIMEOUT_SECONDS} onExpire={handleOtpExpire} label="Code expires in" />
               </div>
 
-              {devOtp && (
+              {ALLOW_DEV_OTP && devOtp && (
                 <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl">
                   <p className="text-xs text-amber-600 dark:text-amber-400 text-center">Dev Mode - OTP: <span className="font-mono font-bold">{devOtp}</span></p>
                 </div>

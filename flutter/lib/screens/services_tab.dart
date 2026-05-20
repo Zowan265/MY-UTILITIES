@@ -1,14 +1,16 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import 'buy_token_screen.dart';
 import 'wallet_tab.dart';
 import 'rewards_tab.dart';
 import 'qr_code_tab.dart';
 import 'insights_tab.dart';
+import 'subscriptions_tab.dart';
+import 'monitoring_tab.dart';
+import 'organization_tab.dart';
 
 class ServicesTab extends StatefulWidget {
   const ServicesTab({super.key});
@@ -39,35 +41,23 @@ class _ServicesTabState extends State<ServicesTab> {
   }
 
   void _navigateToProvider(Provider provider) {
-    Navigator.push(
-      context,
-      Platform.isIOS
-          ? CupertinoPageRoute(builder: (_) => BuyTokenScreen(provider: provider))
-          : MaterialPageRoute(builder: (_) => BuyTokenScreen(provider: provider)),
-    );
+    AppNavigation.push(context, BuyTokenScreen(provider: provider));
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isIOS = Platform.isIOS;
-    
     final electricity = _providers.where((p) => p.type == 'electricity').toList();
     final water = _providers.where((p) => p.type == 'water').toList();
     final tv = _providers.where((p) => p.type == 'tv').toList();
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: isIOS
-          ? CupertinoNavigationBar(
-              middle: const Text('Services'),
-              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-            ) as PreferredSizeWidget?
-          : AppBar(
-              title: const Text('Services'),
-              centerTitle: false,
-              elevation: 0,
-            ),
+      appBar: AppBar(
+        title: const Text('Services'),
+        centerTitle: false,
+        elevation: 0,
+      ),
       body: RefreshIndicator(
         onRefresh: _loadProviders,
         color: AppColors.primary,
@@ -118,6 +108,16 @@ class _ServicesTabState extends State<ServicesTab> {
   }
 
   Widget _buildQuickActionsSection(bool isDark) {
+    const actions = <Map<String, dynamic>>[
+      {'label': 'Wallet', 'icon': Icons.account_balance_wallet, 'color': AppColors.primary, 'screen': 'wallet'},
+      {'label': 'Rewards', 'icon': Icons.stars, 'color': Colors.amber, 'screen': 'rewards'},
+      {'label': 'QR Code', 'icon': Icons.qr_code, 'color': Colors.teal, 'screen': 'qr'},
+      {'label': 'Insights', 'icon': Icons.insights, 'color': Colors.purple, 'screen': 'insights'},
+      {'label': 'TV Subs', 'icon': Icons.tv, 'color': Colors.blue, 'screen': 'subscriptions'},
+      {'label': 'Monitoring', 'icon': Icons.monitor_heart_outlined, 'color': Colors.red, 'screen': 'monitoring'},
+      {'label': 'Corporate', 'icon': Icons.business, 'color': Colors.indigo, 'screen': 'organization'},
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -130,48 +130,26 @@ class _ServicesTabState extends State<ServicesTab> {
           ),
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildQuickActionCard(
-                'Wallet',
-                Icons.account_balance_wallet,
-                AppColors.primary,
-                isDark,
-                () => _navigateToScreen('wallet'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildQuickActionCard(
-                'Rewards',
-                Icons.stars,
-                Colors.amber,
-                isDark,
-                () => _navigateToScreen('rewards'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildQuickActionCard(
-                'QR Code',
-                Icons.qr_code,
-                Colors.teal,
-                isDark,
-                () => _navigateToScreen('qr'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildQuickActionCard(
-                'Insights',
-                Icons.insights,
-                Colors.purple,
-                isDark,
-                () => _navigateToScreen('insights'),
-              ),
-            ),
-          ],
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            crossAxisSpacing: 12,
+            mainAxisSpacing: 12,
+            childAspectRatio: 0.85,
+          ),
+          itemCount: actions.length,
+          itemBuilder: (context, index) {
+            final action = actions[index];
+            return _buildQuickActionCard(
+              action['label'] as String,
+              action['icon'] as IconData,
+              action['color'] as Color,
+              isDark,
+              () => _navigateToScreen(action['screen'] as String),
+            );
+          },
         ),
       ],
     );
@@ -220,29 +198,19 @@ class _ServicesTabState extends State<ServicesTab> {
   }
 
   void _navigateToScreen(String screen) {
-    Widget page;
-    switch (screen) {
-      case 'wallet':
-        page = const WalletTab();
-        break;
-      case 'rewards':
-        page = const RewardsTab();
-        break;
-      case 'qr':
-        page = const QRCodeTab();
-        break;
-      case 'insights':
-        page = const InsightsTab();
-        break;
-      default:
-        return;
+    final Widget? page = switch (screen) {
+      'wallet' => const WalletTab(),
+      'rewards' => const RewardsTab(),
+      'qr' => const QRCodeTab(),
+      'insights' => const InsightsTab(),
+      'subscriptions' => const SubscriptionsTab(),
+      'monitoring' => const MonitoringTab(),
+      'organization' => const OrganizationTab(),
+      _ => null,
+    };
+    if (page != null) {
+      AppNavigation.push(context, page);
     }
-    Navigator.push(
-      context,
-      Platform.isIOS
-          ? CupertinoPageRoute(builder: (_) => page)
-          : MaterialPageRoute(builder: (_) => page),
-    );
   }
 
   Widget _buildSection(
@@ -302,7 +270,7 @@ class _ServicesTabState extends State<ServicesTab> {
               crossAxisCount: 2,
               crossAxisSpacing: 12,
               mainAxisSpacing: 12,
-              childAspectRatio: 1.4,
+              childAspectRatio: 0.88,
             ),
             itemCount: providers.length,
             itemBuilder: (context, index) {
@@ -317,7 +285,7 @@ class _ServicesTabState extends State<ServicesTab> {
     return GestureDetector(
       onTap: () => _navigateToProvider(provider),
       child: Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
           color: isDark ? AppColors.cardDark : Colors.white,
           borderRadius: BorderRadius.circular(16),
@@ -326,7 +294,7 @@ class _ServicesTabState extends State<ServicesTab> {
           ),
           boxShadow: isDark ? [] : [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -334,32 +302,35 @@ class _ServicesTabState extends State<ServicesTab> {
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(14),
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: color, size: 28),
+              child: Icon(icon, color: color, size: 24),
             ),
-            const SizedBox(height: 12),
-            Text(
-              provider.name,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
-                color: isDark ? Colors.white : Colors.black87,
+            const SizedBox(height: 8),
+            Flexible(
+              child: Text(
+                provider.name,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                  color: isDark ? Colors.white : Colors.black87,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                color: Colors.green.withOpacity(0.1),
+                color: Colors.green.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: const Text(

@@ -42,7 +42,7 @@
     </queries>
 
     <application
-        android:label="My Utilities"
+        android:label="SmartPay Utilities"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -76,15 +76,6 @@
                 <data android:scheme="myutilities" />
             </intent-filter>
             
-            <!-- Universal links (HTTPS) -->
-            <!-- <intent-filter android:autoVerify="true">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https"
-                      android:host="smartpay-utility.preview.emergentagent.com"
-                      android:pathPrefix="/app" />
-            </intent-filter> -->
         </activity>
         
         <!-- Flutter embedding -->

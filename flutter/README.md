@@ -69,7 +69,7 @@ Copy and paste this entire PowerShell script:
 # My Utilities Flutter App - Download Script
 # ============================================
 
-$baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
+$baseUrl = "http://localhost:8001/api/flutter"
 
 # Files to download (organized by directory)
 $files = @(
@@ -265,14 +265,61 @@ flutter run
 3. Connect via USB
 4. Run: `flutter run`
 
+### macOS Desktop (native Mac app)
+
+The project includes a **macOS** target so you can run and build from Xcode on your Mac.
+
+**One-time setup:**
+
+```bash
+cd flutter
+./scripts/setup-macos.sh
+```
+
+Add the project `bin` folder to your PATH so Flutter finds CocoaPods (or use the run script):
+
+```bash
+export PATH="$(pwd)/bin:$PATH"
+```
+
+**Run on macOS:**
+
+```bash
+./scripts/run-macos.sh
+# or: flutter run -d macos
+```
+
+**Open in Xcode:**
+
+```bash
+open macos/Runner.xcworkspace
+```
+
+**Release build:**
+
+```bash
+flutter build macos --release
+```
+
+Output: `build/macos/Build/Products/Release/my_utilities.app`
+
+> **Note:** QR camera scanning is mobile-only. On macOS you can still generate and share QR codes. Touch ID works via `local_auth` on supported Macs.
+
 ### iOS Simulator (macOS only)
 
 ```bash
 # Open iOS Simulator
 open -a Simulator
 
-# Run app
-flutter run
+# Run app (ensure flutter/bin is on PATH for CocoaPods)
+export PATH="$(pwd)/bin:$PATH"
+flutter run -d ios
+```
+
+**Open iOS project in Xcode:**
+
+```bash
+open ios/Runner.xcworkspace
 ```
 
 ### Chrome (for web testing)
@@ -317,7 +364,12 @@ my_utilities/
 │       └── countdown_timer.dart
 ├── pubspec.yaml
 ├── android/                   # Android-specific config
-└── ios/                       # iOS-specific config
+├── ios/                       # iOS-specific config (Xcode)
+├── macos/                     # macOS desktop config (Xcode)
+├── Gemfile                    # CocoaPods via Bundler (macOS/iOS plugins)
+└── scripts/
+    ├── setup-macos.sh         # One-time macOS/Xcode setup
+    └── run-macos.sh           # Run on macOS
 ```
 
 ---
@@ -344,7 +396,7 @@ The following packages are used:
 
 The app connects to:
 ```
-https://smartpay-utility.preview.emergentagent.com/api
+https://utilities.mw/api
 ```
 
 To change the backend URL, edit `lib/services/api_service.dart`:
@@ -413,7 +465,14 @@ flutter build appbundle --release
 
 ### iOS (requires macOS + Xcode)
 ```bash
+export PATH="$(pwd)/bin:$PATH"
 flutter build ios --release
+```
+
+### macOS Desktop
+```bash
+export PATH="$(pwd)/bin:$PATH"
+flutter build macos --release
 ```
 
 ---

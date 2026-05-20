@@ -1,7 +1,6 @@
 """
 Authentication Routes
 """
-import hashlib
 import uuid
 import logging
 from datetime import datetime, timezone, timedelta
@@ -13,7 +12,8 @@ from models.schemas import (
 )
 from utils.database import db
 from utils.auth import get_current_user, create_jwt_token, generate_otp
-from utils.config import OTP_TIMEOUT_MINUTES
+from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP
+from utils.pin import hash_pin, verify_pin, needs_rehash
 from services.email_service import send_otp_email
 
 logger = logging.getLogger(__name__)
@@ -49,10 +49,14 @@ async def login(request: LoginRequest):
     if not user.get("pin_hash"):
         raise HTTPException(status_code=400, detail="PIN not set. Please reset your PIN.")
     
-    pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
-    
-    if pin_hash != user.get("pin_hash"):
+    if not verify_pin(request.pin, user.get("pin_hash", "")):
         raise HTTPException(status_code=401, detail="Invalid PIN. Please try again.")
+
+    if needs_rehash(user.get("pin_hash", "")):
+        await db.users.update_one(
+            {"id": user["id"]},
+            {"$set": {"pin_hash": hash_pin(request.pin)}},
+        )
     
     token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), user.get("is_admin", False))
     
@@ -116,7 +120,10 @@ async def register(request: RegisterRequest):
         upsert=True
     )
     
-    logger.info(f"Registration OTP for {identifier}: {otp_code}")
+    if ALLOW_DEV_OTP:
+        logger.info(f"Registration OTP for {identifier}: {otp_code}")
+    else:
+        logger.info(f"Registration OTP sent for {identifier}")
     
     email_sent = False
     if email:
@@ -132,7 +139,7 @@ async def register(request: RegisterRequest):
         "email_sent": email_sent
     }
     
-    if not email_sent:
+    if ALLOW_DEV_OTP and not email_sent:
         response["dev_otp"] = otp_code
     
     return response
@@ -185,14 +192,19 @@ async def resend_otp(identifier: str):
         }}
     )
     
-    logger.info(f"Resent OTP for {normalized}: {new_otp}")
-    
-    return {
+    if ALLOW_DEV_OTP:
+        logger.info(f"Resent OTP for {normalized}: {new_otp}")
+    else:
+        logger.info(f"Resent OTP for {normalized}")
+
+    result = {
         "success": True,
         "message": "New verification code sent",
         "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
-        "dev_otp": new_otp
     }
+    if ALLOW_DEV_OTP:
+        result["dev_otp"] = new_otp
+    return result
 
 
 @router.post("/verify-registration", response_model=TokenResponse)
@@ -217,7 +229,7 @@ async def verify_registration(request: OTPVerify):
     
     user_data = otp_record.get("user_data", {})
     
-    pin_hash = hashlib.sha256(user_data["pin"].encode()).hexdigest()
+    pin_hash = hash_pin(user_data["pin"])
     
     user = {
         "id": str(uuid.uuid4()),
@@ -271,7 +283,10 @@ async def forgot_pin(request: ForgotPINRequest):
         upsert=True
     )
     
-    logger.info(f"Reset PIN OTP for {identifier}: {otp_code}")
+    if ALLOW_DEV_OTP:
+        logger.info(f"Reset PIN OTP for {identifier}: {otp_code}")
+    else:
+        logger.info(f"Reset PIN OTP requested for {identifier}")
     
     email_sent = False
     if user.get("email"):
@@ -285,7 +300,7 @@ async def forgot_pin(request: ForgotPINRequest):
         "identifier": identifier
     }
     
-    if not email_sent:
+    if ALLOW_DEV_OTP and not email_sent:
         response["dev_otp"] = otp_code
     
     return response
@@ -314,11 +329,9 @@ async def reset_pin(request: ResetPINRequest):
     if otp_record["code"] != request.code:
         raise HTTPException(status_code=400, detail="Invalid reset code")
     
-    pin_hash = hashlib.sha256(request.new_pin.encode()).hexdigest()
-    
     await db.users.update_one(
         {"id": otp_record["user_id"]},
-        {"$set": {"pin_hash": pin_hash}}
+        {"$set": {"pin_hash": hash_pin(request.new_pin)}}
     )
     
     await db.otp_codes.delete_one({"identifier": identifier})
@@ -341,11 +354,9 @@ async def set_pin(request: PINSetup, current_user: dict = Depends(get_current_us
     if not request.pin.isdigit():
         raise HTTPException(status_code=400, detail="PIN must contain only numbers")
     
-    pin_hash = hashlib.sha256(request.pin.encode()).hexdigest()
-    
     await db.users.update_one(
         {"id": current_user["id"]},
-        {"$set": {"pin_hash": pin_hash}}
+        {"$set": {"pin_hash": hash_pin(request.pin)}}
     )
     
     return {"success": True, "message": "PIN updated successfully"}

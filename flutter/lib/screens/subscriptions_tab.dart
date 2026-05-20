@@ -66,7 +66,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      ..._subscriptions.map((sub) => _buildSubscriptionCard(sub, isDark)),
+                      ..._subscriptions
+                          .map<Widget>((sub) => _buildSubscriptionCard(sub, isDark)),
                     ],
                   ),
       ),
@@ -111,7 +112,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
               ],
             ),
             const SizedBox(height: 12),
-            ...expiringSoon.map((sub) => Padding(
+            ...expiringSoon.map<Widget>((sub) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -440,7 +441,8 @@ class _AddSubscriptionSheetState extends State<_AddSubscriptionSheet> {
             ),
           ),
           const SizedBox(height: 24),
-          ...widget.providers.map((provider) => _buildProviderOption(provider, isDark)),
+          ...widget.providers
+              .map<Widget>((provider) => _buildProviderOption(provider, isDark)),
           const SizedBox(height: 16),
         ],
       ),

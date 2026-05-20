@@ -6,7 +6,7 @@
 # This allows testing without connecting to the backend server
 # Demo credentials: Phone: 0999123456, PIN: 1234
 
-$baseUrl = "https://smartpay-utility.preview.emergentagent.com/api/flutter"
+$baseUrl = "http://localhost:8001/api/flutter"
 $projectName = "smartpay_utility"
 
 # Check if running from System32 and warn user

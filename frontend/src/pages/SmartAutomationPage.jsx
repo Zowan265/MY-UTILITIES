@@ -2,16 +2,16 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import {
   Zap, Droplets, Users, Shield, BarChart3, AlertTriangle,
   Plus, X, TrendingUp, Lightbulb, TrendingDown, Star,
   CheckCircle, Loader2
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -39,12 +39,12 @@ export default function SmartAutomationPage() {
     setLoading(true);
     try {
       const [rulesRes, insightsRes, groupsRes, beneficiariesRes, alertsRes, settingsRes] = await Promise.all([
-        api.get("/api/automation/auto-pay-rules").catch(() => ({ data: [] })),
-        api.get("/api/insights/dashboard").catch(() => ({ data: null })),
-        api.get("/api/groups").catch(() => ({ data: [] })),
-        api.get("/api/beneficiaries").catch(() => ({ data: [] })),
-        api.get("/api/security/fraud-alerts").catch(() => ({ data: [] })),
-        api.get("/api/security/settings").catch(() => ({ data: {} }))
+        api.get("/automation/auto-pay-rules").catch(() => ({ data: [] })),
+        api.get("/insights/dashboard").catch(() => ({ data: null })),
+        api.get("/groups").catch(() => ({ data: [] })),
+        api.get("/beneficiaries").catch(() => ({ data: [] })),
+        api.get("/security/fraud-alerts").catch(() => ({ data: [] })),
+        api.get("/security/settings").catch(() => ({ data: {} }))
       ]);
       setAutoPayRules(rulesRes.data || []);
       setInsights(insightsRes.data);
@@ -59,7 +59,7 @@ export default function SmartAutomationPage() {
 
   const createAutoPayRule = async () => {
     try {
-      await api.post("/api/automation/auto-pay-rules", null, { params: ruleForm });
+      await api.post("/automation/auto-pay-rules", null, { params: ruleForm });
       toast.success("Auto-pay rule created");
       setShowAddRule(false);
       fetchData();
@@ -69,19 +69,19 @@ export default function SmartAutomationPage() {
   };
 
   const toggleRule = async (ruleId) => {
-    await api.put(`/api/automation/auto-pay-rules/${ruleId}/toggle`);
+    await api.put(`/automation/auto-pay-rules/${ruleId}/toggle`);
     fetchData();
   };
 
   const deleteRule = async (ruleId) => {
     if (!window.confirm("Delete this auto-pay rule?")) return;
-    await api.delete(`/api/automation/auto-pay-rules/${ruleId}`);
+    await api.delete(`/automation/auto-pay-rules/${ruleId}`);
     fetchData();
   };
 
   const createGroup = async () => {
     try {
-      await api.post("/api/groups", null, { params: groupForm });
+      await api.post("/groups", null, { params: groupForm });
       toast.success("Group created");
       setShowAddGroup(false);
       fetchData();
@@ -92,7 +92,7 @@ export default function SmartAutomationPage() {
 
   const addBeneficiary = async () => {
     try {
-      await api.post("/api/beneficiaries", null, { params: beneficiaryForm });
+      await api.post("/beneficiaries", null, { params: beneficiaryForm });
       toast.success("Beneficiary added");
       setShowAddBeneficiary(false);
       fetchData();
@@ -103,7 +103,7 @@ export default function SmartAutomationPage() {
 
   const updateSecuritySettings = async (updates) => {
     try {
-      await api.put("/api/security/settings", null, { params: updates });
+      await api.put("/security/settings", null, { params: updates });
       setSecuritySettings(prev => ({ ...prev, ...updates }));
       toast.success("Settings updated");
     } catch (error) {

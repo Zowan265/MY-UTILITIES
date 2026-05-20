@@ -9,9 +9,8 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
+import { API_URL, ALLOW_DEV_OTP } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
 const OTP_TIMEOUT_SECONDS = 120;
 
 const ForgotPINPage = () => {
@@ -36,7 +35,7 @@ const ForgotPINPage = () => {
 
     setLoading(true);
     try {
-      const response = await axios.post(`${API}/auth/forgot-pin`, { identifier });
+      const response = await axios.post(`${API_URL}/auth/forgot-pin`, { identifier });
       toast.success("Reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       setOtpExpired(false);
@@ -51,7 +50,7 @@ const ForgotPINPage = () => {
   const handleResendCode = async () => {
     setResending(true);
     try {
-      const response = await axios.post(`${API}/auth/resend-otp?identifier=${encodeURIComponent(identifier)}`);
+      const response = await axios.post(`${API_URL}/auth/resend-otp?identifier=${encodeURIComponent(identifier)}`);
       toast.success("New reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       setOtpExpired(false);
@@ -95,7 +94,7 @@ const ForgotPINPage = () => {
 
     setLoading(true);
     try {
-      const response = await axios.post(`${API}/auth/reset-pin`, { identifier, code, new_pin: newPin });
+      const response = await axios.post(`${API_URL}/auth/reset-pin`, { identifier, code, new_pin: newPin });
       login(response.data.access_token, response.data.user);
       toast.success("PIN reset successfully!");
       navigate("/");
@@ -150,7 +149,7 @@ const ForgotPINPage = () => {
                 <CountdownTimer seconds={OTP_TIMEOUT_SECONDS} onExpire={handleOtpExpire} label="Code expires in" />
               </div>
 
-              {devOtp && (
+              {ALLOW_DEV_OTP && devOtp && (
                 <div className="p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl">
                   <p className="text-xs text-amber-600 dark:text-amber-400 text-center">Dev Mode - Reset Code: <span className="font-mono font-bold">{devOtp}</span></p>
                 </div>

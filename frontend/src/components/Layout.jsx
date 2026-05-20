@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsDropdown from './NotificationsDropdown';
+import ThemeToggle from './ThemeToggle';
 
 const Layout = ({ children }) => {
   const { user, logout } = useAuth();
@@ -44,7 +45,7 @@ const Layout = ({ children }) => {
               <Zap className="w-5 h-5 text-primary" />
             </div>
             <div>
-              <h1 className="font-bold text-foreground">My Utilities</h1>
+              <h1 className="font-bold text-foreground">SmartPay Utilities</h1>
               <p className="text-xs text-muted-foreground">Token Manager</p>
             </div>
           </div>
@@ -62,17 +63,14 @@ const Layout = ({ children }) => {
         </nav>
 
         <div className="p-4 border-t border-border/50">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center">
-                {user?.is_admin ? <Shield className="w-5 h-5 text-primary" /> : <User className="w-5 h-5 text-muted-foreground" />}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-sm font-medium truncate">{user?.full_name || "User"}</p>
-                <p className="text-xs text-muted-foreground truncate">{user?.phone}</p>
-              </div>
+          <div className="flex items-center gap-3 mb-4">
+            <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center shrink-0">
+              {user?.is_admin ? <Shield className="w-5 h-5 text-primary" /> : <User className="w-5 h-5 text-muted-foreground" />}
             </div>
-            <NotificationsDropdown />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium truncate">{user?.full_name || "User"}</p>
+              <p className="text-xs text-muted-foreground truncate">{user?.phone}</p>
+            </div>
           </div>
           <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-muted-foreground hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-all" data-testid="logout-btn">
             <LogOut className="w-4 h-4" /> Logout
@@ -80,17 +78,24 @@ const Layout = ({ children }) => {
         </div>
       </aside>
 
+      {/* Desktop top bar — notifications top-right */}
+      <header className="hidden md:flex fixed top-0 left-64 right-0 h-14 bg-background/95 backdrop-blur-lg border-b border-border/50 z-30 px-6 items-center justify-end gap-1">
+        <ThemeToggle />
+        <NotificationsDropdown />
+      </header>
+
       {/* Mobile Header */}
       <header className="md:hidden fixed top-0 left-0 right-0 h-16 bg-card/95 backdrop-blur-lg border-b border-border/50 z-40 px-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 bg-primary/20 rounded-lg flex items-center justify-center">
             <Zap className="w-4 h-4 text-primary" />
           </div>
-          <h1 className="font-bold">My Utilities</h1>
+          <h1 className="font-bold">SmartPay Utilities</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
           <NotificationsDropdown />
-          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 hover:bg-muted rounded-lg">
+          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 hover:bg-muted rounded-lg" aria-label="Open menu">
             <Menu className="w-6 h-6" />
           </button>
         </div>
@@ -140,7 +145,7 @@ const Layout = ({ children }) => {
       </nav>
 
       {/* Main Content */}
-      <main className="md:ml-64 pt-16 md:pt-0 pb-20 md:pb-0 min-h-screen">
+      <main className="md:ml-64 pt-16 md:pt-14 pb-20 md:pb-0 min-h-screen">
         <div className="p-4 md:p-8">{children}</div>
       </main>
     </div>

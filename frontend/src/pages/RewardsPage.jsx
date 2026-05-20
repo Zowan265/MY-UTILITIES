@@ -2,12 +2,12 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import { 
   Gift, Trophy, Star, Users, ChevronRight, Copy, Share2,
   Medal, Crown, Target, Sparkles, RefreshCw, Award
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 
 export default function RewardsPage() {
   const [summary, setSummary] = useState(null);
@@ -21,7 +21,7 @@ export default function RewardsPage() {
   const [redeemType, setRedeemType] = useState("cash");
   const [processing, setProcessing] = useState(false);
 
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   const headers = { Authorization: `Bearer ${token}` };
 
   useEffect(() => {
@@ -31,10 +31,10 @@ export default function RewardsPage() {
   const fetchData = async () => {
     try {
       const [summaryRes, achievementsRes, leaderboardRes, historyRes] = await Promise.all([
-        axios.get(`${API_URL}/api/rewards/summary`, { headers }),
-        axios.get(`${API_URL}/api/rewards/achievements`, { headers }),
-        axios.get(`${API_URL}/api/rewards/leaderboard?limit=10`, { headers }),
-        axios.get(`${API_URL}/api/rewards/points-history?limit=20`, { headers })
+        axios.get(`${API_URL}/rewards/summary`, { headers }),
+        axios.get(`${API_URL}/rewards/achievements`, { headers }),
+        axios.get(`${API_URL}/rewards/leaderboard?limit=10`, { headers }),
+        axios.get(`${API_URL}/rewards/points-history?limit=20`, { headers })
       ]);
       setSummary(summaryRes.data);
       setAchievements(achievementsRes.data);
@@ -77,7 +77,7 @@ export default function RewardsPage() {
     }
     setProcessing(true);
     try {
-      const res = await axios.post(`${API_URL}/api/rewards/redeem`, {
+      const res = await axios.post(`${API_URL}/rewards/redeem`, {
         points,
         redemption_type: redeemType
       }, { headers });

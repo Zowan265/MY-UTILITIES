@@ -17,6 +17,7 @@ router = APIRouter(prefix="/organizations", tags=["Organizations"])
 
 
 @router.post("")
+@router.post("/register")
 async def register_organization(
     request: RegisterOrganization,
     current_user: dict = Depends(get_current_user)
@@ -37,11 +38,17 @@ async def register_organization(
 
 @router.get("/my")
 async def get_my_organizations(current_user: dict = Depends(get_current_user)):
-    """Get organizations created by user"""
-    orgs = await db.organizations.find(
-        {"created_by": current_user["id"]},
-        {"_id": 0}
-    ).to_list(50)
+    """Get organizations for the current user (creator, contact, or all if admin)."""
+    if current_user.get("is_admin"):
+        query = {}
+    else:
+        or_filters = [{"created_by": current_user["id"]}]
+        if current_user.get("email"):
+            or_filters.append({"contact_email": current_user["email"]})
+        if current_user.get("phone"):
+            or_filters.append({"contact_phone": current_user["phone"]})
+        query = {"$or": or_filters}
+    orgs = await db.organizations.find(query, {"_id": 0}).to_list(50)
     return orgs
 
 

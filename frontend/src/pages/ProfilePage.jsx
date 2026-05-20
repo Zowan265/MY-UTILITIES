@@ -8,8 +8,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+import { API_URL } from '../config';
 
 const ProfilePage = () => {
   const { user, updateUser, logout } = useAuth();
@@ -38,7 +37,7 @@ const ProfilePage = () => {
   const loadNotificationSettings = async () => {
     try {
       const token = localStorage.getItem("auth_token");
-      const response = await axios.get(`${BACKEND_URL}/api/notifications/settings`, {
+      const response = await axios.get(`${API_URL}/notifications/settings`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setSettings(prev => ({ ...prev, emailNotifications: response.data.payment_notifications ?? true }));
@@ -55,7 +54,7 @@ const ProfilePage = () => {
       const params = new URLSearchParams();
       if (formData.full_name) params.append("full_name", formData.full_name);
       if (formData.email) params.append("email", formData.email);
-      const response = await axios.put(`${BACKEND_URL}/api/auth/profile?${params.toString()}`, {}, {
+      const response = await axios.put(`${API_URL}/auth/profile?${params.toString()}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
       updateUser(response.data);
@@ -76,7 +75,7 @@ const ProfilePage = () => {
     setPinLoading(true);
     try {
       const token = localStorage.getItem("auth_token");
-      await axios.post(`${BACKEND_URL}/api/auth/set-pin`, { pin: pinData.newPin }, {
+      await axios.post(`${API_URL}/auth/set-pin`, { pin: pinData.newPin }, {
         headers: { Authorization: `Bearer ${token}` }
       });
       toast.success("PIN changed successfully!");
@@ -107,7 +106,7 @@ const ProfilePage = () => {
         const credential = await navigator.credentials.create({
           publicKey: {
             challenge,
-            rp: { name: "My Utilities", id: window.location.hostname },
+            rp: { name: "SmartPay Utilities", id: window.location.hostname },
             user: { id: new TextEncoder().encode(user.id), name: user.phone, displayName: user.full_name || user.phone },
             pubKeyCredParams: [{ alg: -7, type: "public-key" }, { alg: -257, type: "public-key" }],
             authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
@@ -136,7 +135,7 @@ const ProfilePage = () => {
     try {
       const token = localStorage.getItem("auth_token");
       const newValue = !settings.emailNotifications;
-      await axios.put(`${BACKEND_URL}/api/notifications/settings?payment_notifications=${newValue}&expiry_notifications=${newValue}`, {}, {
+      await axios.put(`${API_URL}/notifications/settings?payment_notifications=${newValue}&expiry_notifications=${newValue}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setSettings(prev => ({ ...prev, emailNotifications: newValue }));

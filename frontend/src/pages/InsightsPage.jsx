@@ -2,12 +2,12 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import { 
   TrendingUp, TrendingDown, PieChart, BarChart3, Target, Lightbulb,
   RefreshCw, DollarSign, Calendar, ChevronRight, AlertCircle
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 
 export default function InsightsPage() {
   const [dashboard, setDashboard] = useState(null);
@@ -20,7 +20,7 @@ export default function InsightsPage() {
   const [budgetCategory, setBudgetCategory] = useState("total");
   const [budgetLimit, setBudgetLimit] = useState("");
 
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   const headers = { Authorization: `Bearer ${token}` };
 
   useEffect(() => {
@@ -30,11 +30,11 @@ export default function InsightsPage() {
   const fetchData = async () => {
     try {
       const [dashRes, trendRes, predRes, tipsRes, budgetRes] = await Promise.all([
-        axios.get(`${API_URL}/api/insights/dashboard`, { headers }),
-        axios.get(`${API_URL}/api/insights/spending-trend?months=6`, { headers }),
-        axios.get(`${API_URL}/api/insights/predictions`, { headers }),
-        axios.get(`${API_URL}/api/insights/tips`, { headers }),
-        axios.get(`${API_URL}/api/insights/budgets`, { headers })
+        axios.get(`${API_URL}/insights/dashboard`, { headers }),
+        axios.get(`${API_URL}/insights/spending-trend?months=6`, { headers }),
+        axios.get(`${API_URL}/insights/predictions`, { headers }),
+        axios.get(`${API_URL}/insights/tips`, { headers }),
+        axios.get(`${API_URL}/insights/budgets`, { headers })
       ]);
       setDashboard(dashRes.data);
       setTrends(trendRes.data);
@@ -55,7 +55,7 @@ export default function InsightsPage() {
       return;
     }
     try {
-      await axios.post(`${API_URL}/api/insights/budgets`, {
+      await axios.post(`${API_URL}/insights/budgets`, {
         category: budgetCategory,
         monthly_limit: parseFloat(budgetLimit),
         alert_threshold: 80

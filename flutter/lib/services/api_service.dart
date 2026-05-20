@@ -2,34 +2,45 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import '../constants/demo_credentials.dart';
 import '../models/models.dart';
 
 class ApiService {
   // ========== CONFIGURATION ==========
-  // API Mode Configuration
-  // Set to true for offline/demo testing without a backend server
-  static const bool offlineMode = true;
-  
-  // Set to true to use local backend (your PC running the server)
-  static const bool useLocalBackend = false;
-  
-  // Your PC's local IP address (find with ipconfig on Windows)
-  // Use this when testing on a real Android device connected to same WiFi
-  static const String localPcIp = '192.168.1.100'; // Change this to your PC's IP
-  
-  // URL Configuration
-  static const String _productionUrl = 'https://smartpay-utility.preview.emergentagent.com/api';
-  static const String _emulatorUrl = 'http://10.0.2.2:8001/api';  // Android emulator -> host PC
-  static const String _localDeviceUrl = 'http://192.168.1.100:8001/api'; // Real device -> PC (update IP)
-  
-  // Automatically select the right URL
+  // Set offlineMode=true only for UI demos without a backend.
+  static const bool offlineMode = false;
+
+  // Production API — utilities.mw
+  static const String productionApiUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://utilities.mw/api',
+  );
+
+  // Local dev: set USE_LOCAL_BACKEND=true when running uvicorn on your PC.
+  static const bool useLocalBackend = bool.fromEnvironment(
+    'USE_LOCAL_BACKEND',
+    defaultValue: false,
+  );
+  static const String localPcIp = String.fromEnvironment(
+    'LOCAL_PC_IP',
+    defaultValue: '192.168.1.100',
+  );
+
+  static String get _androidEmulatorUrl => 'http://10.0.2.2:8001/api';
+  static String get _iosSimulatorUrl => 'http://127.0.0.1:8001/api';
+  static String get _localDeviceUrl => 'http://$localPcIp:8001/api';
+
   static String get baseUrl {
-    if (offlineMode) return _productionUrl; // Won't be used in offline mode
+    if (offlineMode) return productionApiUrl;
     if (useLocalBackend) {
-      // Check if running on emulator or real device
-      return _emulatorUrl; // Use _localDeviceUrl for real devices
+      if (Platform.isAndroid) return _androidEmulatorUrl;
+      if (Platform.isIOS) {
+        final isSimulator = Platform.environment['SIMULATOR_DEVICE_NAME'] != null;
+        return isSimulator ? _iosSimulatorUrl : _localDeviceUrl;
+      }
+      return _localDeviceUrl;
     }
-    return _productionUrl;
+    return productionApiUrl;
   }
   
   // Timeout durations (in seconds)
@@ -136,15 +147,82 @@ class ApiService {
   }
   
   // ========== OFFLINE DEMO DATA ==========
+  static final Map<String, dynamic> _demoAdminUser = {
+    'id': 'admin_001',
+    'full_name': 'Admin User',
+    'phone': DemoCredentials.adminPhone,
+    'email': 'admin@myutilities.mw',
+    'is_admin': true,
+    'created_at': DateTime.now().toIso8601String(),
+  };
+
   static final Map<String, dynamic> _demoUser = {
     'id': 'demo_user_001',
-    'full_name': 'Demo User',
-    'phone': '0999123456',
-    'email': 'demo@smartpay.mw',
+    'full_name': 'Test User',
+    'phone': DemoCredentials.testUserPhone,
+    'email': 'test@myutilities.mw',
     'is_admin': false,
     'created_at': DateTime.now().toIso8601String(),
   };
   
+  static final List<Map<String, dynamic>> _demoUsers = [
+    _demoAdminUser,
+    _demoUser,
+    {
+      'id': 'user_002',
+      'full_name': 'Grace Phiri',
+      'phone': '0991234567',
+      'email': 'grace@example.mw',
+      'is_admin': false,
+      'created_at': DateTime.now().subtract(const Duration(days: 14)).toIso8601String(),
+    },
+    {
+      'id': 'user_003',
+      'full_name': 'James Banda',
+      'phone': '0887654321',
+      'email': 'james@example.mw',
+      'is_admin': false,
+      'created_at': DateTime.now().subtract(const Duration(days: 7)).toIso8601String(),
+    },
+  ];
+
+  static final List<Map<String, dynamic>> _demoAdminTransactions = [
+    {
+      'id': 'txn_p001',
+      'user_id': 'demo_user_001',
+      'provider_code': 'ESCOM_PREPAID',
+      'account_number': '04199887766',
+      'amount': 10000.0,
+      'status': 'pending',
+      'reference': 'ESP-PENDING-001',
+      'customer_name': 'Test User',
+      'created_at': DateTime.now().subtract(const Duration(hours: 1)).toIso8601String(),
+    },
+    {
+      'id': 'txn_p002',
+      'user_id': 'user_002',
+      'provider_code': 'WATERBOARD_PREPAID',
+      'account_number': '87654321',
+      'amount': 2500.0,
+      'status': 'pending',
+      'reference': 'WBP-PENDING-002',
+      'customer_name': 'Grace Phiri',
+      'created_at': DateTime.now().subtract(const Duration(minutes: 30)).toIso8601String(),
+    },
+    {
+      'id': 'txn_s001',
+      'user_id': 'demo_user_001',
+      'provider_code': 'DSTV',
+      'account_number': '1122334455',
+      'amount': 8500.0,
+      'status': 'success',
+      'reference': 'DSTV-OK-001',
+      'token': '4455-6677-8899-0011-2233',
+      'customer_name': 'Test User',
+      'created_at': DateTime.now().subtract(const Duration(days: 1)).toIso8601String(),
+    },
+  ];
+
   static final List<Map<String, dynamic>> _demoTransactions = [
     {
       'id': 'txn_001',
@@ -152,7 +230,7 @@ class ApiService {
       'provider_code': 'ESCOM_PREPAID',
       'account_number': '04123456789',
       'amount': 5000.0,
-      'status': 'completed',
+      'status': 'success',
       'reference': 'ESP123456789',
       'token': '1234-5678-9012-3456-7890',
       'customer_name': 'Demo Customer',
@@ -164,7 +242,7 @@ class ApiService {
       'provider_code': 'WATERBOARD_PREPAID',
       'account_number': '12345678',
       'amount': 3500.0,
-      'status': 'completed',
+      'status': 'success',
       'reference': 'WBP987654321',
       'token': '9876-5432-1098-7654-3210',
       'customer_name': 'Demo Customer',
@@ -176,7 +254,7 @@ class ApiService {
       'provider_code': 'DSTV',
       'account_number': '1234567890',
       'amount': 15000.0,
-      'status': 'completed',
+      'status': 'success',
       'reference': 'DSTV456789123',
       'package_name': 'Compact Plus',
       'customer_name': 'Demo Customer',
@@ -235,19 +313,52 @@ class ApiService {
       'tv': 5000.0,
     },
     'prediction_next_month': 24500.0,
+    'summary': {
+      'this_month_total': 23500,
+      'last_month_total': 21000,
+      'change_percentage': 11.9,
+      'transaction_count': 12,
+      'average_transaction': 1958,
+    },
+    'by_provider': {
+      'ESCOM': {'total': 12000, 'count': 5},
+      'LLWB': {'total': 6500, 'count': 4},
+      'DSTV': {'total': 5000, 'count': 3},
+    },
+    'tips': [
+      {
+        'type': 'success',
+        'title': 'Good job!',
+        'description': 'You spent less on water this month',
+      },
+      {
+        'type': 'warning',
+        'title': 'Electricity usage up',
+        'description': 'Your electricity spending increased by 15%',
+      },
+    ],
+    'low_balance_meters': [],
   };
 
   // ========== AUTHENTICATION ==========
   static Future<Map<String, dynamic>> login(String identifier, String pin) async {
     // OFFLINE MODE: Accept demo credentials
     if (offlineMode) {
-      await Future.delayed(const Duration(milliseconds: 500)); // Simulate network
-      if ((identifier == '0999123456' || identifier == 'demo@smartpay.mw') && pin == '1234') {
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (DemoCredentials.matchesAdmin(identifier, pin)) {
+        final user = User.fromJson(_demoAdminUser);
+        await _saveAuth('demo_admin_token_${DateTime.now().millisecondsSinceEpoch}', user);
+        return {'success': true, 'user': user};
+      }
+      if (DemoCredentials.matchesTestUser(identifier, pin)) {
         final user = User.fromJson(_demoUser);
         await _saveAuth('demo_token_${DateTime.now().millisecondsSinceEpoch}', user);
         return {'success': true, 'user': user};
       }
-      return {'success': false, 'error': 'Invalid credentials. Use phone: 0999123456, PIN: 1234'};
+      return {
+        'success': false,
+        'error': 'Invalid credentials. Admin: ${DemoCredentials.adminPhone} / ${DemoCredentials.adminPin}',
+      };
     }
     
     try {
@@ -1368,6 +1479,203 @@ class ApiService {
       return {};
     } catch (e) {
       return {};
+    }
+  }
+
+  // ========== ADMIN ==========
+  static Future<Map<String, dynamic>> getAdminAnalytics() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      final users = _demoUsers.length;
+      final admins = _demoUsers.where((u) => u['is_admin'] == true).length;
+      final txns = [..._demoAdminTransactions, ..._demoTransactions];
+      final pending = txns.where((t) => t['status'] == 'pending').length;
+      final success = txns.where((t) => t['status'] == 'success').length;
+      final revenue = txns
+          .where((t) => t['status'] == 'success')
+          .fold<double>(0, (s, t) => s + (t['amount'] as num).toDouble());
+      return {
+        'users': {'total': users, 'admins': admins, 'new_last_30_days': 2},
+        'transactions': {
+          'total': txns.length,
+          'successful': success,
+          'pending': pending,
+          'failed': 0,
+        },
+        'revenue': {'total': revenue, 'currency': 'MWK'},
+        'recent_transactions': txns.take(5).toList(),
+        'recent_users': _demoUsers.take(3).toList(),
+      };
+    }
+    try {
+      final headers = await _authHeaders;
+      final response = await http
+          .get(Uri.parse('$baseUrl/admin/analytics'), headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'error': 'Failed to load analytics'};
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getAdminUsers({
+    int skip = 0,
+    int limit = 50,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final users = _demoUsers.skip(skip).take(limit).toList();
+      return {'users': users, 'total': _demoUsers.length};
+    }
+    try {
+      final headers = await _authHeaders;
+      final uri = Uri.parse('$baseUrl/admin/users').replace(
+        queryParameters: {'skip': '$skip', 'limit': '$limit'},
+      );
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'users': [], 'total': 0, 'error': 'Failed to load users'};
+    } catch (e) {
+      return {'users': [], 'total': 0, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getAdminTransactions({
+    int skip = 0,
+    int limit = 50,
+    String? status,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      var txns = [..._demoAdminTransactions, ..._demoTransactions];
+      if (status != null && status.isNotEmpty) {
+        txns = txns.where((t) => t['status'] == status).toList();
+      }
+      txns.sort((a, b) => (b['created_at'] as String).compareTo(a['created_at'] as String));
+      return {
+        'transactions': txns.skip(skip).take(limit).toList(),
+        'total': txns.length,
+      };
+    }
+    try {
+      final headers = await _authHeaders;
+      final params = <String, String>{'skip': '$skip', 'limit': '$limit'};
+      if (status != null) params['status'] = status;
+      final uri = Uri.parse('$baseUrl/admin/transactions').replace(
+        queryParameters: params,
+      );
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'transactions': [], 'total': 0, 'error': 'Failed to load'};
+    } catch (e) {
+      return {'transactions': [], 'total': 0, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> toggleUserAdmin(String userId) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final idx = _demoUsers.indexWhere((u) => u['id'] == userId);
+      if (idx < 0) return {'success': false, 'error': 'User not found'};
+      if (userId == _demoAdminUser['id']) {
+        return {'success': false, 'error': 'Cannot change your own admin status'};
+      }
+      final newStatus = !(_demoUsers[idx]['is_admin'] as bool? ?? false);
+      _demoUsers[idx] = {..._demoUsers[idx], 'is_admin': newStatus};
+      return {'success': true, 'user_id': userId, 'is_admin': newStatus};
+    }
+    try {
+      final headers = await _authHeaders;
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/admin/users/$userId/toggle-admin'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> completeTransaction(
+    String transactionId,
+  ) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      final lists = [_demoAdminTransactions, _demoTransactions];
+      for (final list in lists) {
+        final idx = list.indexWhere((t) => t['id'] == transactionId);
+        if (idx >= 0) {
+          if (list[idx]['status'] != 'pending') {
+            return {'success': false, 'error': 'Not pending'};
+          }
+          final token =
+              '${1000 + idx}-${2000 + idx}-${3000 + idx}-${4000 + idx}';
+          list[idx] = {
+            ...list[idx],
+            'status': 'success',
+            'token': token,
+            'completed_at': DateTime.now().toIso8601String(),
+          };
+          return {'success': true, 'transaction_id': transactionId, 'token': token};
+        }
+      }
+      return {'success': false, 'error': 'Transaction not found'};
+    }
+    try {
+      final headers = await _authHeaders;
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/admin/transactions/$transactionId/complete'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> completeAllPendingTransactions() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      final pending = _demoAdminTransactions
+          .where((t) => t['status'] == 'pending')
+          .map((t) => t['id'] as String)
+          .toList();
+      final completed = <Map<String, dynamic>>[];
+      for (final id in pending) {
+        final res = await completeTransaction(id);
+        if (res['success'] == true) {
+          completed.add({
+            'transaction_id': id,
+            'token': res['token'],
+          });
+        }
+      }
+      return {
+        'success': true,
+        'completed': completed,
+        'completed_count': completed.length,
+      };
+    }
+    try {
+      final headers = await _authHeaders;
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/admin/transactions/complete-all-pending'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 60));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
     }
   }
 

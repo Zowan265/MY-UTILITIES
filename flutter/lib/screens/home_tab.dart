@@ -1,9 +1,9 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import 'admin_dashboard_screen.dart';
 import 'buy_token_screen.dart';
 
 class HomeTab extends StatefulWidget {
@@ -52,43 +52,26 @@ class _HomeTabState extends State<HomeTab> {
       orElse: () => Provider(code: '${type.toUpperCase()}_PREPAID', name: type, type: type),
     );
     
-    Navigator.push(
-      context,
-      Platform.isIOS
-          ? CupertinoPageRoute(builder: (_) => BuyTokenScreen(provider: provider))
-          : MaterialPageRoute(builder: (_) => BuyTokenScreen(provider: provider)),
-    );
+    AppNavigation.push(context, BuyTokenScreen(provider: provider));
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = ApiService.currentUser;
-    final isIOS = Platform.isIOS;
-
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: isIOS
-          ? CupertinoNavigationBar(
-              middle: const Text('SmartPay Utility'),
-              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-              trailing: CupertinoButton(
-                padding: EdgeInsets.zero,
-                child: Icon(CupertinoIcons.bell, color: AppColors.primary),
-                onPressed: () => _showNotifications(),
-              ),
-            ) as PreferredSizeWidget?
-          : AppBar(
-              title: const Text('SmartPay Utility'),
-              centerTitle: false,
-              elevation: 0,
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.notifications_outlined),
-                  onPressed: () => _showNotifications(),
-                ),
-              ],
-            ),
+      appBar: AppBar(
+        title: const Text('SmartPay Utilities'),
+        centerTitle: false,
+        elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.notifications_outlined),
+            onPressed: () => _showNotifications(),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _loadData,
         color: AppColors.primary,
@@ -99,6 +82,10 @@ class _HomeTabState extends State<HomeTab> {
                 children: [
                   // Welcome Card - Matching website gradient
                   _buildWelcomeCard(user, isDark),
+                  if (user?.isAdmin == true) ...[
+                    const SizedBox(height: 16),
+                    _buildAdminBanner(isDark),
+                  ],
                   const SizedBox(height: 24),
 
                   // Quick Actions - Matching website
@@ -137,12 +124,12 @@ class _HomeTabState extends State<HomeTab> {
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+          colors: [Color(0xFF5B21B6), AppColors.primary],
         ),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF6366F1).withOpacity(0.4),
+            color: AppColors.primary.withOpacity(0.4),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -241,6 +228,52 @@ class _HomeTabState extends State<HomeTab> {
           style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 11),
         ),
       ],
+    );
+  }
+
+  Widget _buildAdminBanner(bool isDark) {
+    return Material(
+      color: AppColors.primary.withAlpha(20),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          AppNavigation.push(context, const AdminDashboardScreen());
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(Icons.admin_panel_settings, color: AppColors.primary, size: 32),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Admin Dashboard',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                      ),
+                    ),
+                    Text(
+                      'Manage users & complete pending payments',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, color: AppColors.primary),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -540,48 +573,32 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   void _showNotifications() {
-    final isIOS = Platform.isIOS;
-    
-    if (isIOS) {
-      showCupertinoModalPopup(
-        context: context,
-        builder: (_) => CupertinoActionSheet(
-          title: const Text('Notifications'),
-          message: const Text('No new notifications'),
-          cancelButton: CupertinoActionSheetAction(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ),
-      );
-    } else {
-      showModalBottomSheet(
-        context: context,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        builder: (_) => Container(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => Container(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2),
               ),
-              const SizedBox(height: 24),
-              const Icon(Icons.notifications_none, size: 48, color: Colors.grey),
-              const SizedBox(height: 16),
-              const Text('No new notifications', style: TextStyle(fontSize: 16)),
-              const SizedBox(height: 24),
-            ],
-          ),
+            ),
+            const SizedBox(height: 24),
+            const Icon(Icons.notifications_none, size: 48, color: Colors.grey),
+            const SizedBox(height: 16),
+            const Text('No new notifications', style: TextStyle(fontSize: 16)),
+            const SizedBox(height: 24),
+          ],
         ),
-      );
-    }
+      ),
+    );
   }
 }

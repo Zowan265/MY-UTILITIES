@@ -2,12 +2,12 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import { 
   QrCode, Scan, Download, Share2, Copy, RefreshCw,
   ChevronRight, Zap, Check, X
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 
 export default function QRCodePage() {
   const [myQRCodes, setMyQRCodes] = useState([]);
@@ -22,7 +22,7 @@ export default function QRCodePage() {
   const [generatedQR, setGeneratedQR] = useState(null);
   const [scannedData, setScannedData] = useState(null);
 
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   const headers = { Authorization: `Bearer ${token}` };
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function QRCodePage() {
 
   const fetchQRCodes = async () => {
     try {
-      const res = await axios.get(`${API_URL}/api/qr/my-codes`, { headers });
+      const res = await axios.get(`${API_URL}/qr/my-codes`, { headers });
       setMyQRCodes(res.data);
     } catch (error) {
       console.error("Failed to load QR codes");
@@ -48,7 +48,7 @@ export default function QRCodePage() {
     }
     setProcessing(true);
     try {
-      const res = await axios.post(`${API_URL}/api/qr/generate/payment`, {
+      const res = await axios.post(`${API_URL}/qr/generate/payment`, {
         provider_code: providerCode,
         account_number: accountNumber,
         amount: amount ? parseFloat(amount) : null,
@@ -66,7 +66,7 @@ export default function QRCodePage() {
 
   const handleScanResult = async (qrData) => {
     try {
-      const res = await axios.post(`${API_URL}/api/qr/scan`, {
+      const res = await axios.post(`${API_URL}/qr/scan`, {
         qr_data: qrData
       }, { headers });
       setScannedData(res.data);
@@ -88,7 +88,7 @@ export default function QRCodePage() {
   };
 
   const downloadQR = (qrId) => {
-    window.open(`${API_URL}/api/qr/image/${qrId}?size=400`, "_blank");
+    window.open(`${API_URL}/qr/image/${qrId}?size=400`, "_blank");
   };
 
   if (loading) {
@@ -169,7 +169,7 @@ export default function QRCodePage() {
               <div key={qr.id} className="flex items-center justify-between p-4">
                 <div className="flex items-center gap-3">
                   <img
-                    src={`${API_URL}/api/qr/image/${qr.id}?size=60`}
+                    src={`${API_URL}/qr/image/${qr.id}?size=60`}
                     alt="QR Code"
                     className="w-12 h-12 rounded-lg bg-white"
                   />
@@ -218,7 +218,7 @@ export default function QRCodePage() {
             {generatedQR ? (
               <div className="text-center space-y-4">
                 <img
-                  src={`${API_URL}/api/qr/image/${generatedQR.qr_id}?size=200`}
+                  src={`${API_URL}/qr/image/${generatedQR.qr_id}?size=200`}
                   alt="Generated QR"
                   className="mx-auto rounded-xl bg-white p-2"
                 />

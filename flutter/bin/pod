@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LANG="${LANG:-en_US.UTF-8}"
+export LC_ALL="${LC_ALL:-en_US.UTF-8}"
+export BUNDLE_GEMFILE="$(cd "$(dirname "$0")/.." && pwd)/Gemfile"
+exec bundle exec pod "$@"

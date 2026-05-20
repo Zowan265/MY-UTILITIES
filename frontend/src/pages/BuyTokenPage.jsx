@@ -3,14 +3,14 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import {
   Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -56,7 +56,7 @@ export default function BuyTokenPage() {
 
   const fetchData = async () => {
     try {
-      const [providersRes, accountsRes] = await Promise.all([api.get("/api/providers"), api.get("/api/accounts")]);
+      const [providersRes, accountsRes] = await Promise.all([api.get("/providers"), api.get("/accounts")]);
       setProviders(providersRes.data);
       setSavedAccounts(accountsRes.data);
       const params = new URLSearchParams(window.location.search);
@@ -100,7 +100,7 @@ export default function BuyTokenPage() {
     const billerId = billerMapping[selectedProvider.code];
     if (!billerId) return { success: true, skipped: true };
     try {
-      const response = await api.post("/api/paychangu/validate", {
+      const response = await api.post("/paychangu/validate", {
         biller_id: billerId,
         account_number: formData.account_number,
         amount: parseFloat(formData.amount) || undefined
@@ -137,14 +137,14 @@ export default function BuyTokenPage() {
   const handleConfirmPayment = async () => {
     setProcessing(true);
     try {
-      const txRes = await api.post("/api/transactions", {
+      const txRes = await api.post("/transactions", {
         provider_code: selectedProvider.code,
         account_number: formData.account_number,
         amount: parseFloat(formData.amount),
         location: formData.location,
         package_name: formData.package?.name || null,
       });
-      const payRes = await api.post(`/api/payments/initiate?transaction_id=${txRes.data.id}`);
+      const payRes = await api.post(`/payments/initiate?transaction_id=${txRes.data.id}`);
       if (payRes.data.payment_url) {
         toast.success("Redirecting to payment...");
         window.location.href = payRes.data.payment_url;

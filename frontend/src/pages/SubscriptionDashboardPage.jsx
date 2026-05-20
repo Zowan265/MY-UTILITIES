@@ -3,15 +3,15 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import {
   Tv, Check, Clock, AlertTriangle, Activity, BarChart3,
   PieChart, Lightbulb, BellRing, Monitor, Download
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -64,7 +64,7 @@ export default function SubscriptionDashboardPage() {
 
   const fetchSubscriptions = async () => {
     try {
-      const response = await api.get("/api/subscriptions/dashboard");
+      const response = await api.get("/subscriptions/dashboard");
       setData(response.data);
       if (response.data.subscriptions?.length > 0) {
         loadAccountHistory(response.data.subscriptions[0]);
@@ -80,7 +80,7 @@ export default function SubscriptionDashboardPage() {
     setSelectedAccount(subscription);
     setHistoryLoading(true);
     try {
-      const response = await api.get(`/api/subscriptions/${subscription.account_number}/history`);
+      const response = await api.get(`/subscriptions/${subscription.account_number}/history`);
       setAccountHistory(response.data);
     } catch (error) {
       toast.error("Failed to load subscription history");

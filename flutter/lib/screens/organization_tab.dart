@@ -193,7 +193,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
-        children: _organizations.map((org) {
+        children: _organizations.map<Widget>((org) {
           final isSelected = _selectedOrg?['id'] == org['id'];
           return GestureDetector(
             onTap: () {
@@ -382,7 +382,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
     }
 
     return Column(
-      children: meters.map((meter) {
+      children: meters.map<Widget>((meter) {
         final isSelected = _selectedMetersForPayment.any((m) => m['meter_number'] == meter['meter_number']);
         final isElectricity = meter['meter_type'] == 'electricity';
 
@@ -460,7 +460,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
     final requests = List<Map<String, dynamic>>.from(_orgDetails?['pending_requests'] ?? []);
 
     return Column(
-      children: requests.map((req) {
+      children: requests.map<Widget>((req) {
         return Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.all(16),
@@ -721,7 +721,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
-                  ..._selectedMetersForPayment.map((meter) => Padding(
+                  ..._selectedMetersForPayment.map<Widget>((meter) => Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Row(
                       children: [

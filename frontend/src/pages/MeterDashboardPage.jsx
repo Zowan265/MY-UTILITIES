@@ -3,16 +3,16 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import {
   Zap, Droplets, Gauge, Activity, BarChart3, TrendingUp,
   ArrowUpRight, ArrowDownRight, Calendar, PieChart, Info,
   Lightbulb, Check, AlertTriangle
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -61,7 +61,7 @@ export default function MeterDashboardPage() {
 
   const fetchMeters = async () => {
     try {
-      const response = await api.get("/api/meters/list");
+      const response = await api.get("/meters/list");
       setMeters(response.data.meters || []);
       if (response.data.meters?.length > 0) {
         loadMeterDetails(response.data.meters[0]);
@@ -77,7 +77,7 @@ export default function MeterDashboardPage() {
     setSelectedMeter(meter);
     setDetailLoading(true);
     try {
-      const response = await api.get(`/api/meters/dashboard/${meter.account_number}`);
+      const response = await api.get(`/meters/dashboard/${meter.account_number}`);
       setMeterData(response.data);
     } catch (error) {
       toast.error("Failed to load meter details");

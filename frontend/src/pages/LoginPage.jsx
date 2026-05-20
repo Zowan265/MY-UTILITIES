@@ -4,13 +4,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Zap, User, Shield, ChevronRight, Plus, Loader2 } from 'lucide-react';
+import { User, Shield, ChevronRight, Plus, Loader2 } from 'lucide-react';
+import { AppBrandLogo } from '../components/AppBrandLogo';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
 
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState("");
@@ -34,12 +34,19 @@ const LoginPage = () => {
 
     setLoading(true);
     try {
-      const response = await axios.post(`${API}/auth/login`, { identifier, pin });
+      const response = await axios.post(`${API_URL}/auth/login`, { identifier, pin });
       login(response.data.access_token, response.data.user);
       toast.success("Welcome back!");
       navigate(response.data.user.is_admin ? "/admin" : "/");
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Login failed");
+      if (!error.response) {
+        toast.error(
+          `Cannot reach API at ${BACKEND_URL}. Start the backend (port 8001) and MongoDB, then try again.`
+        );
+      } else {
+        const detail = error.response?.data?.detail;
+        toast.error(typeof detail === "string" ? detail : detail?.[0]?.msg || "Login failed");
+      }
     } finally {
       setLoading(false);
     }
@@ -52,11 +59,8 @@ const LoginPage = () => {
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
         {/* Logo */}
         <div className="text-center mb-8">
-          <div className="w-20 h-20 bg-primary/20 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Zap className="w-10 h-10 text-primary" />
-          </div>
-          <h1 className="text-3xl font-bold text-foreground">My Utilities</h1>
-          <p className="text-muted-foreground mt-2">Pay bills, buy tokens, manage subscriptions</p>
+          <AppBrandLogo banner className="mb-4" />
+          <p className="text-muted-foreground mt-4">Pay bills, buy tokens, manage subscriptions</p>
         </div>
 
         {/* Login Card */}

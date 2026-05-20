@@ -1,6 +1,4 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
@@ -84,7 +82,6 @@ class _HistoryTabState extends State<HistoryTab> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isIOS = Platform.isIOS;
     final hasActiveFilters = _statusFilter != 'all' || _providerFilter != 'all' || _searchQuery.isNotEmpty;
 
     return Scaffold(
@@ -152,7 +149,7 @@ class _HistoryTabState extends State<HistoryTab> {
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
-                            children: _statusOptions.map((option) {
+                            children: _statusOptions.map<Widget>((option) {
                               final isSelected = _statusFilter == option['value'];
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
@@ -182,7 +179,7 @@ class _HistoryTabState extends State<HistoryTab> {
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
-                            children: _providerOptions.map((option) {
+                            children: _providerOptions.map<Widget>((option) {
                               final isSelected = _providerFilter == option['value'];
                               return Padding(
                                 padding: const EdgeInsets.only(right: 8),
@@ -357,7 +354,7 @@ class _HistoryTabState extends State<HistoryTab> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        dateFormat.format(DateTime.parse(transaction.createdAt)),
+                        dateFormat.format(transaction.createdAt),
                         style: TextStyle(
                           color: Colors.grey[500],
                           fontSize: 11,
@@ -524,7 +521,7 @@ class _HistoryTabState extends State<HistoryTab> {
                 
                 // Details
                 _buildDetailRow('Reference', transaction.reference ?? 'N/A', isDark),
-                _buildDetailRow('Date', DateFormat('MMMM d, yyyy • h:mm a').format(DateTime.parse(transaction.createdAt)), isDark),
+                _buildDetailRow('Date', DateFormat('MMMM d, yyyy • h:mm a').format(transaction.createdAt), isDark),
                 if (transaction.token != null)
                   _buildDetailRow('Token', transaction.token!, isDark, isToken: true),
                 if (transaction.customerName != null)

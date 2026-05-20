@@ -3,7 +3,7 @@ REM My Utilities Flutter App - Windows Download Script
 REM This script downloads the complete Flutter app source code
 
 SET OUTPUT_DIR=my_utilities_app
-SET API_URL=https://smartpay-utility.preview.emergentagent.com
+SET API_URL=http://localhost:8001
 
 echo ============================================
 echo    My Utilities - Flutter App Downloader

@@ -62,7 +62,7 @@ const LandingPage = () => {
               <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center">
                 <Zap className="w-5 h-5 text-white" />
               </div>
-              <span className="font-bold text-xl">My Utilities</span>
+              <span className="font-bold text-xl">SmartPay Utilities</span>
             </div>
             <div className="hidden md:flex items-center gap-8">
               <a href="#services" className="text-muted-foreground hover:text-foreground transition-colors">Services</a>
@@ -150,7 +150,7 @@ const LandingPage = () => {
             >
               <div className="relative">
                 <div className="w-72 sm:w-80 bg-gray-900 rounded-[3rem] p-3 shadow-2xl">
-                  <div className="bg-gradient-to-b from-primary to-purple-600 rounded-[2.5rem] p-6 min-h-[500px]">
+                  <div className="welcome-card-gradient rounded-[2.5rem] p-6 min-h-[500px]">
                     {/* Phone Header */}
                     <div className="text-center text-white mb-6">
                       <p className="text-sm opacity-80">Welcome, Bilal</p>
@@ -246,7 +246,7 @@ const LandingPage = () => {
       <section id="features" className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-background to-purple-50 dark:to-purple-950/20">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
-            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Why Choose My Utilities?</h2>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Why Choose SmartPay Utilities?</h2>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
               Built for Malawians, designed for simplicity, powered by security.
             </p>
@@ -277,7 +277,7 @@ const LandingPage = () => {
         <div className="max-w-4xl mx-auto text-center text-white">
           <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Ready to Simplify Your Bills?</h2>
           <p className="text-lg opacity-90 mb-8 max-w-2xl mx-auto">
-            Join thousands of Malawians who trust My Utilities for their everyday payments.
+            Join thousands of Malawians who trust SmartPay Utilities for their everyday payments.
           </p>
           <button 
             onClick={() => navigate('/register')}
@@ -297,7 +297,7 @@ const LandingPage = () => {
                 <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center">
                   <Zap className="w-5 h-5 text-white" />
                 </div>
-                <span className="font-bold text-xl">My Utilities</span>
+                <span className="font-bold text-xl">SmartPay Utilities</span>
               </div>
               <p className="text-gray-400 text-sm mb-4">
                 The easiest way to pay your utility bills in Malawi. Fast, secure, and always available.
@@ -334,7 +334,7 @@ const LandingPage = () => {
             </div>
           </div>
           <div className="border-t border-gray-800 pt-8 flex flex-col sm:flex-row justify-between items-center gap-4">
-            <p className="text-gray-400 text-sm">© 2024 My Utilities. All rights reserved. Made in Malawi 🇲🇼</p>
+            <p className="text-gray-400 text-sm">© 2024 SmartPay Utilities. All rights reserved. Made in Malawi 🇲🇼</p>
             <div className="flex gap-4">
               {['facebook', 'twitter', 'instagram', 'whatsapp'].map((social) => (
                 <a 

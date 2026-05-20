@@ -8,9 +8,8 @@ import { Loader2, Check, X, RefreshCw, Copy } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
 
 const PaymentCallbackPage = () => {
   const [status, setStatus] = useState("checking");
@@ -35,7 +34,7 @@ const PaymentCallbackPage = () => {
       let attempts = 0;
       const pollStatus = async () => {
         try {
-          const response = await axios.get(`${API}/transactions/status/${txId}`);
+          const response = await axios.get(`${API_URL}/transactions/status/${txId}`);
           const tx = response.data;
           if (tx.status === "success") { setTransaction(tx); setStatus("success"); return true; }
           if (tx.status === "failed") { setStatus("failed"); return true; }

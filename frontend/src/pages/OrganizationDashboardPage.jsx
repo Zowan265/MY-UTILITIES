@@ -2,14 +2,14 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import {
   Zap, Droplets, Users, Plus, FileText, Loader2
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -34,7 +34,7 @@ export default function OrganizationDashboardPage() {
 
   const fetchOrganizations = async () => {
     try {
-      const response = await api.get("/api/organizations/my");
+      const response = await api.get("/organizations/my");
       setOrganizations(response.data);
       if (response.data.length > 0) {
         setSelectedOrg(response.data[0]);
@@ -42,6 +42,8 @@ export default function OrganizationDashboardPage() {
       }
     } catch (error) {
       console.error("Failed to load organizations:", error);
+      const detail = error.response?.data?.detail;
+      toast.error(detail || "Failed to load organizations. Try logging in again.");
     } finally {
       setLoading(false);
     }
@@ -49,7 +51,7 @@ export default function OrganizationDashboardPage() {
 
   const fetchOrgDetails = async (orgId) => {
     try {
-      const response = await api.get(`/api/organizations/${orgId}`);
+      const response = await api.get(`/organizations/${orgId}`);
       setOrgDetails(response.data);
     } catch (error) {
       console.error("Failed to load organization details:", error);
@@ -58,7 +60,7 @@ export default function OrganizationDashboardPage() {
 
   const registerOrganization = async () => {
     try {
-      await api.post("/api/organizations/register", registerForm);
+      await api.post("/organizations", registerForm);
       toast.success("Organization registered successfully! Pending admin approval.");
       setShowRegister(false);
       fetchOrganizations();
@@ -69,7 +71,7 @@ export default function OrganizationDashboardPage() {
 
   const addMeter = async () => {
     try {
-      await api.post(`/api/organizations/${selectedOrg.id}/meters`, meterForm);
+      await api.post(`/organizations/${selectedOrg.id}/meters`, meterForm);
       toast.success("Meter added successfully");
       setShowAddMeter(false);
       fetchOrgDetails(selectedOrg.id);
@@ -85,7 +87,7 @@ export default function OrganizationDashboardPage() {
         provider_code: m.provider_code,
         amount: m.paymentAmount || 0
       }));
-      await api.post(`/api/organizations/${selectedOrg.id}/cheque-request`, {
+      await api.post(`/organizations/${selectedOrg.id}/cheque-payment`, {
         meters: metersData,
         cheque_number: chequeForm.cheque_number,
         cheque_date: chequeForm.cheque_date,

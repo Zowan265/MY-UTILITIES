@@ -1,6 +1,7 @@
 """
 Transaction Routes
 """
+import json
 import os
 import uuid
 import logging
@@ -13,7 +14,17 @@ from fastapi.responses import RedirectResponse
 from models.schemas import Transaction, TransactionCreate
 from utils.database import db
 from utils.auth import get_current_user, generate_token
-from utils.config import PAYMENT_TIMEOUT_MINUTES, PAYCHANGU_SECRET_KEY, PAYCHANGU_BASE_URL, DEMO_MODE
+from utils.config import (
+    PAYMENT_TIMEOUT_MINUTES,
+    PAYCHANGU_SECRET_KEY,
+    PAYCHANGU_BASE_URL,
+    PAYCHANGU_WEBHOOK_SECRET,
+    DEMO_MODE,
+    IS_PRODUCTION,
+    FRONTEND_URL,
+    BACKEND_URL,
+)
+from utils.paychangu_webhook import verify_signature, parse_payment_status
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Transactions"])
@@ -222,7 +233,18 @@ async def initiate_payment(
     if tx.get("package_name"):
         description = f"{tx['package_name']} - {tx['account_number']}"
     
-    if DEMO_MODE or not PAYCHANGU_SECRET_KEY:
+    if not PAYCHANGU_SECRET_KEY:
+        if IS_PRODUCTION:
+            raise HTTPException(
+                status_code=503,
+                detail="Payment provider is not configured. Contact support.",
+            )
+        raise HTTPException(
+            status_code=503,
+            detail="PayChangu is not configured. Set PAYCHANGU_SECRET_KEY or DEMO_MODE=true for local testing.",
+        )
+
+    if DEMO_MODE:
         logger.info(f"Using DEMO MODE for payment: {transaction_id}")
         token = generate_token()
         token_units = tx["amount"] / 50
@@ -254,9 +276,9 @@ async def initiate_payment(
         }
     
     try:
-        frontend_url = os.environ.get('FRONTEND_URL')
-        backend_url = os.environ.get('BACKEND_URL') or frontend_url
-        
+        frontend_url = FRONTEND_URL
+        backend_url = BACKEND_URL or frontend_url
+
         if not frontend_url:
             raise HTTPException(status_code=500, detail="FRONTEND_URL environment variable not configured")
         
@@ -327,14 +349,24 @@ async def initiate_payment(
 
 
 @router.post("/webhook/paychangu")
-async def handle_paychangu_webhook(payload: dict):
-    """Handle PayChangu webhook"""
-    logger.info(f"PayChangu webhook: {payload}")
-    
-    data = payload.get("data", payload)
-    reference = data.get("tx_ref") or data.get("reference") or payload.get("tx_ref")
-    status = (data.get("status") or payload.get("status", "")).lower()
-    
+async def handle_paychangu_webhook(request: Request):
+    """Handle PayChangu IPN/webhook (configure URL in PayChangu dashboard)."""
+    body = await request.body()
+    signature = request.headers.get("Signature") or request.headers.get("signature")
+
+    if not verify_signature(body, signature, PAYCHANGU_WEBHOOK_SECRET):
+        logger.error("PayChangu webhook signature verification failed")
+        raise HTTPException(status_code=401, detail="Invalid webhook signature")
+
+    try:
+        payload = json.loads(body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    logger.info("PayChangu webhook event: %s", payload.get("event_type", "unknown"))
+
+    reference, status = parse_payment_status(payload)
+
     if not reference:
         return {"received": True}
     

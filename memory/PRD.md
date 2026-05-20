@@ -113,7 +113,7 @@ A comprehensive, multi-language fintech application for utility payments, TV sub
 - **Flutter Demo**: Phone: 0999123456, PIN: 1234
 
 ## Deployment
-- **Preview URL**: https://smartpay-utility.preview.emergentagent.com
+- **Production URL**: https://utilities.mw
 - **Demo Mode**: Set DEMO_MODE=true in backend/.env for offline testing
 
 ---

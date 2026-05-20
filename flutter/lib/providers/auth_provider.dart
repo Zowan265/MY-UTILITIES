@@ -12,6 +12,7 @@ class AuthProvider extends ChangeNotifier {
   String? get error => _error;
   bool get isLoggedIn => _user != null && ApiService.token != null;
   bool get isAdmin => _user?.isAdmin ?? false;
+  String? get token => ApiService.token;
   
   AuthProvider() {
     _loadUser();

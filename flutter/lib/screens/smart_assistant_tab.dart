@@ -82,17 +82,14 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           ],
         ),
       ),
-      body: RefreshIndicator(
-        onRefresh: _loadData,
-        child: TabBarView(
-          controller: _tabController,
-          children: [
-            _buildAutomationTab(isDark),
-            _buildGroupsTab(isDark),
-            _buildSecurityTab(isDark),
-            _buildInsightsTab(isDark),
-          ],
-        ),
+      body: TabBarView(
+        controller: _tabController,
+        children: <Widget>[
+          _buildAutomationTab(isDark),
+          _buildGroupsTab(isDark),
+          _buildSecurityTab(isDark),
+          _buildInsightsTab(isDark),
+        ],
       ),
     );
   }
@@ -163,7 +160,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               Icons.auto_awesome_outlined,
             )
           else
-            ..._autoPayRules.map((rule) => _buildAutoPayRuleCard(rule, isDark)),
+            ..._autoPayRules.map<Widget>((rule) => _buildAutoPayRuleCard(rule, isDark)),
 
           const SizedBox(height: 24),
 
@@ -187,7 +184,8 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               AppColors.warning,
             ),
             const SizedBox(height: 12),
-            ...(_insights!['tips'] as List).map((tip) => _buildTipCard(tip, isDark)),
+            ...(_insights!['tips'] as List)
+                .map<Widget>((tip) => _buildTipCard(tip, isDark)),
           ],
         ],
       ),
@@ -215,7 +213,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               Icons.people_outline,
             )
           else
-            ..._groups.map((group) => _buildGroupCard(group, isDark)),
+            ..._groups.map<Widget>((group) => _buildGroupCard(group, isDark)),
         ],
       ),
     );
@@ -257,7 +255,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               ),
             )
           else
-            ..._fraudAlerts.map((alert) => _buildFraudAlertCard(alert, isDark)),
+            ..._fraudAlerts.map<Widget>((alert) => _buildFraudAlertCard(alert, isDark)),
 
           const SizedBox(height: 24),
 
@@ -281,12 +279,16 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: _beneficiaries.map((b) => Chip(
-                avatar: const Icon(Icons.star, size: 16, color: AppColors.warning),
-                label: Text(b['nickname'] ?? b['meter_number']),
-                deleteIcon: const Icon(Icons.close, size: 16),
-                onDeleted: () => _removeBeneficiary(b['id']),
-              )).toList(),
+              children: _beneficiaries
+                  .map<Widget>(
+                    (b) => Chip(
+                      avatar: const Icon(Icons.star, size: 16, color: AppColors.warning),
+                      label: Text(b['nickname'] ?? b['meter_number']),
+                      deleteIcon: const Icon(Icons.close, size: 16),
+                      onDeleted: () => _removeBeneficiary(b['id']),
+                    ),
+                  )
+                  .toList(),
             ),
 
           const SizedBox(height: 24),
@@ -332,7 +334,8 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           if (byProvider.isNotEmpty) ...[
             _buildSectionHeader('By Provider', Icons.pie_chart, AppColors.secondary),
             const SizedBox(height: 12),
-            ...byProvider.entries.map((e) => _buildProviderStatCard(e.key, e.value, isDark)),
+            ...byProvider.entries
+                .map<Widget>((e) => _buildProviderStatCard(e.key, e.value, isDark)),
           ],
 
           const SizedBox(height: 24),
@@ -341,7 +344,8 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           if (lowBalanceMeters.isNotEmpty) ...[
             _buildSectionHeader('Low Balance Meters', Icons.warning_amber_rounded, AppColors.warning),
             const SizedBox(height: 12),
-            ...lowBalanceMeters.map((m) => _buildLowBalanceMeterCard(m, isDark)),
+            ...lowBalanceMeters
+                .map<Widget>((m) => _buildLowBalanceMeterCard(m, isDark)),
           ],
         ],
       ),

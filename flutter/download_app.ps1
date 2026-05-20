@@ -3,7 +3,7 @@
 
 param(
     [string]$OutputDir = ".\my_utilities_app",
-    [string]$ApiUrl = "https://smartpay-utility.preview.emergentagent.com"
+    [string]$ApiUrl = "http://localhost:8001"
 )
 
 $ErrorActionPreference = "Stop"

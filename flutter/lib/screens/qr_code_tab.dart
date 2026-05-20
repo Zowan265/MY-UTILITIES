@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
+import '../utils/platform_utils.dart';
 import '../utils/theme.dart';
 
 class QRCodeTab extends StatefulWidget {
@@ -169,7 +169,7 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
       ),
       body: TabBarView(
         controller: _tabController,
-        children: [
+        children: <Widget>[
           // Generate Tab
           SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -185,7 +185,7 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
                 ),
                 const SizedBox(height: 12),
                 Row(
-                  children: _providers.map((provider) {
+                  children: _providers.map<Widget>((provider) {
                     final isSelected = _selectedProvider == provider['code'];
                     return Expanded(
                       child: GestureDetector(
@@ -317,52 +317,67 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
           ),
           
           // Scan Tab
-          _isScanning
-              ? MobileScanner(
-                  onDetect: (capture) {
-                    final List<Barcode> barcodes = capture.barcodes;
-                    for (final barcode in barcodes) {
-                      if (barcode.rawValue != null) {
-                        _handleScannedCode(barcode.rawValue!);
-                        break;
-                      }
-                    }
-                  },
-                )
-              : Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.qr_code_scanner,
-                        size: 100,
-                        color: Colors.grey[400],
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        'Scan QR Code',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Scan a payment QR code to pay instantly',
-                        style: TextStyle(color: Colors.grey[600]),
-                      ),
-                      const SizedBox(height: 32),
-                      ElevatedButton.icon(
-                        onPressed: () => setState(() => _isScanning = true),
-                        icon: const Icon(Icons.camera_alt),
-                        label: const Text('Start Scanning'),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+          supportsQrScanner
+              ? (_isScanning
+                  ? MobileScanner(
+                      onDetect: (capture) {
+                        final List<Barcode> barcodes = capture.barcodes;
+                        for (final barcode in barcodes) {
+                          if (barcode.rawValue != null) {
+                            _handleScannedCode(barcode.rawValue!);
+                            break;
+                          }
+                        }
+                      },
+                    )
+                  : Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.qr_code_scanner,
+                            size: 100,
+                            color: Colors.grey[400],
                           ),
-                        ),
+                          const SizedBox(height: 24),
+                          Text(
+                            'Scan QR Code',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Scan a payment QR code to pay instantly',
+                            style: TextStyle(color: Colors.grey[600]),
+                          ),
+                          const SizedBox(height: 32),
+                          ElevatedButton.icon(
+                            onPressed: () => setState(() => _isScanning = true),
+                            icon: const Icon(Icons.camera_alt),
+                            label: const Text('Start Scanning'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 32,
+                                vertical: 16,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ))
+              : Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'QR scanning is available on iOS and Android. '
+                      'On macOS, use Generate to create a QR code or paste a payment link.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.grey[600]),
+                    ),
                   ),
                 ),
         ],

@@ -2,12 +2,12 @@ import React, { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import { 
   Wallet, Plus, Send, ArrowDownLeft, ArrowUpRight, Clock, RefreshCw,
   CreditCard, Gift, ChevronRight, Settings, History
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 
 export default function WalletPage() {
   const [wallet, setWallet] = useState(null);
@@ -20,7 +20,7 @@ export default function WalletPage() {
   const [transferNote, setTransferNote] = useState("");
   const [processing, setProcessing] = useState(false);
 
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   const headers = { Authorization: `Bearer ${token}` };
 
   useEffect(() => {
@@ -30,8 +30,8 @@ export default function WalletPage() {
   const fetchWalletData = async () => {
     try {
       const [walletRes, txRes] = await Promise.all([
-        axios.get(`${API_URL}/api/wallet`, { headers }),
-        axios.get(`${API_URL}/api/wallet/transactions?limit=20`, { headers })
+        axios.get(`${API_URL}/wallet`, { headers }),
+        axios.get(`${API_URL}/wallet/transactions?limit=20`, { headers })
       ]);
       setWallet(walletRes.data);
       setTransactions(txRes.data);
@@ -50,7 +50,7 @@ export default function WalletPage() {
     }
     setProcessing(true);
     try {
-      const res = await axios.post(`${API_URL}/api/wallet/add-funds`, {
+      const res = await axios.post(`${API_URL}/wallet/add-funds`, {
         amount: parseFloat(amount),
         payment_method: "paychangu"
       }, { headers });
@@ -78,7 +78,7 @@ export default function WalletPage() {
     }
     setProcessing(true);
     try {
-      const res = await axios.post(`${API_URL}/api/wallet/transfer`, {
+      const res = await axios.post(`${API_URL}/wallet/transfer`, {
         amount: parseFloat(amount),
         recipient_phone: recipientPhone,
         note: transferNote

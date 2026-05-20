@@ -9,8 +9,8 @@ import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import TransactionItem from '../components/TransactionItem';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
 const Dashboard = () => {
   const { user } = useAuth();
@@ -24,7 +24,7 @@ const Dashboard = () => {
   const fetchStats = async () => {
     try {
       const token = localStorage.getItem("auth_token");
-      const response = await axios.get(`${BACKEND_URL}/api/dashboard/stats`, {
+      const response = await axios.get(`${API_URL}/dashboard/stats`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setStats(response.data);
@@ -94,20 +94,17 @@ const Dashboard = () => {
 
       <div className="bento-grid">
         {/* Balance Card */}
-        <div className="bento-large bg-card border border-border/50 rounded-2xl p-6 relative overflow-hidden" data-testid="balance-card">
-          <div className="absolute inset-0 gradient-primary opacity-30" />
-          <div className="relative z-10">
-            <p className="text-muted-foreground mb-2">Total Spent</p>
-            <h2 className="text-4xl font-bold balance-display mb-4">MWK {(stats?.total_spent || 0).toLocaleString()}</h2>
-            <div className="flex items-center gap-4 text-sm">
-              <div>
-                <p className="text-muted-foreground">Tokens Purchased</p>
-                <p className="text-2xl font-semibold">{stats?.total_tokens || 0}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Saved Meters</p>
-                <p className="text-2xl font-semibold">{stats?.saved_accounts || 0}</p>
-              </div>
+        <div className="bento-large welcome-card-gradient rounded-2xl p-6 text-white" data-testid="balance-card">
+          <p className="text-white/80 mb-2">Total Spent</p>
+          <h2 className="text-4xl font-bold balance-display mb-4">MWK {(stats?.total_spent || 0).toLocaleString()}</h2>
+          <div className="flex items-center gap-4 text-sm">
+            <div>
+              <p className="text-white/70">Tokens Purchased</p>
+              <p className="text-2xl font-semibold">{stats?.total_tokens || 0}</p>
+            </div>
+            <div>
+              <p className="text-white/70">Saved Meters</p>
+              <p className="text-2xl font-semibold">{stats?.saved_accounts || 0}</p>
             </div>
           </div>
         </div>

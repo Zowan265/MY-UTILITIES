@@ -1,6 +1,4 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/auth_provider.dart';
@@ -9,7 +7,9 @@ import '../providers/language_provider.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
 import '../services/notification_service.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import 'admin_dashboard_screen.dart';
 import 'login_screen.dart';
 
 class ProfileTab extends StatefulWidget {
@@ -58,21 +58,16 @@ class _ProfileTabState extends State<ProfileTab> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isIOS = Platform.isIOS;
     final authProvider = Provider.of<AuthProvider>(context);
     final themeProvider = Provider.of<ThemeProvider>(context);
     final user = authProvider.user;
 
     return Scaffold(
       backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: isIOS
-          ? CupertinoNavigationBar(
-              middle: const Text('Profile'),
-              backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
-            ) as PreferredSizeWidget?
-          : AppBar(
-              title: const Text('Profile'),
-            ),
+      appBar: AppBar(
+        title: const Text('Profile'),
+        elevation: 0,
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -151,6 +146,28 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
           ),
           const SizedBox(height: 24),
+
+          if (user?.isAdmin == true) ...[
+            Text(
+              'Administration',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 12),
+            _buildSettingCard(
+              isDark: isDark,
+              icon: Icons.admin_panel_settings,
+              iconColor: AppColors.primary,
+              title: 'Admin Dashboard',
+              subtitle: 'Users, transactions, complete pending',
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                AppNavigation.push(context, const AdminDashboardScreen());
+              },
+            ),
+            const SizedBox(height: 24),
+          ],
 
           // Settings Section
           Text(
@@ -503,7 +520,7 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
             ),
             const SizedBox(height: 20),
-            ...LanguageProvider.supportedLocales.map((locale) {
+            ...LanguageProvider.supportedLocales.map<Widget>((locale) {
               final isSelected = languageProvider.locale.languageCode == locale.languageCode;
               final name = LanguageProvider.languageNames[locale.languageCode] ?? locale.languageCode;
               
@@ -664,11 +681,7 @@ class _ProfileTabState extends State<ProfileTab> {
               Navigator.pop(context);
               await authProvider.logout();
               if (mounted) {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                  (route) => false,
-                );
+                AppNavigation.popToRootAndPush(context, const LoginScreen());
               }
             },
             style: ElevatedButton.styleFrom(

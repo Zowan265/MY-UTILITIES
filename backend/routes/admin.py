@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
 
 from utils.database import db
-from utils.auth import get_admin_user
+from utils.auth import get_admin_user, generate_token
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
@@ -144,3 +144,84 @@ async def toggle_user_admin(
     await db.users.update_one({"id": user_id}, {"$set": {"is_admin": new_admin_status}})
     
     return {"success": True, "user_id": user_id, "is_admin": new_admin_status}
+
+
+async def _complete_transaction_record(tx: dict) -> dict:
+    """Mark a pending transaction successful and attach a utility token."""
+    if tx.get("status") not in ("pending", "processing"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Transaction is already {tx.get('status')}",
+        )
+
+    token = generate_token()
+    token_units = round(tx["amount"] / 50, 2)
+    update_data = {
+        "status": "success",
+        "token": token,
+        "token_units": token_units,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+    if provider and provider.get("type") == "tv":
+        update_data["expires_at"] = (
+            datetime.now(timezone.utc) + timedelta(days=30)
+        ).isoformat()
+
+    await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+    updated = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
+    return updated or {**tx, **update_data}
+
+
+@router.post("/transactions/{transaction_id}/complete")
+async def complete_transaction(
+    transaction_id: str,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Complete a single pending transaction (admin only)."""
+    tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    updated = await _complete_transaction_record(tx)
+    return {
+        "success": True,
+        "transaction_id": transaction_id,
+        "token": updated.get("token"),
+        "status": updated.get("status"),
+    }
+
+
+@router.post("/transactions/complete-all-pending")
+async def complete_all_pending_transactions(
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Complete all pending transactions (admin only)."""
+    pending = await db.transactions.find(
+        {"status": "pending"}, {"_id": 0}
+    ).to_list(500)
+
+    completed = []
+    errors = []
+    for tx in pending:
+        try:
+            updated = await _complete_transaction_record(tx)
+            completed.append(
+                {
+                    "transaction_id": tx["id"],
+                    "reference": tx.get("reference"),
+                    "token": updated.get("token"),
+                }
+            )
+        except HTTPException as exc:
+            errors.append(
+                {"transaction_id": tx["id"], "error": exc.detail}
+            )
+
+    return {
+        "success": True,
+        "completed": completed,
+        "completed_count": len(completed),
+        "errors": errors,
+    }

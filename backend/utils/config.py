@@ -2,37 +2,142 @@
 Configuration settings for the API
 """
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT_DIR = Path(__file__).parent.parent
 load_dotenv(ROOT_DIR / '.env')
 
+# Environment
+ENV = os.environ.get('ENV', os.environ.get('NODE_ENV', 'development')).lower()
+IS_PRODUCTION = ENV in ('production', 'prod')
+
+# Site (utilities.mw)
+SITE_DOMAIN = os.environ.get('SITE_DOMAIN', 'utilities.mw')
+DEFAULT_SITE_URL = f"https://{SITE_DOMAIN}"
+FRONTEND_URL = os.environ.get('FRONTEND_URL', DEFAULT_SITE_URL).rstrip('/')
+BACKEND_URL = os.environ.get('BACKEND_URL', DEFAULT_SITE_URL).rstrip('/')
+
 # JWT Config
+_DEFAULT_JWT_SECRETS = {
+    'myutilities_secret_key_2024',
+    'your-secret-key-change-in-production',
+    'change-me-before-production',
+}
 JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24 * 7  # 7 days
+
+# Dev-only features
+ALLOW_DEV_OTP = os.environ.get('ALLOW_DEV_OTP', 'false' if IS_PRODUCTION else 'true').lower() == 'true'
+ENABLE_FLUTTER_FILE_SERVE = os.environ.get(
+    'ENABLE_FLUTTER_FILE_SERVE', 'false' if IS_PRODUCTION else 'true'
+).lower() == 'true'
+ENABLE_API_DOCS = os.environ.get('ENABLE_API_DOCS', 'false' if IS_PRODUCTION else 'true').lower() == 'true'
+
+# When true, production startup requires PayChangu + SMTP (set after you have credentials)
+REQUIRE_INTEGRATIONS = os.environ.get('REQUIRE_INTEGRATIONS', 'false').lower() == 'true'
 
 # Timeout Config (in minutes)
 OTP_TIMEOUT_MINUTES = 2
 PAYMENT_TIMEOUT_MINUTES = 2
 
 # PayChangu Config
-PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY')
-PAYCHANGU_PUBLIC_KEY = os.environ.get('PAYCHANGU_PUBLIC_KEY')
-PAYCHANGU_BASE_URL = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu.com')
+PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY', '').strip() or None
+PAYCHANGU_PUBLIC_KEY = os.environ.get('PAYCHANGU_PUBLIC_KEY', '').strip() or None
+PAYCHANGU_WEBHOOK_SECRET = os.environ.get('PAYCHANGU_WEBHOOK_SECRET', '').strip() or None
+PAYCHANGU_BASE_URL = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu.com').rstrip('/')
+PAYCHANGU_WEBHOOK_URL = f"{BACKEND_URL}/api/webhook/paychangu"
 
-# Demo Mode
+# Demo Mode — explicit only
 DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
 
 # Email Configuration
 SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
 SMTP_PORT = int(os.environ.get('SMTP_PORT', '587'))
-SMTP_USER = os.environ.get('SMTP_USER', '')
-SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '')
-SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'info@utilitiesmw.com')
+SMTP_USER = os.environ.get('SMTP_USER', '').strip()
+SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '').strip()
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'info.utilities.mw@gmail.com')
 SENDER_NAME = os.environ.get('SENDER_NAME', 'Utilities MW')
 
 # MongoDB
 MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
 DB_NAME = os.environ.get('DB_NAME', 'test_database')
+
+# CORS — utilities.mw + www
+_default_cors_prod = f'https://{SITE_DOMAIN},https://www.{SITE_DOMAIN}'
+_cors_raw = os.environ.get('CORS_ORIGINS', '*' if not IS_PRODUCTION else _default_cors_prod)
+CORS_ORIGINS = [o.strip() for o in _cors_raw.split(',') if o.strip()] or (['*'] if not IS_PRODUCTION else [])
+
+
+def is_paychangu_configured() -> bool:
+    return bool(PAYCHANGU_SECRET_KEY)
+
+
+def paychangu_mode() -> str:
+    if not PAYCHANGU_SECRET_KEY:
+        return "unset"
+    if PAYCHANGU_SECRET_KEY.startswith("sec-live-"):
+        return "live"
+    if PAYCHANGU_SECRET_KEY.startswith("sec-test-"):
+        return "test"
+    return "unknown"
+
+
+def is_smtp_configured() -> bool:
+    return bool(SMTP_USER and SMTP_PASSWORD)
+
+
+def integration_status() -> dict:
+    return {
+        "paychangu": is_paychangu_configured(),
+        "paychangu_mode": paychangu_mode(),
+        "paychangu_public_key_set": bool(PAYCHANGU_PUBLIC_KEY),
+        "paychangu_webhook_secret_set": bool(PAYCHANGU_WEBHOOK_SECRET),
+        "paychangu_webhook_url": PAYCHANGU_WEBHOOK_URL,
+        "smtp": is_smtp_configured(),
+        "demo_mode": DEMO_MODE,
+        "frontend_url": FRONTEND_URL,
+        "backend_url": BACKEND_URL,
+    }
+
+
+def validate_production_config() -> None:
+    """Fail fast on critical production misconfiguration."""
+    if not IS_PRODUCTION:
+        return
+    errors = []
+    if not JWT_SECRET or JWT_SECRET in _DEFAULT_JWT_SECRETS:
+        errors.append("JWT_SECRET must be set to a strong random value in production")
+    if ALLOW_DEV_OTP:
+        errors.append("ALLOW_DEV_OTP must be false in production")
+    if DEMO_MODE:
+        errors.append("DEMO_MODE must be false in production")
+    if not CORS_ORIGINS or CORS_ORIGINS == ['*']:
+        errors.append("CORS_ORIGINS must list explicit origins in production (not *)")
+    if REQUIRE_INTEGRATIONS:
+        if not is_paychangu_configured():
+            errors.append("PAYCHANGU_SECRET_KEY is required (REQUIRE_INTEGRATIONS=true)")
+        if not is_smtp_configured():
+            errors.append("SMTP_USER and SMTP_PASSWORD are required (REQUIRE_INTEGRATIONS=true)")
+    if errors:
+        print("Production configuration errors:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        sys.exit(1)
+
+
+def log_integration_warnings(logger) -> None:
+    """Warn at startup when integrations are not yet configured."""
+    status = integration_status()
+    if not status["paychangu"] and not DEMO_MODE:
+        logger.warning(
+            "PayChangu not configured — payments will fail until PAYCHANGU_SECRET_KEY is set. "
+            "Use DEMO_MODE=true for staging without PayChangu."
+        )
+    if not status["smtp"] and not ALLOW_DEV_OTP:
+        logger.warning(
+            "SMTP not configured — OTP emails will not send until SMTP_USER/SMTP_PASSWORD are set. "
+            "Set ALLOW_DEV_OTP=true only for local development."
+        )

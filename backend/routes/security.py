@@ -7,11 +7,12 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 import uuid
-import hashlib
 import secrets
 import os
 from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
+
+from utils.pin import hash_pin as bcrypt_hash_pin, verify_pin
 
 router = APIRouter(prefix="/security", tags=["Security"])
 
@@ -57,8 +58,8 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-def hash_pin(pin: str) -> str:
-    return hashlib.sha256(pin.encode()).hexdigest()
+def hash_transaction_pin(pin: str) -> str:
+    return bcrypt_hash_pin(pin)
 
 async def get_security_settings(user_id: str):
     """Get or create security settings"""
@@ -104,10 +105,9 @@ async def set_transaction_pin(request: SetTransactionPinRequest, current_user: d
     user = await db.users.find_one({"id": current_user["id"]})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    current_pin_hash = hashlib.sha256(request.current_pin.encode()).hexdigest()
-    if user.get("pin_hash") != current_pin_hash:
+    if not verify_pin(request.current_pin, user.get("pin_hash", "")):
         raise HTTPException(status_code=401, detail="Invalid current PIN")
-    pin_hash = hash_pin(request.pin)
+    pin_hash = hash_transaction_pin(request.pin)
     await get_security_settings(current_user["id"])
     await db.security_settings.update_one({"user_id": current_user["id"]}, {"$set": {"transaction_pin_set": True, "transaction_pin_hash": pin_hash, "failed_pin_attempts": 0, "updated_at": datetime.now(timezone.utc).isoformat()}})
     await log_security_event(current_user["id"], "transaction_pin_set", {"action": "set"})
@@ -124,8 +124,7 @@ async def verify_transaction_pin(request: VerifyTransactionPinRequest, current_u
         if datetime.now(timezone.utc) < locked_until:
             remaining = (locked_until - datetime.now(timezone.utc)).seconds // 60
             raise HTTPException(status_code=423, detail=f"PIN locked. Try again in {remaining} minutes")
-    pin_hash = hash_pin(request.pin)
-    if pin_hash != settings["transaction_pin_hash"]:
+    if not verify_pin(request.pin, settings.get("transaction_pin_hash", "")):
         failed_attempts = settings.get("failed_pin_attempts", 0) + 1
         update_data = {"failed_pin_attempts": failed_attempts}
         if failed_attempts >= 5:

@@ -1,0 +1,143 @@
+================================================================================
+MY UTILITIES — Local development commands
+utilities.mw project | Save this file for quick reference
+================================================================================
+
+PREREQUISITES (one-time)
+------------------------
+
+MongoDB — pick one:
+
+  # Option A — Docker
+  docker run -d --name myutilities-mongo -p 27017:27017 mongo:7
+
+  # Option B — Homebrew (macOS)
+  brew install mongodb-community@7
+  brew services start mongodb-community@7
+
+Node.js (frontend): https://nodejs.org — then verify:
+  node -v
+  npm -v
+
+Python 3.11+ (backend):
+  python3 --version
+
+
+================================================================================
+TERMINAL 1 — BACKEND API
+================================================================================
+
+  cd /Users/silicon/Desktop/MY-UTILITIES/backend
+
+  # Virtual environment (first time only)
+  python3 -m venv .venv
+  source .venv/bin/activate
+
+  # Dependencies (first time only)
+  pip install -r requirements.txt
+
+  # Run API on port 8001
+  uvicorn server:app --reload --host 0.0.0.0 --port 8001
+
+Backend URLs:
+  API root:    http://localhost:8001
+  Health:      http://localhost:8001/api/health
+  API docs:    http://localhost:8001/docs
+  PayChangu:   http://localhost:8001/api/paychangu/status
+
+Config file: backend/.env (gitignored — already created on your machine)
+
+Optional — local PayChangu return URLs (edit backend/.env):
+  FRONTEND_URL=http://localhost:3000
+  BACKEND_URL=http://localhost:8001
+
+
+================================================================================
+TERMINAL 2 — FRONTEND (React)
+================================================================================
+
+  cd /Users/silicon/Desktop/MY-UTILITIES/frontend
+
+  # Dependencies (first time only)
+  npm install
+
+  # Point SPA at local API
+  echo "REACT_APP_BACKEND_URL=http://localhost:8001" > .env
+
+  # Dev server
+  npm start
+
+Frontend URL:
+  App: http://localhost:3000
+
+
+================================================================================
+QUICK COPY-PASTE (two terminals)
+================================================================================
+
+Terminal 1 — Backend:
+
+  cd /Users/silicon/Desktop/MY-UTILITIES/backend && source .venv/bin/activate 2>/dev/null || (python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt) && uvicorn server:app --reload --port 8001
+
+Terminal 2 — Frontend:
+
+  cd /Users/silicon/Desktop/MY-UTILITIES/frontend && npm install && echo "REACT_APP_BACKEND_URL=http://localhost:8001" > .env && npm start
+
+
+================================================================================
+OPTIONAL — MongoDB only via Docker Compose
+================================================================================
+
+  cd /Users/silicon/Desktop/MY-UTILITIES
+  docker compose up -d mongodb
+
+Then run backend + frontend on your Mac as above.
+
+
+================================================================================
+OPTIONAL — Flutter mobile app
+================================================================================
+
+  cd /Users/silicon/Desktop/MY-UTILITIES/flutter
+  flutter pub get
+
+  # iOS Simulator (backend on same Mac)
+  flutter run --dart-define=USE_LOCAL_BACKEND=true
+
+  # Physical device on same Wi-Fi (replace with your Mac IP)
+  flutter run --dart-define=USE_LOCAL_BACKEND=true --dart-define=LOCAL_PC_IP=192.168.1.100
+
+Production API (no local backend):
+  flutter run --dart-define=API_BASE_URL=https://utilities.mw/api --dart-define=USE_LOCAL_BACKEND=false
+
+
+================================================================================
+OPTIONAL — Production-like Docker (full stack)
+================================================================================
+
+  cd /Users/silicon/Desktop/MY-UTILITIES
+  cp deploy/utilities.mw.env.example .env
+  # Edit .env — JWT, keys, etc.
+
+  docker compose build --build-arg REACT_APP_BACKEND_URL=https://utilities.mw
+  docker compose up -d
+
+  # App: http://localhost (port 80)
+
+
+================================================================================
+NOTES
+================================================================================
+
+  - Stop servers: Ctrl+C in each terminal
+  - OTP emails: sent via Gmail (SMTP in backend/.env)
+  - ALLOW_DEV_OTP=false — OTP comes by email, not shown in UI
+  - PayChangu keys are LIVE — test payments charge real money
+  - Webhooks need a public URL (utilities.mw or ngrok) unless testing callbacks manually
+
+More docs:
+  DEPLOYMENT.md
+  PRE_LAUNCH.md
+  docs/PAYCHANGU_SETUP.md
+
+================================================================================

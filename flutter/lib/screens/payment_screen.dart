@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../models/models.dart' as models;
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../widgets/countdown_timer.dart';
 import 'main_screen.dart';
@@ -252,11 +253,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             width: double.infinity,
             child: ElevatedButton(
               onPressed: () {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const MainScreen()),
-                  (route) => false,
-                );
+                AppNavigation.popToRootAndPush(context, const MainScreen());
               },
               child: const Text('Back to Home'),
             ),
@@ -510,11 +507,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: () {
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const MainScreen()),
-                  (route) => false,
-                );
+                AppNavigation.popToRootAndPush(context, const MainScreen());
               },
               child: const Text('Back to Home'),
             ),

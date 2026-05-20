@@ -14,7 +14,8 @@ router = APIRouter(tags=["Providers"])
 @router.get("/providers", response_model=List[Provider])
 async def get_providers():
     """Get all active utility providers"""
-    providers = await db.providers.find({"is_active": True}, {"_id": 0}).to_list(100)
+    # Treat missing is_active as active (legacy seed data)
+    providers = await db.providers.find({"is_active": {"$ne": False}}, {"_id": 0}).to_list(100)
     return providers
 
 

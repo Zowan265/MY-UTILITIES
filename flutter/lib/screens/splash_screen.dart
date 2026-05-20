@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../utils/theme.dart';
+import '../widgets/app_brand_logo.dart';
 import 'login_screen.dart';
 import 'main_screen.dart';
 
@@ -38,18 +39,21 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
   }
 
   Future<void> _checkAuthAndNavigate() async {
-    await Future.delayed(const Duration(seconds: 2));
-    
+    await Future.delayed(const Duration(milliseconds: 800));
+
     if (!mounted) return;
-    
+
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    
-    // Wait for auth to load
-    while (authProvider.isLoading) {
+
+    // Wait for secure storage auth load, but never hang on splash.
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (authProvider.isLoading && DateTime.now().isBefore(deadline)) {
       await Future.delayed(const Duration(milliseconds: 100));
       if (!mounted) return;
     }
-    
+
+    if (!mounted) return;
+
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
@@ -87,49 +91,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             return Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // Logo
                 FadeTransition(
                   opacity: _fadeAnimation,
                   child: ScaleTransition(
                     scale: _scaleAnimation,
-                    child: Container(
-                      width: 120,
-                      height: 120,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withAlpha(51),
-                        borderRadius: BorderRadius.circular(30),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withAlpha(26),
-                            blurRadius: 30,
-                            offset: const Offset(0, 15),
-                          ),
-                        ],
-                      ),
-                      child: const Icon(
-                        Icons.bolt,
-                        size: 60,
-                        color: Colors.white,
-                      ),
-                    ),
+                    child: const AppBrandLogo(),
                   ),
                 ),
                 const SizedBox(height: 30),
-                
-                // Title
-                FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: const Text(
-                    'My Utilities',
-                    style: TextStyle(
-                      fontSize: 36,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
                 
                 // Subtitle
                 FadeTransition(

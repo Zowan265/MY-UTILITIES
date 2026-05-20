@@ -2,11 +2,15 @@ import 'dart:io';
 import 'dart:convert';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import '../constants/malawi_location.dart';
 
-/// Cross-platform location service for iOS and Android with global support
+/// Location service tuned for Malawi utility payments (GPS + local geocoding).
 class LocationService {
-  // Nominatim API for reverse geocoding (free, no API key needed)
   static const String _nominatimBaseUrl = 'https://nominatim.openstreetmap.org';
+  static const Map<String, String> _nominatimHeaders = {
+    'User-Agent': 'MyUtilitiesApp/2.0 (Malawi utility payments)',
+    'Accept-Language': 'en-MW,en',
+  };
   
   /// Check if location services are enabled
   static Future<bool> isLocationEnabled() async {
@@ -92,29 +96,35 @@ class LocationService {
         );
       }
 
-      // Platform-specific location settings
-      LocationSettings locationSettings = _getLocationSettings(accuracy);
-
-      // Get position with timeout
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: locationSettings,
+        desiredAccuracy: LocationAccuracy.high,
       ).timeout(timeout, onTimeout: () {
         throw LocationTimeoutException('Location request timed out');
       });
 
-      // Optionally get address from coordinates
       String? address;
       String? country;
       String? city;
       String? region;
-      
+      bool outsideMalawi = !MalawiLocation.contains(
+        position.latitude,
+        position.longitude,
+      );
+
       if (includeAddress) {
-        final addressInfo = await reverseGeocode(position.latitude, position.longitude);
+        final addressInfo = await reverseGeocode(
+          position.latitude,
+          position.longitude,
+        );
         if (addressInfo != null) {
-          address = addressInfo['display_name'];
+          address = formatMalawiAddress(addressInfo);
           country = addressInfo['country'];
           city = addressInfo['city'];
           region = addressInfo['region'];
+          final code = (addressInfo['country_code'] ?? '').toUpperCase();
+          outsideMalawi = code.isNotEmpty
+              ? code != 'MW'
+              : !MalawiLocation.contains(position.latitude, position.longitude);
         }
       }
 
@@ -125,6 +135,7 @@ class LocationService {
         country: country,
         city: city,
         region: region,
+        outsideMalawi: outsideMalawi,
       );
     } on LocationTimeoutException catch (e) {
       return LocationResult(
@@ -173,7 +184,7 @@ class LocationService {
         // Use Google Play Services if available
         useMSLAltitude: false,
       );
-    } else if (Platform.isIOS) {
+    } else if (Platform.isIOS || Platform.isMacOS) {
       return AppleSettings(
         accuracy: accuracy,
         activityType: ActivityType.other,
@@ -189,34 +200,91 @@ class LocationService {
     }
   }
 
-  /// Reverse geocode coordinates to get address (works globally)
+  static bool isInMalawi(double lat, double lon) => MalawiLocation.contains(lat, lon);
+
+  static String formatMalawiAddress(Map<String, String> info) {
+    final city = info['city'] ?? '';
+    final district = info['district'] ?? '';
+    final region = info['region'] ?? '';
+    final country = info['country'] ?? 'Malawi';
+
+    final parts = <String>[
+      if (city.isNotEmpty) city,
+      if (district.isNotEmpty && district != city) district,
+      if (region.isNotEmpty) region,
+      if (country.isNotEmpty) country,
+    ];
+    if (parts.isNotEmpty) return parts.join(', ');
+    final display = info['display_name'] ?? '';
+    return display.isNotEmpty ? display : 'Malawi';
+  }
+
+  static LocationResult resultFromPlace(Map<String, dynamic> place) {
+    final lat = place['lat'] as double;
+    final lon = place['lon'] as double;
+    final name = place['name'] as String;
+    final region = place['region'] as String? ?? '';
+    return LocationResult(
+      success: true,
+      position: Position(
+        latitude: lat,
+        longitude: lon,
+        timestamp: DateTime.now(),
+        accuracy: 0,
+        altitude: 0,
+        heading: 0,
+        speed: 0,
+        speedAccuracy: 0,
+        altitudeAccuracy: 0,
+        headingAccuracy: 0,
+      ),
+      address: region.isNotEmpty ? '$name, $region, Malawi' : '$name, Malawi',
+      city: name,
+      region: region,
+      country: 'Malawi',
+      outsideMalawi: false,
+    );
+  }
+
+  /// Reverse geocode coordinates (prefers Malawi address fields).
   static Future<Map<String, String>?> reverseGeocode(double lat, double lon) async {
     try {
       final url = Uri.parse(
-        '$_nominatimBaseUrl/reverse?format=json&lat=$lat&lon=$lon&zoom=18&addressdetails=1'
+        '$_nominatimBaseUrl/reverse?format=json&lat=$lat&lon=$lon&zoom=16&addressdetails=1',
       );
-      
+
       final response = await http.get(
         url,
-        headers: {
-          'User-Agent': 'SmartPayUtility/1.0',
-          'Accept-Language': 'en',
-        },
+        headers: _nominatimHeaders,
       ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         final address = data['address'] as Map<String, dynamic>?;
-        
+        final city = address?['city'] ??
+            address?['town'] ??
+            address?['village'] ??
+            address?['city_district'] ??
+            address?['municipality'] ??
+            '';
+        final region = address?['state'] ??
+            address?['region'] ??
+            address?['province'] ??
+            address?['county'] ??
+            '';
+
         return {
-          'display_name': data['display_name'] ?? '',
-          'country': address?['country'] ?? '',
-          'country_code': address?['country_code']?.toUpperCase() ?? '',
-          'region': address?['state'] ?? address?['region'] ?? address?['province'] ?? '',
-          'city': address?['city'] ?? address?['town'] ?? address?['village'] ?? address?['municipality'] ?? '',
-          'district': address?['suburb'] ?? address?['district'] ?? address?['neighbourhood'] ?? '',
-          'road': address?['road'] ?? '',
-          'postcode': address?['postcode'] ?? '',
+          'display_name': data['display_name']?.toString() ?? '',
+          'country': address?['country']?.toString() ?? '',
+          'country_code': address?['country_code']?.toString().toUpperCase() ?? '',
+          'region': region.toString(),
+          'city': city.toString(),
+          'district': address?['suburb']?.toString() ??
+              address?['district']?.toString() ??
+              address?['neighbourhood']?.toString() ??
+              '',
+          'road': address?['road']?.toString() ?? '',
+          'postcode': address?['postcode']?.toString() ?? '',
         };
       }
       return null;
@@ -225,19 +293,43 @@ class LocationService {
     }
   }
 
-  /// Search for a location by name (global geocoding)
-  static Future<List<LocationSearchResult>> searchLocation(String query, {int limit = 5}) async {
+  /// Search places in Malawi (city / area names).
+  static Future<List<LocationSearchResult>> searchLocationInMalawi(
+    String query, {
+    int limit = 8,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      return MalawiLocation.popularPlaces
+          .map(
+            (p) => LocationSearchResult(
+              displayName: '${p['name']}, ${p['region']}, Malawi',
+              latitude: p['lat'] as double,
+              longitude: p['lon'] as double,
+              type: 'city',
+              country: 'Malawi',
+              city: p['name'] as String,
+            ),
+          )
+          .toList();
+    }
+    return searchLocation('$trimmed, Malawi', limit: limit, countryCode: 'mw');
+  }
+
+  /// Search for a location by name.
+  static Future<List<LocationSearchResult>> searchLocation(
+    String query, {
+    int limit = 5,
+    String countryCode = 'mw',
+  }) async {
     try {
       final url = Uri.parse(
-        '$_nominatimBaseUrl/search?format=json&q=${Uri.encodeComponent(query)}&limit=$limit&addressdetails=1'
+        '$_nominatimBaseUrl/search?format=json&q=${Uri.encodeComponent(query)}&limit=$limit&addressdetails=1&countrycodes=$countryCode',
       );
-      
+
       final response = await http.get(
         url,
-        headers: {
-          'User-Agent': 'SmartPayUtility/1.0',
-          'Accept-Language': 'en',
-        },
+        headers: _nominatimHeaders,
       ).timeout(const Duration(seconds: 10));
 
       if (response.statusCode == 200) {
@@ -381,6 +473,7 @@ class LocationResult {
   final String? country;
   final String? city;
   final String? region;
+  final bool outsideMalawi;
 
   LocationResult({
     required this.success,
@@ -391,11 +484,13 @@ class LocationResult {
     this.country,
     this.city,
     this.region,
+    this.outsideMalawi = false,
   });
 
   /// Get formatted location string
   String get locationString {
-    if (city != null && country != null) {
+    if (address != null && address!.isNotEmpty) return address!;
+    if (city != null && city!.isNotEmpty && country != null && country!.isNotEmpty) {
       return '$city, $country';
     }
     if (address != null) {

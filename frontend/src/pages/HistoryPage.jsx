@@ -7,8 +7,8 @@ import { History } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import TransactionItem from '../components/TransactionItem';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
 const HistoryPage = () => {
   const [transactions, setTransactions] = useState([]);
@@ -19,7 +19,7 @@ const HistoryPage = () => {
   const fetchTransactions = async () => {
     try {
       const token = localStorage.getItem("auth_token");
-      const response = await axios.get(`${BACKEND_URL}/api/transactions`, {
+      const response = await axios.get(`${API_URL}/transactions`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setTransactions(response.data);

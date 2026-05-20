@@ -1,8 +1,7 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
+import '../constants/malawi_location.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../models/models.dart' as models;
@@ -39,6 +38,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   String? _locationAddress;
   String? _locationCity;
   String? _locationCountry;
+  bool _locationOutsideMalawi = false;
   String? _error;
 
   @override
@@ -73,21 +73,23 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
 
       if (mounted) {
         if (result.success && result.position != null) {
+          if (result.outsideMalawi) {
+            setState(() {
+              _loadingLocation = false;
+              _locationOutsideMalawi = true;
+              _currentPosition = null;
+              _locationAddress =
+                  'GPS is outside Malawi (simulator often shows USA). Choose your city.';
+            });
+            _showMalawiLocationPicker();
+            return;
+          }
           setState(() {
             _currentPosition = result.position;
             _locationCity = result.city;
-            _locationCountry = result.country;
-            // Show city, country if available, otherwise coordinates
-            if (result.city != null && result.city!.isNotEmpty) {
-              _locationAddress = result.locationString;
-            } else if (result.address != null) {
-              // Truncate long addresses
-              _locationAddress = result.address!.length > 50 
-                  ? '${result.address!.substring(0, 50)}...'
-                  : result.address;
-            } else {
-              _locationAddress = LocationService.formatPositionShort(result.position!);
-            }
+            _locationCountry = result.country ?? 'Malawi';
+            _locationOutsideMalawi = false;
+            _locationAddress = result.locationString;
             _loadingLocation = false;
           });
         } else {
@@ -115,101 +117,102 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   }
 
   void _showLocationPermissionDialog() {
-    final isIOS = Platform.isIOS;
-    
-    if (isIOS) {
-      showCupertinoDialog(
-        context: context,
-        builder: (ctx) => CupertinoAlertDialog(
-          title: const Text('Location Permission'),
-          content: const Text('Location permission is required to tag your purchase location. Please enable it in Settings.'),
-          actions: [
-            CupertinoDialogAction(
-              child: const Text('Cancel'),
-              onPressed: () => Navigator.pop(ctx),
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Location Permission'),
+        content: const Text(
+          'Location permission is required to tag your purchase location. Please enable it in Settings.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              LocationService.openAppSettings();
+            },
+            child: const Text('Open Settings'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _applyLocationResult(LocationResult result) {
+    if (!result.success || result.position == null) return;
+    setState(() {
+      _currentPosition = result.position;
+      _locationCity = result.city;
+      _locationCountry = result.country ?? 'Malawi';
+      _locationOutsideMalawi = false;
+      _locationAddress = result.locationString;
+      _loadingLocation = false;
+    });
+  }
+
+  Future<void> _showMalawiLocationPicker() async {
+    final places = MalawiLocation.popularPlaces;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Select your location in Malawi',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
             ),
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              child: const Text('Open Settings'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                LocationService.openAppSettings();
-              },
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                'Simulator GPS often defaults to the USA. Pick your city for accurate tagging.',
+                style: TextStyle(fontSize: 13),
+              ),
             ),
+            for (final p in places)
+              ListTile(
+                leading: const Icon(Icons.location_city),
+                title: Text(p['name'] as String),
+                subtitle: Text(p['region'] as String),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _applyLocationResult(LocationService.resultFromPlace(p));
+                },
+              ),
           ],
         ),
-      );
-    } else {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Location Permission'),
-          content: const Text('Location permission is required to tag your purchase location. Please enable it in Settings.'),
-          actions: [
-            TextButton(
-              child: const Text('Cancel'),
-              onPressed: () => Navigator.pop(ctx),
-            ),
-            TextButton(
-              child: const Text('Open Settings'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                LocationService.openAppSettings();
-              },
-            ),
-          ],
-        ),
-      );
-    }
+      ),
+    );
   }
 
   void _showLocationServiceDialog() {
-    final isIOS = Platform.isIOS;
-    
-    if (isIOS) {
-      showCupertinoDialog(
-        context: context,
-        builder: (ctx) => CupertinoAlertDialog(
-          title: const Text('Location Services Disabled'),
-          content: const Text('Please enable Location Services to tag your purchase location.'),
-          actions: [
-            CupertinoDialogAction(
-              child: const Text('Cancel'),
-              onPressed: () => Navigator.pop(ctx),
-            ),
-            CupertinoDialogAction(
-              isDefaultAction: true,
-              child: const Text('Open Settings'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                LocationService.openLocationSettings();
-              },
-            ),
-          ],
-        ),
-      );
-    } else {
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Location Services Disabled'),
-          content: const Text('Please enable Location Services to tag your purchase location.'),
-          actions: [
-            TextButton(
-              child: const Text('Cancel'),
-              onPressed: () => Navigator.pop(ctx),
-            ),
-            TextButton(
-              child: const Text('Open Settings'),
-              onPressed: () {
-                Navigator.pop(ctx);
-                LocationService.openLocationSettings();
-              },
-            ),
-          ],
-        ),
-      );
-    }
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Location Services Disabled'),
+        content: const Text('Please enable Location Services to tag your purchase location.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              LocationService.openLocationSettings();
+            },
+            child: const Text('Open Settings'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _validateAccount() async {
@@ -528,16 +531,22 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                       _locationAddress ?? 'Getting location...',
                       style: TextStyle(
                         fontSize: 12,
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        color: _locationOutsideMalawi
+                            ? AppColors.warning
+                            : (isDark
+                                ? AppColors.textSecondaryDark
+                                : AppColors.textSecondaryLight),
                       ),
                     ),
                   ],
                 ),
               ),
-              if (_currentPosition == null && !_loadingLocation)
+              if (!_loadingLocation)
                 TextButton(
-                  onPressed: _getCurrentLocation,
-                  child: const Text('Retry'),
+                  onPressed: _locationOutsideMalawi
+                      ? _showMalawiLocationPicker
+                      : _getCurrentLocation,
+                  child: Text(_locationOutsideMalawi ? 'Choose city' : 'Retry'),
                 ),
             ],
           ),
@@ -628,7 +637,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           if (_packages.isEmpty)
             const Center(child: CircularProgressIndicator())
           else
-            ..._packages.map((pkg) => _buildPackageCard(pkg, isDark)),
+            ..._packages.map<Widget>((pkg) => _buildPackageCard(pkg, isDark)),
         ] else ...[
           Text(
             'Enter Amount',
@@ -652,7 +661,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: [500, 1000, 2000, 5000, 10000].map((amount) {
+            children: [500, 1000, 2000, 5000, 10000].map<Widget>((amount) {
               return ActionChip(
                 label: Text('MWK ${NumberFormat('#,###').format(amount)}'),
                 onPressed: () {

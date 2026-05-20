@@ -5,8 +5,8 @@ import React, { useState } from 'react';
 import { Zap, Tv, Droplets, Copy, Download, Loader2 } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
 const TransactionItem = ({ transaction, compact = false, showDownload = false }) => {
   const [downloading, setDownloading] = useState(false);
@@ -28,7 +28,7 @@ const TransactionItem = ({ transaction, compact = false, showDownload = false })
     setDownloading(true);
     try {
       const token = localStorage.getItem("auth_token");
-      const response = await axios.get(`${BACKEND_URL}/api/transactions/${transaction.id}/receipt`, {
+      const response = await axios.get(`${API_URL}/transactions/${transaction.id}/receipt`, {
         responseType: 'blob',
         headers: { Authorization: `Bearer ${token}` }
       });

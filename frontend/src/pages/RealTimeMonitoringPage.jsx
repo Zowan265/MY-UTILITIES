@@ -2,15 +2,15 @@ import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
+import { API_URL, BACKEND_URL } from '../config';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
   Plus, TrendingUp, Loader2, X
 } from "lucide-react";
 
-const API_URL = process.env.REACT_APP_BACKEND_URL;
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = localStorage.getItem("auth_token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -28,7 +28,7 @@ export default function RealTimeMonitoringPage() {
 
   const fetchDashboard = async () => {
     try {
-      const response = await api.get("/api/monitoring/dashboard");
+      const response = await api.get("/monitoring/dashboard");
       setDashboard(response.data);
       if (response.data.meters?.length > 0) {
         setSelectedMeter(response.data.meters[0]);
@@ -43,7 +43,7 @@ export default function RealTimeMonitoringPage() {
 
   const fetchMeterHistory = async (meter) => {
     try {
-      const response = await api.get(`/api/monitoring/meters/${meter.meter_number}/history?provider_code=${meter.provider_code}&period=${historyPeriod}`);
+      const response = await api.get(`/monitoring/meters/${meter.meter_number}/history?provider_code=${meter.provider_code}&period=${historyPeriod}`);
       setMeterHistory(response.data);
     } catch (error) {
       console.error("Failed to load meter history:", error);
@@ -52,7 +52,7 @@ export default function RealTimeMonitoringPage() {
 
   const createAlert = async () => {
     try {
-      await api.post("/api/monitoring/alerts", {
+      await api.post("/monitoring/alerts", {
         meter_number: selectedMeter.meter_number,
         ...alertForm
       });

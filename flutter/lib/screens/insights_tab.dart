@@ -1,6 +1,4 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../providers/auth_provider.dart';
@@ -46,17 +44,13 @@ class _InsightsTabState extends State<InsightsTab> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isIOS = Platform.isIOS;
-
     if (_isLoading) {
-      return Center(
-        child: isIOS ? const CupertinoActivityIndicator() : const CircularProgressIndicator(),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     final summary = _insightsData?['summary'] ?? {};
     final byProvider = _insightsData?['by_provider'] ?? {};
-    final tips = _insightsData?['tips'] ?? [];
+    final tips = List<dynamic>.from(_insightsData?['tips'] as List? ?? []);
 
     return Scaffold(
       appBar: AppBar(
@@ -175,7 +169,7 @@ class _InsightsTabState extends State<InsightsTab> {
                 Wrap(
                   spacing: 16,
                   runSpacing: 8,
-                  children: byProvider.entries.map((entry) {
+                  children: byProvider.entries.map<Widget>((entry) {
                     return Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -236,7 +230,7 @@ class _InsightsTabState extends State<InsightsTab> {
                 ),
                 const SizedBox(height: 12),
                 
-                ...tips.map((tip) => Container(
+                ...tips.map<Widget>((tip) => Container(
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(

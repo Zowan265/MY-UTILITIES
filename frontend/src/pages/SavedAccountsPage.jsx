@@ -6,8 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Wallet, Plus, Zap, Droplets, Tv, CreditCard, MapPin, Trash2, X, Loader2 } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
+import { API_URL, BACKEND_URL } from '../config';
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
 const SavedAccountsPage = () => {
   const [accounts, setAccounts] = useState([]);
@@ -21,8 +21,8 @@ const SavedAccountsPage = () => {
     try {
       const token = localStorage.getItem("auth_token");
       const [accountsRes, providersRes] = await Promise.all([
-        axios.get(`${BACKEND_URL}/api/accounts`, { headers: { Authorization: `Bearer ${token}` } }),
-        axios.get(`${BACKEND_URL}/api/providers`)
+        axios.get(`${API_URL}/accounts`, { headers: { Authorization: `Bearer ${token}` } }),
+        axios.get(`${API_URL}/providers`)
       ]);
       setAccounts(accountsRes.data);
       setProviders(providersRes.data);
@@ -37,7 +37,7 @@ const SavedAccountsPage = () => {
     if (!window.confirm("Delete this saved account?")) return;
     try {
       const token = localStorage.getItem("auth_token");
-      await axios.delete(`${BACKEND_URL}/api/accounts/${accountId}`, {
+      await axios.delete(`${API_URL}/accounts/${accountId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setAccounts(prev => prev.filter(a => a.id !== accountId));
@@ -112,7 +112,7 @@ const AddAccountModal = ({ providers, onClose, onSuccess }) => {
     setLoading(true);
     try {
       const token = localStorage.getItem("auth_token");
-      const response = await axios.post(`${BACKEND_URL}/api/accounts`, formData, {
+      const response = await axios.post(`${API_URL}/accounts`, formData, {
         headers: { Authorization: `Bearer ${token}` }
       });
       toast.success("Account saved!");

@@ -1,10 +1,15 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../constants/demo_credentials.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
+import '../utils/app_navigation.dart';
+import '../utils/ios_ui.dart';
 import '../utils/theme.dart';
-import '../widgets/countdown_timer.dart';
+import '../widgets/app_brand_logo.dart';
 import 'register_screen.dart';
 import 'forgot_pin_screen.dart';
 import 'main_screen.dart';
@@ -28,7 +33,8 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    _checkBiometrics();
+    // Defer biometrics until after first frame so login UI is visible on device.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkBiometrics());
   }
 
   Future<void> _checkBiometrics() async {
@@ -70,10 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
           setState(() => _loading = false);
           
           if (success) {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const MainScreen()),
-            );
+            AppNavigation.pushReplacement(context, const MainScreen());
           } else {
             _showError(authProvider.error ?? 'Biometric login failed');
           }
@@ -112,58 +115,55 @@ class _LoginScreenState extends State<LoginScreen> {
           );
         }
         
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const MainScreen()),
-        );
+        AppNavigation.pushReplacement(context, const MainScreen());
       } else {
         _showError(authProvider.error ?? 'Login failed');
       }
     }
   }
 
-  void _showError(String message) {
+  void _fillAdminCredentials() {
+    _identifierController.text = DemoCredentials.adminPhone;
+    _pinController.text = DemoCredentials.adminPin;
+    _showMessage('Admin credentials filled', isError: false);
+  }
+
+  void _fillTestUserCredentials() {
+    _identifierController.text = DemoCredentials.testUserPhone;
+    _pinController.text = DemoCredentials.testUserPin;
+    _showMessage('Test user credentials filled', isError: false);
+  }
+
+  Future<void> _quickLogin(String identifier, String pin) async {
+    _identifierController.text = identifier;
+    _pinController.text = pin;
+    await _login();
+  }
+
+  void _showMessage(String message, {required bool isError}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: AppColors.error,
+        backgroundColor: isError ? AppColors.error : AppColors.primary,
         behavior: SnackBarBehavior.floating,
       ),
     );
   }
 
+  void _showError(String message) => _showMessage(message, isError: true);
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
-    return Scaffold(
-      body: SafeArea(
-        child: SingleChildScrollView(
+    final body = SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 40),
               
-              // Logo
-              Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [AppColors.primary, AppColors.secondary],
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withAlpha(77),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: const Icon(Icons.bolt, color: Colors.white, size: 40),
-              ),
+              const AppBrandLogo(banner: true),
               const SizedBox(height: 32),
               
               // Title
@@ -303,47 +303,177 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: const Text('Create Account'),
               ),
               
-              // Demo Mode Indicator
-              if (ApiService.offlineMode) ...[
+              if (kDebugMode && ApiService.offlineMode) ...[
                 const SizedBox(height: 24),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.amber.withOpacity(0.3)),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.info_outline, color: Colors.amber.shade700, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'DEMO MODE',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: Colors.amber.shade700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Phone: 0999123456\nPIN: 1234',
-                        style: TextStyle(
-                          color: isDark ? Colors.white70 : Colors.black54,
-                          fontSize: 13,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  ),
-                ),
+                _buildDemoCredentialsCard(isDark),
               ],
             ],
           ),
+        );
+
+    return Scaffold(
+      backgroundColor: useIosNativeChrome
+          ? CupertinoColors.systemGroupedBackground.resolveFrom(context)
+          : null,
+      body: SafeArea(child: body),
+    );
+  }
+
+  Widget _buildDemoCredentialsCard(bool isDark) {
+    final card = Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: useIosNativeChrome
+            ? CupertinoColors.systemBackground.resolveFrom(context)
+            : Colors.amber.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(useIosNativeChrome ? 14 : 12),
+        border: Border.all(
+          color: useIosNativeChrome
+              ? CupertinoColors.separator.resolveFrom(context)
+              : Colors.amber.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                useIosNativeChrome ? CupertinoIcons.info_circle : Icons.info_outline,
+                color: useIosNativeChrome ? CupertinoColors.activeBlue : Colors.amber.shade700,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Demo Credentials',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: useIosNativeChrome
+                      ? CupertinoColors.label.resolveFrom(context)
+                      : Colors.amber.shade700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _demoCredentialRow(
+            label: DemoCredentials.adminLabel,
+            phone: DemoCredentials.adminPhone,
+            pin: DemoCredentials.adminPin,
+            onTap: _fillAdminCredentials,
+            isDark: isDark,
+          ),
+          const SizedBox(height: 8),
+          _demoCredentialRow(
+            label: DemoCredentials.testUserLabel,
+            phone: DemoCredentials.testUserPhone,
+            pin: DemoCredentials.testUserPin,
+            onTap: _fillTestUserCredentials,
+            isDark: isDark,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _loading
+                      ? null
+                      : () => _quickLogin(
+                            DemoCredentials.adminPhone,
+                            DemoCredentials.adminPin,
+                          ),
+                  child: const Text('Login as Admin'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _loading
+                      ? null
+                      : () => _quickLogin(
+                            DemoCredentials.testUserPhone,
+                            DemoCredentials.testUserPin,
+                          ),
+                  child: const Text('Login as Test'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Tap a row to autofill, or use quick login — same credentials as the web app',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? Colors.white60 : Colors.black54,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return card;
+  }
+
+  Widget _demoCredentialRow({
+    required String label,
+    required String phone,
+    required String pin,
+    required VoidCallback onTap,
+    required bool isDark,
+  }) {
+    if (useIosNativeChrome) {
+      return CupertinoButton(
+        padding: EdgeInsets.zero,
+        onPressed: onTap,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text('Phone: $phone  •  PIN: $pin', style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
+              ),
+              const Icon(CupertinoIcons.chevron_right, size: 18),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text('Phone: $phone  •  PIN: $pin', style: const TextStyle(fontSize: 13)),
+                ],
+              ),
+            ),
+            Icon(Icons.touch_app, size: 18, color: Colors.amber.shade700),
+          ],
         ),
       ),
     );

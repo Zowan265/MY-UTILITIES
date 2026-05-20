@@ -5,19 +5,24 @@ services:
     build:
       context: .
       args:
-        REACT_APP_BACKEND_URL: ${REACT_APP_BACKEND_URL:-http://localhost:80}
+        REACT_APP_BACKEND_URL: ${REACT_APP_BACKEND_URL:-https://utilities.mw}
     ports:
       - "80:80"
     environment:
+      - ENV=${ENV:-production}
       - MONGO_URL=${MONGO_URL:-mongodb://mongodb:27017}
       - DB_NAME=${DB_NAME:-myutilities}
-      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - JWT_SECRET=${JWT_SECRET:-change-me-before-production}
+      - ALLOW_DEV_OTP=${ALLOW_DEV_OTP:-false}
+      - ENABLE_API_DOCS=${ENABLE_API_DOCS:-false}
+      - ENABLE_FLUTTER_FILE_SERVE=${ENABLE_FLUTTER_FILE_SERVE:-false}
+      - DEMO_MODE=${DEMO_MODE:-false}
       - PAYCHANGU_PUBLIC_KEY=${PAYCHANGU_PUBLIC_KEY}
       - PAYCHANGU_SECRET_KEY=${PAYCHANGU_SECRET_KEY}
       - PAYCHANGU_BASE_URL=${PAYCHANGU_BASE_URL:-https://api.paychangu.com}
-      - CORS_ORIGINS=${CORS_ORIGINS:-*}
-      - FRONTEND_URL=${FRONTEND_URL:-http://localhost}
-      - BACKEND_URL=${BACKEND_URL:-http://localhost}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://utilities.mw,https://www.utilities.mw}
+      - FRONTEND_URL=${FRONTEND_URL:-https://utilities.mw}
+      - BACKEND_URL=${BACKEND_URL:-https://utilities.mw}
     depends_on:
       - mongodb
     restart: unless-stopped

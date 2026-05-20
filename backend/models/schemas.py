@@ -214,6 +214,7 @@ class Organization(BaseModel):
     status: str = "pending"  # pending, approved, suspended
     approved_by: Optional[str] = None
     approved_at: Optional[str] = None
+    created_by: Optional[str] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 class OrganizationMeter(BaseModel):
