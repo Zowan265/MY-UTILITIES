@@ -10,6 +10,7 @@ from jose import jwt, JWTError
 
 from .config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_HOURS
 from .database import db
+from .user_crypto import decrypt_user_for_api
 
 security = HTTPBearer(auto_error=False)
 
@@ -48,7 +49,7 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         user = await db.users.find_one({"id": user_id}, {"_id": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
-        return user
+        return decrypt_user_for_api(user)
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
 

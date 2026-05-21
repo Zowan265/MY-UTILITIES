@@ -10,6 +10,8 @@ import '../services/notification_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import 'admin_dashboard_screen.dart';
+import 'app_unlock_screen.dart';
+import '../services/app_unlock_service.dart';
 import 'login_screen.dart';
 
 class ProfileTab extends StatefulWidget {
@@ -162,7 +164,16 @@ class _ProfileTabState extends State<ProfileTab> {
               title: 'Admin Dashboard',
               subtitle: 'Users, transactions, complete pending',
               trailing: const Icon(Icons.chevron_right),
-              onTap: () {
+              onTap: () async {
+                await AppUnlockService.initialize();
+                if (!context.mounted) return;
+                if (!AppUnlockService.isUnlocked) {
+                  final unlocked = await AppNavigation.push<bool>(
+                    context,
+                    const AppUnlockScreen(),
+                  );
+                  if (unlocked != true || !context.mounted) return;
+                }
                 AppNavigation.push(context, const AdminDashboardScreen());
               },
             ),

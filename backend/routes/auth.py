@@ -14,6 +14,12 @@ from utils.database import db
 from utils.auth import get_current_user, create_jwt_token, generate_otp
 from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP
 from utils.pin import hash_pin, verify_pin, needs_rehash
+from utils.user_crypto import (
+    decrypt_user_for_api,
+    find_user_by_identifier,
+    prepare_user_for_storage,
+    user_exists_email_or_phone,
+)
 from services.email_service import send_otp_email
 
 logger = logging.getLogger(__name__)
@@ -38,10 +44,7 @@ async def login(request: LoginRequest):
     """Login with email/phone and PIN"""
     id_type, identifier = normalize_identifier(request.identifier)
     
-    if id_type == "email":
-        user = await db.users.find_one({"email": identifier}, {"_id": 0})
-    else:
-        user = await db.users.find_one({"phone": identifier}, {"_id": 0})
+    user = await find_user_by_identifier(id_type, identifier)
     
     if not user:
         raise HTTPException(status_code=404, detail="Account not found. Please create an account first.")
@@ -58,11 +61,16 @@ async def login(request: LoginRequest):
             {"$set": {"pin_hash": hash_pin(request.pin)}},
         )
     
-    token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), user.get("is_admin", False))
+    user_plain = decrypt_user_for_api(user)
+    token = create_jwt_token(
+        user["id"],
+        user_plain.get("phone") or user_plain.get("email"),
+        user.get("is_admin", False),
+    )
     
     return TokenResponse(
         access_token=token,
-        user=UserResponse(**{k: v for k, v in user.items() if k != "pin_hash"})
+        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
     )
 
 
@@ -86,15 +94,11 @@ async def register(request: RegisterRequest):
     if request.phone:
         _, phone = normalize_identifier(request.phone)
     
-    if email:
-        existing = await db.users.find_one({"email": email})
-        if existing:
-            raise HTTPException(status_code=400, detail="An account with this email already exists")
-    
-    if phone:
-        existing = await db.users.find_one({"phone": phone})
-        if existing:
-            raise HTTPException(status_code=400, detail="An account with this phone number already exists")
+    email_taken, phone_taken = await user_exists_email_or_phone(email, phone)
+    if email_taken:
+        raise HTTPException(status_code=400, detail="An account with this email already exists")
+    if phone_taken:
+        raise HTTPException(status_code=400, detail="An account with this phone number already exists")
     
     otp_code = generate_otp()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
@@ -231,7 +235,7 @@ async def verify_registration(request: OTPVerify):
     
     pin_hash = hash_pin(user_data["pin"])
     
-    user = {
+    user = prepare_user_for_storage({
         "id": str(uuid.uuid4()),
         "email": user_data.get("email"),
         "phone": user_data.get("phone"),
@@ -239,17 +243,18 @@ async def verify_registration(request: OTPVerify):
         "created_at": datetime.now(timezone.utc).isoformat(),
         "is_verified": True,
         "is_admin": False,
-        "pin_hash": pin_hash
-    }
+        "pin_hash": pin_hash,
+    })
     
     await db.users.insert_one(user)
     await db.otp_codes.delete_one({"identifier": identifier})
     
-    token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), False)
+    user_plain = decrypt_user_for_api(user)
+    token = create_jwt_token(user["id"], user_plain.get("phone") or user_plain.get("email"), False)
     
     return TokenResponse(
         access_token=token,
-        user=UserResponse(**{k: v for k, v in user.items() if k != "pin_hash"})
+        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
     )
 
 
@@ -258,14 +263,12 @@ async def forgot_pin(request: ForgotPINRequest):
     """Send OTP to reset PIN"""
     id_type, identifier = normalize_identifier(request.identifier)
     
-    if id_type == "email":
-        user = await db.users.find_one({"email": identifier}, {"_id": 0})
-    else:
-        user = await db.users.find_one({"phone": identifier}, {"_id": 0})
+    user = await find_user_by_identifier(id_type, identifier)
     
     if not user:
         raise HTTPException(status_code=404, detail="Account not found")
     
+    user_plain = decrypt_user_for_api(user)
     otp_code = generate_otp()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
     
@@ -289,10 +292,10 @@ async def forgot_pin(request: ForgotPINRequest):
         logger.info(f"Reset PIN OTP requested for {identifier}")
     
     email_sent = False
-    if user.get("email"):
-        email_sent = send_otp_email(user["email"], otp_code, "password_reset")
+    if user_plain.get("email"):
+        email_sent = send_otp_email(user_plain["email"], otp_code, "password_reset")
         if email_sent:
-            logger.info(f"Reset PIN OTP email sent to {user['email']}")
+            logger.info(f"Reset PIN OTP email sent to {user_plain['email']}")
     
     response = {
         "success": True,
@@ -337,11 +340,16 @@ async def reset_pin(request: ResetPINRequest):
     await db.otp_codes.delete_one({"identifier": identifier})
     
     user = await db.users.find_one({"id": otp_record["user_id"]}, {"_id": 0})
-    token = create_jwt_token(user["id"], user.get("phone") or user.get("email"), user.get("is_admin", False))
+    user_plain = decrypt_user_for_api(user)
+    token = create_jwt_token(
+        user["id"],
+        user_plain.get("phone") or user_plain.get("email"),
+        user.get("is_admin", False),
+    )
     
     return TokenResponse(
         access_token=token,
-        user=UserResponse(**{k: v for k, v in user.items() if k != "pin_hash"})
+        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
     )
 
 
@@ -365,7 +373,7 @@ async def set_pin(request: PINSetup, current_user: dict = Depends(get_current_us
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: dict = Depends(get_current_user)):
     """Get current user info"""
-    return UserResponse(**current_user)
+    return UserResponse(**decrypt_user_for_api(current_user))
 
 
 @router.put("/profile")
@@ -382,7 +390,9 @@ async def update_profile(
         update_data["email"] = email.strip().lower()
     
     if update_data:
-        await db.users.update_one({"id": current_user["id"]}, {"$set": update_data})
+        encrypted = prepare_user_for_storage(update_data)
+        await db.users.update_one({"id": current_user["id"]}, {"$set": encrypted})
     
     updated_user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0})
-    return UserResponse(**{k: v for k, v in updated_user.items() if k != "pin_hash"})
+    updated_plain = decrypt_user_for_api(updated_user)
+    return UserResponse(**{k: v for k, v in updated_plain.items() if k != "pin_hash"})

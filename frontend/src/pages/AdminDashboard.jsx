@@ -7,6 +7,7 @@ import { Shield, Users, TrendingUp, Activity, BarChart3, RefreshCw, Zap, Tv, Dro
 import axios from 'axios';
 import { toast } from 'sonner';
 import { API_URL, BACKEND_URL } from '../config';
+import { getAdminApiHeaders } from '../lib/adminApi';
 
 
 const AdminDashboard = () => {
@@ -20,7 +21,7 @@ const AdminDashboard = () => {
     try {
       const token = localStorage.getItem("auth_token");
       const response = await axios.get(`${API_URL}/admin/analytics`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAdminApiHeaders(token),
       });
       setAnalytics(response.data);
     } catch (error) {

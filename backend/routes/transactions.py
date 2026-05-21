@@ -25,6 +25,12 @@ from utils.config import (
     BACKEND_URL,
 )
 from utils.paychangu_webhook import verify_signature, parse_payment_status
+from utils.transaction_crypto import (
+    decrypt_transaction_for_api,
+    decrypt_transactions_list,
+    prepare_transaction_for_storage,
+)
+from utils.field_encryption import encrypt_value, decrypt_value
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Transactions"])
@@ -32,28 +38,33 @@ router = APIRouter(tags=["Transactions"])
 
 async def save_meter_number(user_id: str, transaction: dict, provider: dict = None):
     """Auto-save meter number after successful payment if not already saved"""
+    plain_account = decrypt_value(transaction.get("account_number", ""))
+    enc_account = encrypt_value(plain_account)
     existing = await db.saved_accounts.find_one({
         "user_id": user_id,
         "provider_code": transaction["provider_code"],
-        "account_number": transaction["account_number"]
+        "$or": [
+            {"account_number": plain_account},
+            {"account_number": enc_account},
+        ],
     })
     
     if existing:
-        logger.info(f"Meter {transaction['account_number']} already saved for user {user_id}")
+        logger.info(f"Meter {plain_account} already saved for user {user_id}")
         return None
     
     saved_account = {
         "id": str(uuid.uuid4()),
         "user_id": user_id,
         "provider_code": transaction["provider_code"],
-        "account_number": transaction["account_number"],
-        "nickname": f"{transaction['provider_code']} - {transaction['account_number'][-4:]}",
+        "account_number": encrypt_value(plain_account),
+        "nickname": f"{transaction['provider_code']} - {plain_account[-4:]}",
         "location": transaction.get("location"),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "auto_saved": True
     }
     await db.saved_accounts.insert_one(saved_account)
-    logger.info(f"Meter {transaction['account_number']} auto-saved for user {user_id}")
+    logger.info(f"Meter {plain_account} auto-saved for user {user_id}")
     return saved_account
 
 
@@ -100,11 +111,13 @@ async def create_transaction(
     
     tx_dict = transaction.model_dump()
     tx_dict["payment_expires_at"] = payment_expires_at
+    stored = prepare_transaction_for_storage(tx_dict)
     
-    await db.transactions.insert_one(tx_dict)
+    await db.transactions.insert_one(stored)
+    response = decrypt_transaction_for_api(stored)
     
     return {
-        **tx_dict,
+        **response,
         "payment_timeout_seconds": PAYMENT_TIMEOUT_MINUTES * 60
     }
 
@@ -119,7 +132,7 @@ async def get_transactions(
         {"user_id": current_user["id"]},
         {"_id": 0}
     ).sort("created_at", -1).to_list(limit)
-    return transactions
+    return decrypt_transactions_list(transactions)
 
 
 @router.get("/transactions/{tx_id}", response_model=Transaction)
@@ -134,7 +147,7 @@ async def get_transaction(
     )
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
-    return Transaction(**tx)
+    return Transaction(**decrypt_transaction_for_api(tx))
 
 
 @router.get("/transactions/status/{tx_id}")
@@ -144,16 +157,17 @@ async def get_transaction_status_public(tx_id: str):
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
     
+    plain = decrypt_transaction_for_api(tx)
     return {
-        "id": tx["id"],
-        "status": tx["status"],
-        "token": tx.get("token"),
-        "token_units": tx.get("token_units"),
-        "provider_code": tx["provider_code"],
-        "account_number": tx["account_number"],
-        "amount": tx["amount"],
-        "reference": tx["reference"],
-        "completed_at": tx.get("completed_at")
+        "id": plain["id"],
+        "status": plain["status"],
+        "token": plain.get("token"),
+        "token_units": plain.get("token_units"),
+        "provider_code": plain["provider_code"],
+        "account_number": plain["account_number"],
+        "amount": plain["amount"],
+        "reference": plain["reference"],
+        "completed_at": plain.get("completed_at")
     }
 
 

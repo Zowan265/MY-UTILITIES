@@ -9,10 +9,13 @@ import Layout from "./components/Layout";
 import {
   AuthProvider,
   useAuth,
+  AppLockProvider,
+  useAppLock,
   ThemeProvider,
   useTheme,
   LanguageProvider,
 } from "./contexts";
+import AppUnlockPage from "./pages/AppUnlockPage";
 import {
   LoginPage,
   RegisterPage,
@@ -50,7 +53,9 @@ const ProtectedRoute = ({ children }) => {
 
 const AdminRoute = ({ children }) => {
   const { user, loading } = useAuth();
-  if (loading) {
+  const { unlocked, loading: lockLoading, guardEnabled } = useAppLock();
+
+  if (loading || lockLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="w-8 h-8 animate-spin text-primary" />
@@ -59,6 +64,9 @@ const AdminRoute = ({ children }) => {
   }
   if (!user) return <Navigate to="/login" replace />;
   if (!user.is_admin) return <Navigate to="/" replace />;
+  if (guardEnabled && !unlocked) {
+    return <AppUnlockPage />;
+  }
   return children;
 };
 
@@ -89,10 +97,11 @@ function App() {
   return (
     <ThemeProvider>
       <LanguageProvider>
-        <AuthProvider>
-          <div className="App">
-            <ToasterWithTheme />
-            <BrowserRouter>
+        <AppLockProvider>
+          <AuthProvider>
+            <div className="App">
+              <ToasterWithTheme />
+              <BrowserRouter>
               <Routes>
                 <Route path="/welcome" element={<LandingPage />} />
                 <Route path="/login" element={<LoginPage />} />
@@ -252,9 +261,10 @@ function App() {
                 <Route path="/payment/callback" element={<PaymentCallbackPage />} />
                 <Route path="*" element={<Navigate to="/welcome" replace />} />
               </Routes>
-            </BrowserRouter>
-          </div>
-        </AuthProvider>
+              </BrowserRouter>
+            </div>
+          </AuthProvider>
+        </AppLockProvider>
       </LanguageProvider>
     </ThemeProvider>
   );

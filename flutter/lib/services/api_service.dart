@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../constants/demo_credentials.dart';
 import '../models/models.dart';
+import 'app_unlock_service.dart';
 
 class ApiService {
   // ========== CONFIGURATION ==========
@@ -92,6 +93,19 @@ class ApiService {
       await loadStoredAuth();
     }
     return _headers;
+  }
+
+  /// Auth headers plus admin unlock token (only for /admin/* API routes).
+  static Future<Map<String, String>> get _adminAuthHeaders async {
+    final headers = Map<String, String>.from(await _authHeaders);
+    final unlock = AppUnlockService.unlockToken;
+    if (unlock != null &&
+        unlock.isNotEmpty &&
+        unlock != 'disabled' &&
+        unlock != 'offline') {
+      headers['X-App-Unlock-Token'] = unlock;
+    }
+    return headers;
   }
   
   // ========== TOKEN MANAGEMENT ==========
@@ -1508,7 +1522,7 @@ class ApiService {
       };
     }
     try {
-      final headers = await _authHeaders;
+      final headers = await _adminAuthHeaders;
       final response = await http
           .get(Uri.parse('$baseUrl/admin/analytics'), headers: headers)
           .timeout(const Duration(seconds: 30));
@@ -1529,7 +1543,7 @@ class ApiService {
       return {'users': users, 'total': _demoUsers.length};
     }
     try {
-      final headers = await _authHeaders;
+      final headers = await _adminAuthHeaders;
       final uri = Uri.parse('$baseUrl/admin/users').replace(
         queryParameters: {'skip': '$skip', 'limit': '$limit'},
       );
@@ -1561,7 +1575,7 @@ class ApiService {
       };
     }
     try {
-      final headers = await _authHeaders;
+      final headers = await _adminAuthHeaders;
       final params = <String, String>{'skip': '$skip', 'limit': '$limit'};
       if (status != null) params['status'] = status;
       final uri = Uri.parse('$baseUrl/admin/transactions').replace(
@@ -1590,7 +1604,7 @@ class ApiService {
       return {'success': true, 'user_id': userId, 'is_admin': newStatus};
     }
     try {
-      final headers = await _authHeaders;
+      final headers = await _adminAuthHeaders;
       final response = await http
           .put(
             Uri.parse('$baseUrl/admin/users/$userId/toggle-admin'),
@@ -1629,7 +1643,7 @@ class ApiService {
       return {'success': false, 'error': 'Transaction not found'};
     }
     try {
-      final headers = await _authHeaders;
+      final headers = await _adminAuthHeaders;
       final response = await http
           .post(
             Uri.parse('$baseUrl/admin/transactions/$transactionId/complete'),
@@ -1666,7 +1680,7 @@ class ApiService {
       };
     }
     try {
-      final headers = await _authHeaders;
+      final headers = await _adminAuthHeaders;
       final response = await http
           .post(
             Uri.parse('$baseUrl/admin/transactions/complete-all-pending'),

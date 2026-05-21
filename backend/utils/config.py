@@ -29,6 +29,15 @@ JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24 * 7  # 7 days
 
+# Field encryption (PII / account numbers at rest)
+FIELD_ENCRYPTION_KEY = os.environ.get('FIELD_ENCRYPTION_KEY', '').strip() or None
+LOOKUP_PEPPER = os.environ.get('LOOKUP_PEPPER', '').strip() or None
+
+# App-wide master passphrase (32-word) — gates API before user login
+APP_GUARD_ENABLED = os.environ.get('APP_GUARD_ENABLED', 'true' if IS_PRODUCTION else 'false').lower() == 'true'
+APP_MASTER_PASSWORD_HASH = os.environ.get('APP_MASTER_PASSWORD_HASH', '').strip() or None
+APP_UNLOCK_EXPIRATION_MINUTES = int(os.environ.get('APP_UNLOCK_EXPIRATION_MINUTES', '480'))  # 8 hours
+
 # Dev-only features
 ALLOW_DEV_OTP = os.environ.get('ALLOW_DEV_OTP', 'false' if IS_PRODUCTION else 'true').lower() == 'true'
 ENABLE_FLUTTER_FILE_SERVE = os.environ.get(
@@ -121,6 +130,12 @@ def validate_production_config() -> None:
             errors.append("PAYCHANGU_SECRET_KEY is required (REQUIRE_INTEGRATIONS=true)")
         if not is_smtp_configured():
             errors.append("SMTP_USER and SMTP_PASSWORD are required (REQUIRE_INTEGRATIONS=true)")
+    if APP_GUARD_ENABLED and not APP_MASTER_PASSWORD_HASH:
+        errors.append("APP_MASTER_PASSWORD_HASH is required when APP_GUARD_ENABLED=true")
+    if not FIELD_ENCRYPTION_KEY:
+        errors.append("FIELD_ENCRYPTION_KEY is required in production (run scripts/generate_security_credentials.py)")
+    if not LOOKUP_PEPPER:
+        errors.append("LOOKUP_PEPPER is required in production")
     if errors:
         print("Production configuration errors:", file=sys.stderr)
         for err in errors:
