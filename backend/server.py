@@ -46,6 +46,15 @@ if CORS_ORIGINS == ["*"]:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+elif not IS_PRODUCTION:
+    # Dev/preview: allow any local port (npm start, serve on 3000, 58215, LAN IP, etc.)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|172\.\d+\.\d+\.\d+)(:\d+)?",
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 else:
     app.add_middleware(
         CORSMiddleware,
@@ -65,12 +74,12 @@ from routes.notifications import router as notifications_router
 from routes.organizations import router as organizations_router
 from routes.groups import router as groups_router
 from routes.wallet import router as wallet_router
-from routes.rewards import router as rewards_router
 from routes.scheduling import router as scheduling_router
 from routes.qr_codes import router as qr_router
 from routes.split_bills import router as split_bills_router
 from routes.insights import router as insights_router
 from routes.security import router as security_router
+from routes.beneficiaries import router as beneficiaries_router
 from routes.automation import router as automation_router
 from routes.health import router as health_router
 from routes.paychangu import router as paychangu_router
@@ -90,12 +99,12 @@ app.include_router(notifications_router, prefix="/api")
 app.include_router(organizations_router, prefix="/api")
 app.include_router(groups_router, prefix="/api")
 app.include_router(wallet_router, prefix="/api")
-app.include_router(rewards_router, prefix="/api")
 app.include_router(scheduling_router, prefix="/api")
 app.include_router(qr_router, prefix="/api")
 app.include_router(split_bills_router, prefix="/api")
 app.include_router(insights_router, prefix="/api")
 app.include_router(security_router, prefix="/api")
+app.include_router(beneficiaries_router, prefix="/api")
 app.include_router(automation_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 app.include_router(paychangu_router, prefix="/api")

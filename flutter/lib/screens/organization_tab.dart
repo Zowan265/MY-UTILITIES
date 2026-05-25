@@ -15,7 +15,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
   Map<String, dynamic>? _selectedOrg;
   Map<String, dynamic>? _orgDetails;
   bool _loading = true;
-  List<Map<String, dynamic>> _selectedMetersForPayment = [];
+  final List<Map<String, dynamic>> _selectedMetersForPayment = [];
 
   @override
   void initState() {
@@ -528,6 +528,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
     final contactPersonController = TextEditingController();
     final contactPhoneController = TextEditingController();
     final contactEmailController = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
 
     showDialog(
       context: context,
@@ -597,18 +598,17 @@ class _OrganizationTabState extends State<OrganizationTab> {
                   'contact_phone': contactPhoneController.text,
                   'contact_email': contactEmailController.text,
                 });
-                if (mounted) {
-                  Navigator.pop(context);
-                  if (result['success'] == true) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Organization registered! Pending approval.')),
-                    );
-                    _loadOrganizations();
-                  } else {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(result['error'] ?? 'Registration failed')),
-                    );
-                  }
+                if (!context.mounted) return;
+                Navigator.pop(context);
+                if (result['success'] == true) {
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('Organization registered! Pending approval.')),
+                  );
+                  if (mounted) _loadOrganizations();
+                } else {
+                  messenger.showSnackBar(
+                    SnackBar(content: Text(result['error'] ?? 'Registration failed')),
+                  );
                 }
               }
             },
@@ -622,6 +622,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
   void _showAddMeterDialog() {
     final meterNumberController = TextEditingController();
     final locationNameController = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
     String providerCode = 'ESCOM';
     String meterType = 'electricity';
 
@@ -639,7 +640,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
-                value: providerCode,
+                initialValue: providerCode,
                 decoration: const InputDecoration(labelText: 'Provider'),
                 items: const [
                   DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM (Electricity)')),
@@ -676,14 +677,13 @@ class _OrganizationTabState extends State<OrganizationTab> {
                     'location_name': locationNameController.text,
                   },
                 );
-                if (mounted) {
-                  Navigator.pop(context);
-                  if (result['success'] == true) {
-                    _loadOrgDetails(_selectedOrg!['id']);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Meter added successfully')),
-                    );
-                  }
+                if (!context.mounted) return;
+                Navigator.pop(context);
+                if (result['success'] == true) {
+                  if (mounted) _loadOrgDetails(_selectedOrg!['id']);
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('Meter added successfully')),
+                  );
                 }
               },
               child: const Text('Add'),
@@ -698,8 +698,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
     final chequeNumberController = TextEditingController();
     final bankNameController = TextEditingController();
     final notesController = TextEditingController();
-    DateTime? chequeDate;
-
+    final messenger = ScaffoldMessenger.of(context);
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -808,15 +807,16 @@ class _OrganizationTabState extends State<OrganizationTab> {
                             'notes': notesController.text,
                           },
                         );
-                        if (mounted) {
-                          Navigator.pop(context);
-                          if (result['success'] == true) {
+                        if (!context.mounted) return;
+                        Navigator.pop(context);
+                        if (result['success'] == true) {
+                          if (mounted) {
                             setState(() => _selectedMetersForPayment.clear());
                             _loadOrgDetails(_selectedOrg!['id']);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Cheque request submitted!')),
-                            );
                           }
+                          messenger.showSnackBar(
+                            const SnackBar(content: Text('Cheque request submitted!')),
+                          );
                         }
                       }
                     : null,

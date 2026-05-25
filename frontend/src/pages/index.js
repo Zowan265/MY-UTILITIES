@@ -12,14 +12,11 @@ export { default as SavedAccountsPage } from './SavedAccountsPage';
 export { default as AdminDashboard } from './AdminDashboard';
 
 // New Feature Pages
-export { default as WalletPage } from './WalletPage';
-export { default as RewardsPage } from './RewardsPage';
 export { default as QRCodePage } from './QRCodePage';
 export { default as InsightsPage } from './InsightsPage';
 
 // Extracted Pages from App.js
 export { default as BuyTokenPage } from './BuyTokenPage';
-export { default as MeterDashboardPage } from './MeterDashboardPage';
 export { default as SubscriptionDashboardPage } from './SubscriptionDashboardPage';
 export { default as RealTimeMonitoringPage } from './RealTimeMonitoringPage';
 export { default as OrganizationDashboardPage } from './OrganizationDashboardPage';

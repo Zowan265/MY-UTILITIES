@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
-import { API_URL, BACKEND_URL } from '../config';
+import { API_URL } from '../config';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
-  Plus, TrendingUp, Loader2, X
+  Plus, TrendingUp, Loader2, ChevronDown
 } from "lucide-react";
 
 const api = axios.create({ baseURL: API_URL });
@@ -15,42 +15,148 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+const UTILITY_TYPES = new Set(["electricity", "water"]);
+
+function meterKey(meterNumber, providerCode) {
+  return `${meterNumber}_${providerCode}`;
+}
+
+function buildMeterOptions(accounts, providers, monitoredMeters) {
+  const utilityCodes = new Set(
+    providers.filter((p) => UTILITY_TYPES.has(p.type)).map((p) => p.code)
+  );
+  const options = new Map();
+
+  const add = (meterNumber, providerCode, label) => {
+    if (!meterNumber || !providerCode || !utilityCodes.has(providerCode)) return;
+    const key = meterKey(meterNumber, providerCode);
+    if (!options.has(key)) {
+      options.set(key, { meter_number: meterNumber, provider_code: providerCode, label: label || meterNumber });
+    }
+  };
+
+  accounts.forEach((a) => add(a.account_number, a.provider_code, a.nickname || a.account_number));
+  (monitoredMeters || []).forEach((m) => add(m.meter_number, m.provider_code, m.meter_number));
+
+  return Array.from(options.values()).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function computeStatistics(historyData, period) {
+  const readings = historyData?.history || [];
+  const total_units_consumed = readings.reduce((sum, r) => sum + (r.units_used || 0), 0);
+  const reading_count = readings.length;
+  const days = period === "week" ? 7 : period === "month" ? 30 : 365;
+  const average_daily_usage = days > 0 ? total_units_consumed / days : 0;
+  return { total_units_consumed, average_daily_usage, reading_count };
+}
+
 export default function RealTimeMonitoringPage() {
   const [dashboard, setDashboard] = useState(null);
+  const [providers, setProviders] = useState([]);
+  const [savedAccounts, setSavedAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectingMeter, setSelectingMeter] = useState(false);
   const [selectedMeter, setSelectedMeter] = useState(null);
   const [meterHistory, setMeterHistory] = useState(null);
   const [historyPeriod, setHistoryPeriod] = useState("week");
   const [showAddAlert, setShowAddAlert] = useState(false);
   const [alertForm, setAlertForm] = useState({ alert_type: "low_balance", threshold: 50 });
 
-  useEffect(() => { fetchDashboard(); }, []);
+  const meterOptions = useMemo(
+    () => buildMeterOptions(savedAccounts, providers, dashboard?.meters),
+    [savedAccounts, providers, dashboard?.meters]
+  );
 
-  const fetchDashboard = async () => {
+  const selectedMeterKey = selectedMeter
+    ? meterKey(selectedMeter.meter_number, selectedMeter.provider_code)
+    : "";
+
+  useEffect(() => { fetchInitialData(); }, []);
+
+  const fetchInitialData = async () => {
+    setLoading(true);
     try {
-      const response = await api.get("/monitoring/dashboard");
-      setDashboard(response.data);
-      if (response.data.meters?.length > 0) {
-        setSelectedMeter(response.data.meters[0]);
-        fetchMeterHistory(response.data.meters[0]);
-      }
+      const [dashboardRes, accountsRes, providersRes] = await Promise.all([
+        api.get("/monitoring/dashboard"),
+        api.get("/accounts"),
+        api.get("/providers"),
+      ]);
+      setDashboard(dashboardRes.data);
+      setSavedAccounts(accountsRes.data || []);
+      setProviders(providersRes.data || []);
     } catch (error) {
-      console.error("Failed to load monitoring dashboard:", error);
+      console.error("Failed to load monitoring data:", error);
+      toast.error("Failed to load monitoring");
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchMeterHistory = async (meter) => {
+  const fetchDashboard = async () => {
+    const response = await api.get("/monitoring/dashboard");
+    setDashboard(response.data);
+    return response.data;
+  };
+
+  const fetchMeterHistory = async (meter, period = historyPeriod) => {
+    if (!meter) return;
     try {
-      const response = await api.get(`/monitoring/meters/${meter.meter_number}/history?provider_code=${meter.provider_code}&period=${historyPeriod}`);
-      setMeterHistory(response.data);
+      const response = await api.get(
+        `/monitoring/meters/${meter.meter_number}/history?provider_code=${meter.provider_code}&period=${period}`
+      );
+      setMeterHistory({
+        ...response.data,
+        statistics: computeStatistics(response.data, period),
+      });
     } catch (error) {
       console.error("Failed to load meter history:", error);
+      setMeterHistory(null);
+    }
+  };
+
+  const handleMeterSelect = async (key) => {
+    if (!key) {
+      setSelectedMeter(null);
+      setMeterHistory(null);
+      return;
+    }
+
+    const option = meterOptions.find((m) => meterKey(m.meter_number, m.provider_code) === key);
+    if (!option) return;
+
+    setSelectingMeter(true);
+    try {
+      const isMonitored = dashboard?.meters?.some(
+        (m) => meterKey(m.meter_number, m.provider_code) === key
+      );
+
+      let data = dashboard;
+      if (!isMonitored) {
+        await api.post("/monitoring/meters/add", null, {
+          params: { meter_number: option.meter_number, provider_code: option.provider_code },
+        });
+        data = await fetchDashboard();
+        toast.success("Meter added for monitoring");
+      }
+
+      const meter =
+        data?.meters?.find((m) => meterKey(m.meter_number, m.provider_code) === key) || option;
+
+      setSelectedMeter(meter);
+      await fetchMeterHistory(meter);
+    } catch (error) {
+      console.error("Failed to select meter:", error);
+      toast.error("Could not start monitoring this meter");
+    } finally {
+      setSelectingMeter(false);
     }
   };
 
   const createAlert = async () => {
+    if (!selectedMeter) {
+      toast.error("Select a meter first");
+      return;
+    }
     try {
       await api.post("/monitoring/alerts", {
         meter_number: selectedMeter.meter_number,
@@ -58,7 +164,7 @@ export default function RealTimeMonitoringPage() {
       });
       toast.success("Alert created successfully");
       setShowAddAlert(false);
-      fetchDashboard();
+      await fetchDashboard();
     } catch (error) {
       toast.error("Failed to create alert");
     }
@@ -74,12 +180,44 @@ export default function RealTimeMonitoringPage() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6" data-testid="monitoring-dashboard">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-2xl font-bold">Real-Time Monitoring</h1>
-          <p className="text-muted-foreground">Track your electricity and water usage in real-time</p>
+      <div>
+        <h1 className="text-2xl font-bold">Real-Time Monitoring</h1>
+        <p className="text-muted-foreground">Choose a meter to track usage, balance, and alerts</p>
+      </div>
+
+      {/* Meter selector */}
+      <div className="bg-card border border-border/50 rounded-xl p-4">
+        <label htmlFor="monitor-meter-select" className="block text-sm font-medium mb-2">
+          Meter to monitor
+        </label>
+        <div className="relative">
+          <select
+            id="monitor-meter-select"
+            value={selectedMeterKey}
+            onChange={(e) => handleMeterSelect(e.target.value)}
+            disabled={selectingMeter || meterOptions.length === 0}
+            className="w-full appearance-none p-3 pr-10 bg-background border border-border/50 rounded-lg focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500"
+            data-testid="monitor-meter-select"
+          >
+            <option value="">
+              {meterOptions.length === 0 ? "No meters available — save a meter in Buy Token first" : "Select a meter…"}
+            </option>
+            {meterOptions.map((m) => {
+              const key = meterKey(m.meter_number, m.provider_code);
+              return (
+                <option key={key} value={key}>
+                  {m.label} ({m.provider_code})
+                </option>
+              );
+            })}
+          </select>
+          <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
         </div>
+        {selectingMeter && (
+          <p className="text-xs text-muted-foreground mt-2 flex items-center gap-2">
+            <Loader2 className="w-3 h-3 animate-spin" /> Setting up monitoring…
+          </p>
+        )}
       </div>
 
       {/* Summary Cards */}
@@ -90,7 +228,7 @@ export default function RealTimeMonitoringPage() {
               <Gauge className="w-5 h-5 text-emerald-500" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">Total Meters</p>
+              <p className="text-sm text-muted-foreground">Monitored Meters</p>
               <p className="text-xl font-bold">{dashboard?.summary?.total_meters || 0}</p>
             </div>
           </div>
@@ -101,8 +239,8 @@ export default function RealTimeMonitoringPage() {
               <Wallet className="w-5 h-5 text-blue-500" />
             </div>
             <div>
-              <p className="text-sm text-muted-foreground">Total Balance</p>
-              <p className="text-xl font-bold">MWK {(dashboard?.summary?.total_balance || 0).toLocaleString()}</p>
+              <p className="text-sm text-muted-foreground">Total Balance (units)</p>
+              <p className="text-xl font-bold">{(dashboard?.summary?.total_balance_units || 0).toLocaleString()}</p>
             </div>
           </div>
         </div>
@@ -130,116 +268,92 @@ export default function RealTimeMonitoringPage() {
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Meter List */}
-        <div className="bg-card border border-border/50 rounded-xl p-4">
-          <h2 className="font-semibold mb-4">Your Meters</h2>
-          <div className="space-y-3">
-            {dashboard?.meters?.length === 0 ? (
-              <p className="text-muted-foreground text-sm">No meters being monitored. Add meters from your transaction history.</p>
-            ) : (
-              dashboard?.meters?.map((meter) => (
-                <div key={`${meter.meter_number}_${meter.provider_code}`}
-                  onClick={() => { setSelectedMeter(meter); fetchMeterHistory(meter); }}
-                  className={`p-3 rounded-lg border cursor-pointer transition-all ${selectedMeter?.meter_number === meter.meter_number ? "border-emerald-500 bg-emerald-500/10" : "border-border/50 hover:bg-muted/50"}`}
-                  data-testid={`monitor-meter-${meter.meter_number}`}>
-                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-lg ${meter.provider_code.toLowerCase().includes("escom") ? "bg-yellow-500/10" : "bg-blue-500/10"}`}>
-                      {meter.provider_code.toLowerCase().includes("escom") ? <Zap className="w-4 h-4 text-yellow-500" /> : <Droplets className="w-4 h-4 text-blue-500" />}
-                    </div>
-                    <div className="flex-1">
-                      <p className="font-medium text-sm">{meter.meter_number}</p>
-                      <p className="text-xs text-muted-foreground">{meter.provider_code}</p>
-                    </div>
-                    {(meter.balance_units || 0) < 50 && (
-                      <AlertTriangle className="w-4 h-4 text-orange-500" />
-                    )}
-                  </div>
-                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                    <div>
-                      <p className="text-muted-foreground">Balance</p>
-                      <p className="font-medium">{meter.balance_units?.toFixed(1) || "N/A"} units</p>
-                    </div>
-                    <div>
-                      <p className="text-muted-foreground">Est. Days</p>
-                      <p className="font-medium">{meter.estimated_days_remaining || "N/A"}</p>
-                    </div>
-                  </div>
+      {/* Meter details */}
+      <div className="space-y-4">
+        {selectedMeter ? (
+          <>
+            <div className="bg-card border border-border/50 rounded-xl p-4">
+              <div className="flex items-center gap-3 mb-4">
+                <div className={`p-2 rounded-lg ${selectedMeter.provider_code?.toLowerCase().includes("escom") ? "bg-yellow-500/10" : "bg-blue-500/10"}`}>
+                  {selectedMeter.provider_code?.toLowerCase().includes("escom")
+                    ? <Zap className="w-5 h-5 text-yellow-500" />
+                    : <Droplets className="w-5 h-5 text-blue-500" />}
                 </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Meter Details */}
-        <div className="lg:col-span-2 space-y-4">
-          {selectedMeter ? (
-            <>
-              {/* Usage Stats */}
-              <div className="bg-card border border-border/50 rounded-xl p-4">
-                <div className="flex justify-between items-center mb-4">
-                  <h2 className="font-semibold">Usage Statistics</h2>
-                  <div className="flex gap-2">
-                    {["week", "month", "year"].map((period) => (
-                      <button key={period} onClick={() => { setHistoryPeriod(period); fetchMeterHistory(selectedMeter); }}
-                        className={`px-3 py-1 text-sm rounded-lg transition-all ${historyPeriod === period ? "bg-emerald-500 text-white" : "bg-muted hover:bg-muted/80"}`}>
-                        {period.charAt(0).toUpperCase() + period.slice(1)}
-                      </button>
-                    ))}
-                  </div>
+                <div>
+                  <p className="font-semibold">{selectedMeter.meter_number}</p>
+                  <p className="text-sm text-muted-foreground">{selectedMeter.provider_code}</p>
                 </div>
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="text-center p-3 bg-muted/30 rounded-lg">
-                    <p className="text-2xl font-bold text-emerald-500">{meterHistory?.statistics?.total_units_consumed?.toFixed(1) || 0}</p>
-                    <p className="text-xs text-muted-foreground">Units Consumed</p>
-                  </div>
-                  <div className="text-center p-3 bg-muted/30 rounded-lg">
-                    <p className="text-2xl font-bold text-blue-500">{meterHistory?.statistics?.average_daily_usage?.toFixed(1) || 0}</p>
-                    <p className="text-xs text-muted-foreground">Daily Average</p>
-                  </div>
-                  <div className="text-center p-3 bg-muted/30 rounded-lg">
-                    <p className="text-2xl font-bold text-purple-500">{meterHistory?.statistics?.reading_count || 0}</p>
-                    <p className="text-xs text-muted-foreground">Readings</p>
-                  </div>
+                <div className="ml-auto text-right text-sm">
+                  <p className="text-muted-foreground">Balance</p>
+                  <p className="font-medium">{(selectedMeter.balance_units ?? 0).toFixed(1)} units</p>
                 </div>
               </div>
 
-              {/* Alerts Section */}
-              <div className="bg-card border border-border/50 rounded-xl p-4">
-                <div className="flex justify-between items-center mb-4">
-                  <h2 className="font-semibold">Alerts</h2>
-                  <button onClick={() => setShowAddAlert(true)} className="flex items-center gap-1 text-sm text-emerald-500 hover:text-emerald-400">
-                    <Plus className="w-4 h-4" /> Add Alert
-                  </button>
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="font-semibold">Usage Statistics</h2>
+                <div className="flex gap-2">
+                  {["week", "month", "year"].map((period) => (
+                    <button
+                      key={period}
+                      onClick={() => {
+                        setHistoryPeriod(period);
+                        fetchMeterHistory(selectedMeter, period);
+                      }}
+                      className={`px-3 py-1 text-sm rounded-lg transition-all ${historyPeriod === period ? "bg-emerald-500 text-white" : "bg-muted hover:bg-muted/80"}`}
+                    >
+                      {period.charAt(0).toUpperCase() + period.slice(1)}
+                    </button>
+                  ))}
                 </div>
-                {dashboard?.alerts?.filter(a => a.meter_number === selectedMeter.meter_number).length === 0 ? (
-                  <p className="text-muted-foreground text-sm">No alerts configured for this meter</p>
-                ) : (
-                  <div className="space-y-2">
-                    {dashboard?.alerts?.filter(a => a.meter_number === selectedMeter.meter_number).map((alert) => (
-                      <div key={alert.id} className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
-                        <div className="flex items-center gap-2">
-                          {alert.alert_type === "low_balance" ? <AlertTriangle className="w-4 h-4 text-orange-500" /> : <TrendingUp className="w-4 h-4 text-red-500" />}
-                          <span className="text-sm">{alert.alert_type === "low_balance" ? "Low Balance" : "High Usage"} Alert</span>
-                        </div>
-                        <span className="text-sm text-muted-foreground">Threshold: {alert.threshold}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
-            </>
-          ) : (
-            <div className="bg-card border border-border/50 rounded-xl p-8 text-center">
-              <Gauge className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-              <p className="text-muted-foreground">Select a meter to view details</p>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="text-center p-3 bg-muted/30 rounded-lg">
+                  <p className="text-2xl font-bold text-emerald-500">{meterHistory?.statistics?.total_units_consumed?.toFixed(1) || 0}</p>
+                  <p className="text-xs text-muted-foreground">Units Consumed</p>
+                </div>
+                <div className="text-center p-3 bg-muted/30 rounded-lg">
+                  <p className="text-2xl font-bold text-blue-500">{meterHistory?.statistics?.average_daily_usage?.toFixed(1) || 0}</p>
+                  <p className="text-xs text-muted-foreground">Daily Average</p>
+                </div>
+                <div className="text-center p-3 bg-muted/30 rounded-lg">
+                  <p className="text-2xl font-bold text-purple-500">{meterHistory?.statistics?.reading_count || 0}</p>
+                  <p className="text-xs text-muted-foreground">Readings</p>
+                </div>
+              </div>
             </div>
-          )}
-        </div>
+
+            <div className="bg-card border border-border/50 rounded-xl p-4">
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="font-semibold">Alerts</h2>
+                <button onClick={() => setShowAddAlert(true)} className="flex items-center gap-1 text-sm text-emerald-500 hover:text-emerald-400">
+                  <Plus className="w-4 h-4" /> Add Alert
+                </button>
+              </div>
+              {dashboard?.alerts?.filter((a) => a.meter_number === selectedMeter.meter_number).length === 0 ? (
+                <p className="text-muted-foreground text-sm">No alerts configured for this meter</p>
+              ) : (
+                <div className="space-y-2">
+                  {dashboard?.alerts?.filter((a) => a.meter_number === selectedMeter.meter_number).map((alert) => (
+                    <div key={alert.id} className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
+                      <div className="flex items-center gap-2">
+                        {alert.alert_type === "low_balance" ? <AlertTriangle className="w-4 h-4 text-orange-500" /> : <TrendingUp className="w-4 h-4 text-red-500" />}
+                        <span className="text-sm">{alert.alert_type === "low_balance" ? "Low Balance" : "High Usage"} Alert</span>
+                      </div>
+                      <span className="text-sm text-muted-foreground">Threshold: {alert.threshold}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="bg-card border border-border/50 rounded-xl p-8 text-center">
+            <Gauge className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
+            <p className="text-muted-foreground">Select a meter above to view usage and alerts</p>
+          </div>
+        )}
       </div>
 
-      {/* Add Alert Modal */}
       <AnimatePresence>
         {showAddAlert && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">

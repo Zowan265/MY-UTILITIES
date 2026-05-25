@@ -73,7 +73,7 @@ class _InsightsTabState extends State<InsightsTab> {
                   gradient: LinearGradient(
                     colors: [
                       AppColors.primary,
-                      AppColors.primary.withOpacity(0.7),
+                      AppColors.primary.withValues(alpha: 0.7),
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -234,10 +234,10 @@ class _InsightsTabState extends State<InsightsTab> {
                   margin: const EdgeInsets.only(bottom: 12),
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: _getTipColor(tip['type']).withOpacity(0.1),
+                    color: _getTipColor(tip['type']).withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: _getTipColor(tip['type']).withOpacity(0.3),
+                      color: _getTipColor(tip['type']).withValues(alpha: 0.3),
                     ),
                   ),
                   child: Row(
@@ -273,7 +273,7 @@ class _InsightsTabState extends State<InsightsTab> {
                       ),
                     ],
                   ),
-                )).toList(),
+                )),
               ],
             ],
           ),

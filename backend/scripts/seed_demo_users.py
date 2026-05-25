@@ -17,7 +17,7 @@ DEMO_USERS = [
     {
         "id": "demo-admin-001",
         "phone": "+265984664723",
-        "email": "admin@myutilities.mw",
+        "email": "info.utilities.mw@gmail.com",
         "full_name": "Bilal Luwemba",
         "pin_hash": "$2b$12$lkIuP.B1PbC4faB4dBZiU.oPgirPbmGnlR.gJQI2jeh13Wf.QGq36",  # PIN: 7575
         "is_admin": True,
@@ -28,7 +28,7 @@ DEMO_USERS = [
         "phone": "+265888123456",
         "email": "john@example.com",
         "full_name": "John Doe",
-        "pin_hash": "$2b$12$lkIuP.B1PbC4faB4dBZiU.oPgirPbmGnlR.gJQI2jeh13Wf.QGq36",  # PIN: 7575
+        "pin_hash": "$2b$12$fj7lCw0ziiZswEDl6N7KXuzM2lFsseWgIwmi9FGq/8yKxus1L4vo.",  # PIN: 1234
         "is_admin": False,
         "is_verified": True,
     },
@@ -48,7 +48,7 @@ async def main() -> None:
         print(f"Seeded user: {user['full_name']} ({label})")
 
     client.close()
-    print("Done. Demo login: 0984664723 / PIN 7575 (admin), 0988123456 / PIN 7575 (user)")
+    print("Done. Demo login: 0984664723 / PIN 7575 (admin), 0888123456 / PIN 1234 (user)")
 
 
 if __name__ == "__main__":

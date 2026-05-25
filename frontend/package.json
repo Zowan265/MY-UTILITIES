@@ -60,7 +60,9 @@
   "scripts": {
     "start": "craco start",
     "build": "craco build",
-    "test": "craco test"
+    "test": "craco test",
+    "preview": "npx serve -s build -l 3000",
+    "preview:local": "npx serve -s build -l 80 --config serve.json"
   },
   "browserslist": {
     "production": [

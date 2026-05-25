@@ -1,9 +1,42 @@
 /**
  * Central API configuration for utilities.mw
+ * Runtime: when the SPA is on http://localhost (port 80), API uses same-origin /api (nginx proxy).
  */
-const backendUrl = process.env.REACT_APP_BACKEND_URL;
 
-if (process.env.NODE_ENV === 'production' && !backendUrl) {
+function resolveBackendUrl() {
+  if (typeof window !== 'undefined' && window.location) {
+    const { hostname, port, protocol, origin } = window.location;
+    const effectivePort = port || (protocol === 'https:' ? '443' : '80');
+    // SPA + API on one host (nginx, Docker, or serve on :80)
+    if (
+      effectivePort === '80' ||
+      effectivePort === '443' ||
+      port === ''
+    ) {
+      return origin;
+    }
+    // CRA dev server
+    if (port === '3000' || port === '3001') {
+      if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+        return `${protocol}//${hostname}:8001`;
+      }
+      return 'http://localhost:8001';
+    }
+  }
+
+  const fromEnv = process.env.REACT_APP_BACKEND_URL?.trim().replace(/\/$/, '');
+  if (fromEnv) return fromEnv;
+
+  if (process.env.NODE_ENV !== 'production') {
+    return 'http://localhost:8001';
+  }
+
+  return undefined;
+}
+
+const backendUrl = resolveBackendUrl();
+
+if (process.env.NODE_ENV === 'production' && !backendUrl && typeof window === 'undefined') {
   throw new Error(
     'REACT_APP_BACKEND_URL is required for production builds. ' +
     'Example: REACT_APP_BACKEND_URL=https://utilities.mw npm run build'
@@ -12,8 +45,17 @@ if (process.env.NODE_ENV === 'production' && !backendUrl) {
 
 export const BACKEND_URL = backendUrl || 'http://localhost:8001';
 export const API_URL = `${BACKEND_URL}/api`;
-export const SITE_URL = 'https://utilities.mw';
+export const SITE_URL =
+  process.env.REACT_APP_SITE_URL || 'https://utilities.mw';
+export const SITE_NAME = process.env.REACT_APP_SITE_NAME || 'Utilities MW';
+export const CONTACT_EMAIL =
+  process.env.REACT_APP_CONTACT_EMAIL || 'info.utilities.mw@gmail.com';
 
 export const ALLOW_DEV_OTP =
   process.env.REACT_APP_ALLOW_DEV_OTP === 'true' ||
   process.env.NODE_ENV !== 'production';
+
+/** Call before API requests if the page may have been opened on a new port (rare). */
+export function getApiUrl() {
+  return `${resolveBackendUrl() || BACKEND_URL}/api`;
+}

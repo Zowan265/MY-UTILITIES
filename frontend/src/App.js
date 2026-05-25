@@ -26,12 +26,9 @@ import {
   ProfilePage,
   SavedAccountsPage,
   AdminDashboard,
-  WalletPage,
-  RewardsPage,
   QRCodePage,
   InsightsPage,
   BuyTokenPage,
-  MeterDashboardPage,
   SubscriptionDashboardPage,
   RealTimeMonitoringPage,
   OrganizationDashboardPage,
@@ -148,16 +145,7 @@ function App() {
                     </ProtectedRoute>
                   }
                 />
-                <Route
-                  path="/meters"
-                  element={
-                    <ProtectedRoute>
-                      <Layout>
-                        <MeterDashboardPage />
-                      </Layout>
-                    </ProtectedRoute>
-                  }
-                />
+                <Route path="/meters" element={<Navigate to="/monitoring" replace />} />
                 <Route
                   path="/subscriptions"
                   element={
@@ -204,26 +192,6 @@ function App() {
                     <ProtectedRoute>
                       <Layout>
                         <ProfilePage />
-                      </Layout>
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/wallet"
-                  element={
-                    <ProtectedRoute>
-                      <Layout>
-                        <WalletPage />
-                      </Layout>
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/rewards"
-                  element={
-                    <ProtectedRoute>
-                      <Layout>
-                        <RewardsPage />
                       </Layout>
                     </ProtectedRoute>
                   }

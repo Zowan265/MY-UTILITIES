@@ -1,4 +1,5 @@
 import React from 'react';
+import { CONTACT_EMAIL, SITE_URL } from '../config';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Zap, Droplets, Tv, Receipt, Shield, Clock, Smartphone, Bell, FileText, ChevronRight, Play, Users, TrendingUp, Check } from 'lucide-react';
@@ -305,6 +306,16 @@ const LandingPage = () => {
               <p className="text-gray-400 text-sm">
                 <span className="mr-2">📞</span> +265 984 664 723
               </p>
+              <p className="text-gray-400 text-sm mt-2">
+                <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">
+                  {CONTACT_EMAIL}
+                </a>
+              </p>
+              <p className="text-gray-400 text-sm mt-1">
+                <a href={SITE_URL} className="hover:text-white transition-colors" target="_blank" rel="noopener noreferrer">
+                  {SITE_URL.replace(/^https?:\/\//, '')}
+                </a>
+              </p>
             </div>
             <div>
               <h4 className="font-bold mb-4">Services</h4>
@@ -319,7 +330,11 @@ const LandingPage = () => {
               <h4 className="font-bold mb-4">Company</h4>
               <ul className="space-y-2 text-gray-400 text-sm">
                 <li><a href="#" className="hover:text-white transition-colors">About Us</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">Contact</a></li>
+                <li>
+                  <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">
+                    {CONTACT_EMAIL}
+                  </a>
+                </li>
                 <li><a href="#" className="hover:text-white transition-colors">Careers</a></li>
                 <li><a href="#" className="hover:text-white transition-colors">Press</a></li>
               </ul>

@@ -174,7 +174,7 @@ async def get_saving_tips(current_user: dict = Depends(get_current_user)):
         tips.append({"category": "water", "tip": "Fix any leaking taps and collect rainwater for gardening.", "potential_savings": "Up to 15% reduction", "icon": "💧"})
     if spending.get("tv", {}).get("count", 0) > 1:
         tips.append({"category": "tv", "tip": "You have multiple TV subscriptions. Consider consolidating.", "potential_savings": "Save by choosing one", "icon": "📺"})
-    tips.append({"category": "general", "tip": "Use wallet payments to earn 2% rewards on every transaction!", "potential_savings": "Earn points", "icon": "🎁"})
+    tips.append({"category": "general", "tip": "Pay from your wallet for faster repeat purchases on saved meters.", "potential_savings": "Save time", "icon": "⚡"})
     tips.append({"category": "general", "tip": "Set up scheduled payments to never miss a due date.", "potential_savings": "Avoid late fees", "icon": "⏰"})
     return tips
 

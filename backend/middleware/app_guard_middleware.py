@@ -12,6 +12,9 @@ class AppGuardMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         if not APP_GUARD_ENABLED:
             return await call_next(request)
+        # Browsers send OPTIONS before cross-origin admin calls; do not require unlock on preflight.
+        if request.method == "OPTIONS":
+            return await call_next(request)
         try:
             require_app_unlock(request)
         except Exception as exc:

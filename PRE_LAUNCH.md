@@ -51,7 +51,7 @@ Live keys are in gitignored `.env`. See **[docs/PAYCHANGU_SETUP.md](docs/PAYCHAN
 
 Configured in **gitignored** `backend/.env` and root `.env`:
 
-- **Account:** `info.utilities.mw@gmail.com`
+- **Email (all platforms):** `info.utilities.mw@gmail.com` — OTP, receipts, website contact, PayChangu (`SMTP_USER`, `SENDER_EMAIL`, `BUSINESS_EMAIL`, `REACT_APP_CONTACT_EMAIL`)
 - **Server:** Gmail (`smtp.gmail.com:587`) with Google App Password
 
 OTP and payment emails send from this address. `ALLOW_DEV_OTP=false` so codes are not returned in API responses.

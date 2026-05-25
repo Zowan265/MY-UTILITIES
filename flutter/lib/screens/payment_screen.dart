@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -30,7 +32,7 @@ class PaymentScreen extends StatefulWidget {
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
 
-class _PaymentScreenState extends State<PaymentScreen> {
+class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserver {
   bool _loading = false;
   bool _paymentInitiated = false;
   bool _paymentExpired = false;
@@ -38,11 +40,44 @@ class _PaymentScreenState extends State<PaymentScreen> {
   String? _token;
   String? _status;
   String? _error;
+  String? _fulfillmentError;
+  Timer? _pollTimer;
+  bool _checkoutOpened = false;
+  int _pollAttempts = 0;
+
+  bool get _isPaid =>
+      _status == 'success' || _status == 'completed';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initiatePayment();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _paymentInitiated && !_isPaid) {
+      _syncPayment(silent: true);
+    }
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_isPaid || _paymentExpired || _pollAttempts >= 20) {
+        _pollTimer?.cancel();
+        return;
+      }
+      _syncPayment(silent: true);
+    });
   }
 
   Future<void> _initiatePayment() async {
@@ -50,39 +85,46 @@ class _PaymentScreenState extends State<PaymentScreen> {
 
     final result = await ApiService.initiatePayment(widget.transaction.id);
 
-    if (mounted) {
-      setState(() {
-        _loading = false;
-        if (result['success'] == true) {
-          _paymentInitiated = true;
-          _checkoutUrl = result['checkoutUrl'];
-          _status = result['status'];
-          _token = result['token'];
-        } else {
-          _error = result['error'];
+    if (!mounted) return;
+
+    setState(() {
+      _loading = false;
+      if (result['success'] == true) {
+        _paymentInitiated = true;
+        _checkoutUrl = result['checkoutUrl'] as String?;
+        _status = result['status'] as String? ?? 'pending';
+        _token = result['token'] as String?;
+        if (_token != null && _token!.isNotEmpty) {
+          _status = 'success';
         }
-      });
+      } else {
+        _error = result['error'] as String? ?? 'Payment failed';
+      }
+    });
+
+    if (_isPaid) return;
+
+    if (_checkoutUrl != null && _checkoutUrl!.isNotEmpty) {
+      _startPolling();
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openPaymentLink(auto: true));
     }
   }
 
-  Future<void> _openPaymentLink() async {
-    if (_checkoutUrl == null) return;
+  Future<void> _openPaymentLink({bool auto = false}) async {
+    if (_checkoutUrl == null || _checkoutUrl!.isEmpty) return;
+    if (auto && _checkoutOpened) return;
+    _checkoutOpened = true;
 
     final uri = Uri.parse(_checkoutUrl!);
-    
+
     try {
-      // Try to launch in external browser (works on both iOS and Android)
       final launched = await launchUrl(
         uri,
         mode: LaunchMode.externalApplication,
       );
 
       if (!launched) {
-        // Fallback to in-app browser
-        await launchUrl(
-          uri,
-          mode: LaunchMode.inAppBrowserView,
-        );
+        await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
       }
     } catch (e) {
       if (mounted) {
@@ -96,32 +138,64 @@ class _PaymentScreenState extends State<PaymentScreen> {
     }
   }
 
-  Future<void> _checkPaymentStatus() async {
-    setState(() => _loading = true);
+  Future<void> _syncPayment({bool silent = false}) async {
+    if (!silent) setState(() => _loading = true);
+    _pollAttempts++;
 
-    final result = await ApiService.getPaymentStatus(widget.transaction.id);
+    var result = await ApiService.syncPaymentByTransactionId(
+      widget.transaction.id,
+    );
 
-    if (mounted) {
-      setState(() {
-        _loading = false;
-        _status = result['status'];
-        if (result['token'] != null) {
-          _token = result['token'];
-        }
-      });
+    if (result['error'] == null &&
+        (result['status'] == 'pending' ||
+            result['status'] == 'processing' ||
+            result['status'] == 'fulfillment_failed') &&
+        _pollAttempts >= 2) {
+      final verified = await ApiService.verifyPayment(widget.transaction.id);
+      final tx = verified['transaction'] as Map<String, dynamic>?;
+      if (tx != null) result = Map<String, dynamic>.from(tx);
+    }
 
-      if (_status == 'completed') {
-        _showSuccessDialog();
-      } else if (_status == 'failed') {
+    if (result['status'] == 'fulfillment_failed' && _pollAttempts >= 2) {
+      final retry = await ApiService.retryPaymentFulfillment(
+        widget.transaction.id,
+      );
+      final tx = retry['transaction'] as Map<String, dynamic>?;
+      if (tx != null) result = Map<String, dynamic>.from(tx);
+    }
+
+    if (!mounted) return;
+
+    final status = result['status']?.toString();
+    final token = result['token']?.toString();
+
+    setState(() {
+      if (!silent) _loading = false;
+      if (status != null) _status = status;
+      if (token != null && token.isNotEmpty) _token = token;
+      _fulfillmentError = result['fulfillment_error']?.toString();
+    });
+
+    if (_isPaid && _token != null && _token!.isNotEmpty) {
+      _pollTimer?.cancel();
+      _showSuccessDialog();
+      return;
+    }
+
+    if (status == 'failed' || status == 'expired') {
+      _pollTimer?.cancel();
+      if (!silent) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Payment failed. Please try again.'),
+            content: Text('Payment failed or expired. Please try again.'),
             backgroundColor: AppColors.error,
           ),
         );
       }
     }
   }
+
+  Future<void> _checkPaymentStatus() => _syncPayment();
 
   void _onPaymentExpire() {
     setState(() => _paymentExpired = true);
@@ -215,12 +289,14 @@ class _PaymentScreenState extends State<PaymentScreen> {
                         const SizedBox(width: 8),
                         TextButton.icon(
                           onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
                             final url = ApiService.getReceiptUrl(widget.transaction.id);
                             final uri = Uri.parse(url);
                             if (await canLaunchUrl(uri)) {
                               await launchUrl(uri, mode: LaunchMode.externalApplication);
                             } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              if (!mounted) return;
+                              messenger.showSnackBar(
                                 const SnackBar(content: Text('Could not open PDF')),
                               );
                             }
@@ -336,7 +412,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Countdown Timer
-          if (!_paymentExpired && _status != 'completed')
+          if (!_paymentExpired && !_isPaid)
             Container(
               padding: const EdgeInsets.all(16),
               margin: const EdgeInsets.only(bottom: 16),
@@ -445,7 +521,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             ),
           ]
           // Success State
-          else if (_status == 'completed') ...[
+          else if (_isPaid) ...[
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -512,6 +588,37 @@ class _PaymentScreenState extends State<PaymentScreen> {
               child: const Text('Back to Home'),
             ),
           ]
+          else if (_status == 'processing' || _status == 'fulfillment_failed') ...[
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withAlpha(26),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  const Icon(Icons.hourglass_top, color: AppColors.warning),
+                  const SizedBox(height: 8),
+                  Text(
+                    _status == 'processing'
+                        ? 'Payment confirmed — issuing your token…'
+                        : 'Payment received — retrying token delivery…',
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_fulfillmentError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(_fulfillmentError!, style: const TextStyle(fontSize: 12)),
+                  ],
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: _loading ? null : _checkPaymentStatus,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Refresh status'),
+                  ),
+                ],
+              ),
+            ),
+          ]
           // Payment Actions
           else ...[
             // Pay with PayChangu Button
@@ -557,10 +664,10 @@ class _PaymentScreenState extends State<PaymentScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  const Row(
                     children: [
                       Icon(Icons.info_outline, color: AppColors.info),
-                      const SizedBox(width: 8),
+                      SizedBox(width: 8),
                       Text(
                         'Payment Instructions',
                         style: TextStyle(
@@ -573,8 +680,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   const SizedBox(height: 12),
                   _instructionStep('1', 'Tap "Pay with PayChangu" to open the payment page'),
                   _instructionStep('2', 'Complete your payment using Mobile Money or Card'),
-                  _instructionStep('3', 'Return here and tap "Check Payment Status"'),
-                  _instructionStep('4', 'Your token will appear once payment is confirmed'),
+                  _instructionStep('3', 'Return to this app — your token loads automatically'),
+                  _instructionStep('4', 'Or tap "Check Payment Status" if the token is not shown yet'),
                 ],
               ),
             ),
@@ -628,7 +735,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
             child: Center(
               child: Text(
                 number,
-                style: TextStyle(
+                style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   color: AppColors.info,
                   fontSize: 12,

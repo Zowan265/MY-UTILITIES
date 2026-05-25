@@ -13,11 +13,35 @@ load_dotenv(ROOT_DIR / '.env')
 ENV = os.environ.get('ENV', os.environ.get('NODE_ENV', 'development')).lower()
 IS_PRODUCTION = ENV in ('production', 'prod')
 
-# Site (utilities.mw)
+# Site (utilities.mw) — public URL; business email matches PayChangu merchant profile
 SITE_DOMAIN = os.environ.get('SITE_DOMAIN', 'utilities.mw')
+SITE_DISPLAY_NAME = os.environ.get('SITE_DISPLAY_NAME', 'Utilities MW')
+BUSINESS_EMAIL = os.environ.get(
+    'BUSINESS_EMAIL', 'info.utilities.mw@gmail.com'
+).strip().lower()
 DEFAULT_SITE_URL = f"https://{SITE_DOMAIN}"
-FRONTEND_URL = os.environ.get('FRONTEND_URL', DEFAULT_SITE_URL).rstrip('/')
-BACKEND_URL = os.environ.get('BACKEND_URL', DEFAULT_SITE_URL).rstrip('/')
+
+
+def _normalize_url(url: str, *, dev_default_port: str | None = None) -> str:
+    """Fix common local misconfig (http://localhost without port)."""
+    u = (url or "").strip().rstrip("/")
+    if not u:
+        return u
+    if not IS_PRODUCTION and dev_default_port:
+        bare = u.replace("https://", "http://")
+        if bare in ("http://localhost", "http://127.0.0.1"):
+            return f"{bare}:{dev_default_port}"
+    return u
+
+
+FRONTEND_URL = _normalize_url(
+    os.environ.get('FRONTEND_URL', DEFAULT_SITE_URL if IS_PRODUCTION else 'http://localhost:3000'),
+    dev_default_port="3000",
+)
+BACKEND_URL = _normalize_url(
+    os.environ.get('BACKEND_URL', FRONTEND_URL if not IS_PRODUCTION else DEFAULT_SITE_URL),
+    dev_default_port="8001",
+)
 
 # JWT Config
 _DEFAULT_JWT_SECRETS = {
@@ -67,7 +91,7 @@ SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
 SMTP_PORT = int(os.environ.get('SMTP_PORT', '587'))
 SMTP_USER = os.environ.get('SMTP_USER', '').strip()
 SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '').strip()
-SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'info.utilities.mw@gmail.com')
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', BUSINESS_EMAIL).strip().lower()
 SENDER_NAME = os.environ.get('SENDER_NAME', 'Utilities MW')
 
 # MongoDB
@@ -109,6 +133,9 @@ def integration_status() -> dict:
         "demo_mode": DEMO_MODE,
         "frontend_url": FRONTEND_URL,
         "backend_url": BACKEND_URL,
+        "site_domain": SITE_DOMAIN,
+        "site_name": SITE_DISPLAY_NAME,
+        "business_email": BUSINESS_EMAIL,
     }
 
 

@@ -72,6 +72,19 @@ Frontend URL:
 
 
 ================================================================================
+TERMINAL 3 (OPTIONAL) — PayChangu return redirect on port 80
+================================================================================
+
+PayChangu live checkout redirects the browser to http://localhost/... (port 80),
+not :8001 or :3000. Without this, Chrome shows "Check your Internet connection".
+
+  cd /Users/silicon/Desktop/MY-UTILITIES
+  sudo python3 scripts/dev-localhost80-redirect.py
+
+Requires sudo on macOS. Forwards /api/* -> :8001 and everything else -> :3000.
+
+
+================================================================================
 QUICK COPY-PASTE (two terminals)
 ================================================================================
 
@@ -104,8 +117,19 @@ OPTIONAL — Flutter mobile app
   # iOS Simulator (backend on same Mac)
   flutter run --dart-define=USE_LOCAL_BACKEND=true
 
-  # Physical device on same Wi-Fi (replace with your Mac IP)
+  # Physical device on same Wi-Fi (replace with your Mac IP — System Settings → Network)
+  cp dart_defines.dev.example.json dart_defines.dev.json
+  # Edit LOCAL_PC_IP in dart_defines.dev.json, then:
+  flutter run --dart-define-from-file=dart_defines.dev.json
+
+  # Or inline:
   flutter run --dart-define=USE_LOCAL_BACKEND=true --dart-define=LOCAL_PC_IP=192.168.1.100
+
+  # Xcode ▶ without flutter run uses production API by default — login will fail
+  # against localhost unless you use flutter run (recommended) or add dart-defines to the scheme.
+
+  # Seed demo users (local MongoDB) before first login:
+  cd ../backend && python scripts/seed_demo_users.py
 
 Production API (no local backend):
   flutter run --dart-define=API_BASE_URL=https://utilities.mw/api --dart-define=USE_LOCAL_BACKEND=false

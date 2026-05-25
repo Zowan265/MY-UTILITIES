@@ -1,11 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:provider/provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
-import '../providers/auth_provider.dart';
-import '../services/api_service.dart';
 import '../utils/platform_utils.dart';
 import '../utils/theme.dart';
 
@@ -195,7 +191,7 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? (provider['color'] as Color).withOpacity(0.1)
+                                ? (provider['color'] as Color).withValues(alpha: 0.1)
                                 : (isDark ? AppColors.surfaceDark : Colors.white),
                             borderRadius: BorderRadius.circular(12),
                             border: Border.all(
@@ -289,7 +285,7 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
+                            color: Colors.black.withValues(alpha: 0.1),
                             blurRadius: 20,
                             offset: const Offset(0, 10),
                           ),

@@ -17,6 +17,33 @@ api.interceptors.request.use((config) => {
 
 const PAYMENT_TIMEOUT_SECONDS = 120;
 
+function validatedCustomerName(validation) {
+  if (!validation) return null;
+  const candidates = [
+    validation.customer_name,
+    validation.data?.customer_name,
+    validation.data?.account_name,
+    validation.data?.account_holder,
+    validation.data?.account_holder_name,
+    validation.data?.holder_name,
+    validation.data?.name,
+    validation.data?.full_name,
+    validation.data?.subscriber_name,
+    validation.data?.meter_owner,
+    validation.data?.details,
+  ];
+  for (const value of candidates) {
+    if (value != null && String(value).trim()) return String(value).trim();
+  }
+  return null;
+}
+
+function holderLabel(provider) {
+  if (provider?.type === "electricity") return "Meter holder";
+  if (provider?.type === "water") return "Account holder";
+  return "Account holder";
+}
+
 const CountdownTimer = ({ seconds, onExpire, label }) => {
   const [timeLeft, setTimeLeft] = useState(seconds);
   useEffect(() => {
@@ -46,7 +73,14 @@ export default function BuyTokenPage() {
   const [processing, setProcessing] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
-  const [formData, setFormData] = useState({ account_number: "", amount: "", location: null, useGPS: false, package: null });
+  const [formData, setFormData] = useState({
+    account_number: "",
+    amount: "",
+    location: null,
+    useGPS: false,
+    package: null,
+    customer_name: null,
+  });
   const [transaction, setTransaction] = useState(null);
   const navigate = useNavigate();
 
@@ -100,11 +134,15 @@ export default function BuyTokenPage() {
     const billerId = billerMapping[selectedProvider.code];
     if (!billerId) return { success: true, skipped: true };
     try {
-      const response = await api.post("/paychangu/validate", {
-        biller_id: billerId,
-        account_number: formData.account_number,
-        amount: parseFloat(formData.amount) || undefined
-      });
+      const response = await api.post(
+        "/paychangu/validate",
+        {
+          biller_id: billerId,
+          account_number: formData.account_number,
+          amount: parseFloat(formData.amount) || undefined,
+        },
+        { timeout: 120000 }
+      );
       return response.data;
     } catch (error) {
       return { success: false, message: error.response?.data?.detail || "Validation failed" };
@@ -126,8 +164,16 @@ export default function BuyTokenPage() {
           toast.error(validation.message || "Account validation failed");
           return;
         }
-        if (validation.valid && validation.data?.customer_name) {
-          toast.success(`Account verified: ${validation.data.customer_name}`);
+        const holderName = validatedCustomerName(validation);
+        if (holderName) {
+          setFormData((prev) => ({ ...prev, customer_name: holderName }));
+        }
+        if (validation.validation_degraded) {
+          toast.warning(validation.message || "PayChangu validation timed out — you can still continue.");
+        } else if (validation.valid && holderName) {
+          toast.success(`Account verified: ${holderName}`);
+        } else if (validation.valid) {
+          toast.success("Account verified with PayChangu");
         }
       }
     }
@@ -137,15 +183,21 @@ export default function BuyTokenPage() {
   const handleConfirmPayment = async () => {
     setProcessing(true);
     try {
+      const holderName =
+        formData.customer_name || validatedCustomerName(validationResult);
       const txRes = await api.post("/transactions", {
         provider_code: selectedProvider.code,
         account_number: formData.account_number,
         amount: parseFloat(formData.amount),
         location: formData.location,
         package_name: formData.package?.name || null,
+        ...(holderName ? { customer_name: holderName } : {}),
       });
       const payRes = await api.post(`/payments/initiate?transaction_id=${txRes.data.id}`);
       if (payRes.data.payment_url) {
+        if (txRes.data.reference) {
+          sessionStorage.setItem("pending_payment_ref", txRes.data.reference);
+        }
         toast.success("Redirecting to payment...");
         window.location.href = payRes.data.payment_url;
       } else if (payRes.data.success && payRes.data.transaction) {
@@ -228,7 +280,7 @@ export default function BuyTokenPage() {
       {/* Step 2: Enter Details */}
       {step === 2 && selectedProvider && (
         <div className="space-y-6">
-          <button onClick={() => { setStep(1); setSelectedProvider(null); setFormData({ account_number: "", amount: "", location: null, useGPS: false, package: null }); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+          <button onClick={() => { setStep(1); setSelectedProvider(null); setFormData({ account_number: "", amount: "", location: null, useGPS: false, package: null, customer_name: null }); setValidationResult(null); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
           <div className="flex items-center gap-4">
@@ -256,7 +308,13 @@ export default function BuyTokenPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-sm font-medium mb-2">{selectedProvider.account_label || "Meter Number"}</label>
-              <input type="text" value={formData.account_number} onChange={(e) => setFormData((prev) => ({ ...prev, account_number: e.target.value }))}
+              <input
+                type="text"
+                value={formData.account_number}
+                onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, account_number: e.target.value, customer_name: null }));
+                  setValidationResult(null);
+                }}
                 placeholder={`Enter ${(selectedProvider.account_label || "meter number").toLowerCase()}`}
                 className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="meter-input" />
             </div>
@@ -315,17 +373,33 @@ export default function BuyTokenPage() {
       {/* Step 3: Confirmation */}
       {step === 3 && (
         <div className="space-y-6">
-          <button onClick={() => { setStep(2); setValidationResult(null); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Back</button>
+          <button
+            onClick={() => {
+              setStep(2);
+              setValidationResult(null);
+              setFormData((prev) => ({ ...prev, customer_name: null }));
+            }}
+            className="flex items-center gap-2 text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="w-4 h-4" /> Back
+          </button>
           <h2 className="text-xl font-semibold">Confirm Purchase</h2>
           <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl">
             <CountdownTimer seconds={PAYMENT_TIMEOUT_SECONDS} onExpire={() => { toast.error("Payment session expired. Please try again."); setStep(2); setValidationResult(null); }} label="Complete payment within" />
           </div>
-          {validationResult?.valid && (
+          {(validationResult?.valid || formData.customer_name) && (
             <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center gap-3">
               <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center"><Check className="w-5 h-5 text-emerald-500" /></div>
               <div>
-                <p className="font-medium text-emerald-400">Account Verified</p>
-                {validationResult.data?.customer_name && <p className="text-sm text-muted-foreground">{validationResult.data.customer_name}</p>}
+                <p className="font-medium text-emerald-400">Account verified (PayChangu)</p>
+                {(formData.customer_name || validatedCustomerName(validationResult)) && (
+                  <p className="text-lg font-semibold text-foreground mt-1">
+                    {formData.customer_name || validatedCustomerName(validationResult)}
+                  </p>
+                )}
+                {validationResult?.validation_degraded && (
+                  <p className="text-xs text-amber-700 mt-1">Validation was degraded — name may be confirmed at payment.</p>
+                )}
               </div>
             </div>
           )}
@@ -338,6 +412,14 @@ export default function BuyTokenPage() {
               <span className="text-muted-foreground">{selectedProvider.account_label || "Meter Number"}</span>
               <span className="font-mono">{formData.account_number}</span>
             </div>
+            {selectedProvider.type !== "tv" && (
+              <div className="flex justify-between items-center pb-4 border-b border-border/50">
+                <span className="text-muted-foreground">{holderLabel(selectedProvider)}</span>
+                <span className="font-medium text-right max-w-[60%]">
+                  {formData.customer_name || validatedCustomerName(validationResult) || "—"}
+                </span>
+              </div>
+            )}
             {formData.package && (
               <div className="flex justify-between items-center pb-4 border-b border-border/50">
                 <span className="text-muted-foreground">Package</span>
@@ -362,7 +444,6 @@ export default function BuyTokenPage() {
               <span className="text-muted-foreground">Total</span>
               <span className="text-2xl font-bold text-primary">MWK {(parseFloat(formData.amount) * 1.04).toLocaleString()}</span>
             </div>
-            <div className="text-xs text-green-500 text-right">You'll earn {Math.floor(parseFloat(formData.amount) * 0.02)} reward points!</div>
           </div>
           <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
             {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
@@ -376,6 +457,9 @@ export default function BuyTokenPage() {
           <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto"><Check className="w-10 h-10 text-emerald-500" /></div>
           <div>
             <h2 className="text-2xl font-bold mb-2">Payment Successful!</h2>
+            {transaction.customer_name && (
+              <p className="text-muted-foreground">Account: {transaction.customer_name}</p>
+            )}
             <p className="text-muted-foreground">{selectedProvider?.type === "tv" ? "Your subscription has been renewed" : "Your token has been generated"}</p>
           </div>
           <div className="bg-gradient-to-br from-emerald-500/20 to-blue-500/20 border border-emerald-500/30 rounded-2xl p-6 space-y-4">
@@ -393,12 +477,6 @@ export default function BuyTokenPage() {
               <span className="text-muted-foreground">Reference</span>
               <span className="font-mono text-xs">{transaction.reference}</span>
             </div>
-            {transaction.points_earned > 0 && (
-              <div className="flex justify-between text-sm text-green-400">
-                <span>Points Earned</span>
-                <span>+{transaction.points_earned}</span>
-              </div>
-            )}
           </div>
           <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
             <Copy className="w-4 h-4" /> Copy Token

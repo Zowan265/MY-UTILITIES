@@ -43,6 +43,9 @@ dependencies:
   
   # URL Launcher (for PayChangu payment links)
   url_launcher: ^6.2.2
+
+  # Deep links after PayChangu checkout (myutilities://payment/callback)
+  app_links: ^6.3.3
   
   # Icons
   cupertino_icons: ^1.0.6
@@ -52,7 +55,7 @@ dependencies:
   
   # QR Code
   qr_flutter: ^4.1.0
-  mobile_scanner: ^3.5.5
+  mobile_scanner: ^6.0.0
   
   # Push Notifications
   flutter_local_notifications: ^18.0.1

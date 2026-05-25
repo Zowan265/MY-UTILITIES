@@ -160,7 +160,7 @@ class _HistoryTabState extends State<HistoryTab> {
                                     setState(() => _statusFilter = option['value']);
                                     _loadTransactions();
                                   },
-                                  selectedColor: AppColors.primary.withOpacity(0.2),
+                                  selectedColor: AppColors.primary.withValues(alpha: 0.2),
                                   labelStyle: TextStyle(
                                     color: isSelected ? AppColors.primary : null,
                                     fontWeight: isSelected ? FontWeight.w600 : null,
@@ -190,7 +190,7 @@ class _HistoryTabState extends State<HistoryTab> {
                                     setState(() => _providerFilter = option['value']);
                                     _loadTransactions();
                                   },
-                                  selectedColor: AppColors.primary.withOpacity(0.2),
+                                  selectedColor: AppColors.primary.withValues(alpha: 0.2),
                                   labelStyle: TextStyle(
                                     color: isSelected ? AppColors.primary : null,
                                     fontWeight: isSelected ? FontWeight.w600 : null,
@@ -213,7 +213,7 @@ class _HistoryTabState extends State<HistoryTab> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               width: double.infinity,
-              color: isDark ? AppColors.surfaceDark.withOpacity(0.5) : Colors.grey[100],
+              color: isDark ? AppColors.surfaceDark.withValues(alpha: 0.5) : Colors.grey[100],
               child: Text(
                 '${_transactions.length} result${_transactions.length == 1 ? '' : 's'} found',
                 style: TextStyle(
@@ -304,7 +304,7 @@ class _HistoryTabState extends State<HistoryTab> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),
@@ -324,7 +324,7 @@ class _HistoryTabState extends State<HistoryTab> {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: providerColor.withOpacity(0.1),
+                    color: providerColor.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Icon(providerIcon, color: providerColor, size: 24),
@@ -379,7 +379,7 @@ class _HistoryTabState extends State<HistoryTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                       decoration: BoxDecoration(
-                        color: statusColor.withOpacity(0.1),
+                        color: statusColor.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
@@ -442,7 +442,7 @@ class _HistoryTabState extends State<HistoryTab> {
                       width: 56,
                       height: 56,
                       decoration: BoxDecoration(
-                        color: _getProviderColor(transaction.providerCode).withOpacity(0.1),
+                        color: _getProviderColor(transaction.providerCode).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Icon(
@@ -473,7 +473,7 @@ class _HistoryTabState extends State<HistoryTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: _getStatusColor(transaction.status).withOpacity(0.1),
+                        color: _getStatusColor(transaction.status).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
@@ -507,7 +507,7 @@ class _HistoryTabState extends State<HistoryTab> {
                       const SizedBox(height: 4),
                       Text(
                         'MWK ${NumberFormat('#,###').format(transaction.amount)}',
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.bold,
                           color: AppColors.primary,

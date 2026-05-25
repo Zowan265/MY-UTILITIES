@@ -41,3 +41,5 @@ export function AppBrandLogo({ banner = false, className = '' }) {
     </div>
   );
 }
+
+export default AppBrandLogo;

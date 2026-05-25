@@ -9,9 +9,7 @@ import '../services/biometric_service.dart';
 import '../services/notification_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
-import 'admin_dashboard_screen.dart';
-import 'app_unlock_screen.dart';
-import '../services/app_unlock_service.dart';
+import '../utils/admin_navigation.dart';
 import 'login_screen.dart';
 
 class ProfileTab extends StatefulWidget {
@@ -164,18 +162,7 @@ class _ProfileTabState extends State<ProfileTab> {
               title: 'Admin Dashboard',
               subtitle: 'Users, transactions, complete pending',
               trailing: const Icon(Icons.chevron_right),
-              onTap: () async {
-                await AppUnlockService.initialize();
-                if (!context.mounted) return;
-                if (!AppUnlockService.isUnlocked) {
-                  final unlocked = await AppNavigation.push<bool>(
-                    context,
-                    const AppUnlockScreen(),
-                  );
-                  if (unlocked != true || !context.mounted) return;
-                }
-                AppNavigation.push(context, const AdminDashboardScreen());
-              },
+              onTap: () => openAdminDashboard(context),
             ),
             const SizedBox(height: 24),
           ],
@@ -199,7 +186,7 @@ class _ProfileTabState extends State<ProfileTab> {
             trailing: Switch(
               value: themeProvider.isDark,
               onChanged: (value) => themeProvider.toggleTheme(),
-              activeColor: AppColors.primary,
+              activeThumbColor: AppColors.primary,
             ),
           ),
 
@@ -214,29 +201,30 @@ class _ProfileTabState extends State<ProfileTab> {
               trailing: Switch(
                 value: _biometricEnabled,
                 onChanged: (value) async {
+                  final messenger = ScaffoldMessenger.of(context);
                   if (value) {
                     // Authenticate first before enabling
                     final authenticated = await BiometricService.authenticate(
                       reason: 'Authenticate to enable $_biometricLabel login',
                     );
+                    if (!mounted) return;
                     if (authenticated) {
                       await ApiService.setBiometricEnabled(true);
+                      if (!mounted) return;
                       setState(() => _biometricEnabled = true);
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text('$_biometricLabel login enabled'),
-                            backgroundColor: AppColors.success,
-                          ),
-                        );
-                      }
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text('$_biometricLabel login enabled'),
+                          backgroundColor: AppColors.success,
+                        ),
+                      );
                     }
                   } else {
                     await ApiService.setBiometricEnabled(false);
                     setState(() => _biometricEnabled = false);
                   }
                 },
-                activeColor: AppColors.primary,
+                activeThumbColor: AppColors.primary,
               ),
             ),
 
@@ -447,7 +435,7 @@ class _ProfileTabState extends State<ProfileTab> {
                 leading: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.1),
+                    color: AppColors.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Icon(Icons.notifications_active, color: AppColors.primary),
@@ -457,27 +445,29 @@ class _ProfileTabState extends State<ProfileTab> {
                 trailing: Switch(
                   value: _pushNotificationsEnabled,
                   onChanged: (value) async {
+                    final sheetContext = context;
+                    final messenger = ScaffoldMessenger.of(sheetContext);
                     final prefs = await SharedPreferences.getInstance();
                     await prefs.setBool('push_notifications', value);
-                    
+
                     if (value) {
                       await NotificationService().requestPermissions();
                     }
-                    
+
+                    if (!sheetContext.mounted) return;
                     setModalState(() {});
-                    setState(() => _pushNotificationsEnabled = value);
-                    
                     if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(value 
-                            ? 'Push notifications enabled' 
-                            : 'Push notifications disabled'),
-                        ),
-                      );
+                      setState(() => _pushNotificationsEnabled = value);
                     }
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(value
+                            ? 'Push notifications enabled'
+                            : 'Push notifications disabled'),
+                      ),
+                    );
                   },
-                  activeColor: AppColors.primary,
+                  activeThumbColor: AppColors.primary,
                 ),
               ),
               const SizedBox(height: 12),
@@ -485,7 +475,7 @@ class _ProfileTabState extends State<ProfileTab> {
                 leading: Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: Colors.orange.withOpacity(0.1),
+                    color: Colors.orange.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Icon(Icons.warning_amber, color: Colors.orange),
@@ -541,8 +531,8 @@ class _ProfileTabState extends State<ProfileTab> {
                   height: 40,
                   decoration: BoxDecoration(
                     color: isSelected 
-                      ? AppColors.primary.withOpacity(0.1) 
-                      : Colors.grey.withOpacity(0.1),
+                      ? AppColors.primary.withValues(alpha: 0.1) 
+                      : Colors.grey.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Center(
@@ -567,7 +557,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   );
                 },
               );
-            }).toList(),
+            }),
             const SizedBox(height: 20),
           ],
         ),
@@ -677,6 +667,7 @@ class _ProfileTabState extends State<ProfileTab> {
   }
 
   void _confirmLogout(AuthProvider authProvider) {
+    final parentContext = context;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -691,9 +682,8 @@ class _ProfileTabState extends State<ProfileTab> {
             onPressed: () async {
               Navigator.pop(context);
               await authProvider.logout();
-              if (mounted) {
-                AppNavigation.popToRootAndPush(context, const LoginScreen());
-              }
+              if (!parentContext.mounted) return;
+              AppNavigation.popToRootAndPush(parentContext, const LoginScreen());
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,

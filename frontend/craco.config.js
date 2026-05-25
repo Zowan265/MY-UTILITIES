@@ -64,6 +64,14 @@ let webpackConfig = {
 };
 
 webpackConfig.devServer = (devServerConfig) => {
+  devServerConfig.proxy = {
+    ...(devServerConfig.proxy || {}),
+    '/api': {
+      target: process.env.REACT_APP_BACKEND_URL || 'http://localhost:8001',
+      changeOrigin: true,
+    },
+  };
+
   // Add health check endpoints if enabled
   if (config.enableHealthCheck && setupHealthEndpoints && healthPluginInstance) {
     const originalSetupMiddlewares = devServerConfig.setupMiddlewares;

@@ -12,7 +12,6 @@ from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timezone
 import uuid
-import random
 import os
 from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
@@ -28,9 +27,8 @@ db = client[os.environ.get('DB_NAME', 'test_database')]
 JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"
 
-# Platform Fee Configuration
-PLATFORM_FEE_PERCENT = 4.0  # 4% fee deducted from payments
-REWARDS_PERCENT = 2.0  # 2% rewards (2 points per K1)
+from utils.fees import PLATFORM_FEE_PERCENT, calculate_platform_fee, calculate_total_with_fee
+from services.paychangu_service import fulfill_utility_purchase
 
 security = HTTPBearer(auto_error=False)
 
@@ -81,8 +79,6 @@ async def get_or_create_wallet(user_id: str):
             "user_id": user_id,
             "balance": 0.0,
             "currency": "MWK",
-            "points": 0,
-            "total_earned_points": 0,
             "auto_topup_enabled": False,
             "auto_topup_threshold": 1000,
             "auto_topup_amount": 5000,
@@ -95,7 +91,7 @@ async def get_or_create_wallet(user_id: str):
 
 async def add_wallet_transaction(user_id: str, txn_type: str, amount: float, 
                                   description: str, reference: str = None,
-                                  fee: float = 0, points_earned: int = 0):
+                                  fee: float = 0):
     """Record wallet transaction"""
     txn = {
         "id": str(uuid.uuid4()),
@@ -103,7 +99,6 @@ async def add_wallet_transaction(user_id: str, txn_type: str, amount: float,
         "type": txn_type,
         "amount": amount,
         "fee": fee,
-        "points_earned": points_earned,
         "description": description,
         "reference": reference,
         "created_at": datetime.now(timezone.utc).isoformat()
@@ -111,23 +106,14 @@ async def add_wallet_transaction(user_id: str, txn_type: str, amount: float,
     await db.wallet_transactions.insert_one(txn)
     return txn
 
-def calculate_fee(amount: float) -> float:
-    """Calculate 4% platform fee"""
-    return round(amount * (PLATFORM_FEE_PERCENT / 100), 2)
-
-def calculate_points(amount: float) -> int:
-    """Calculate 2% rewards points (2 points per K1)"""
-    return int(amount * (REWARDS_PERCENT / 100))
-
 # Routes
 @router.get("")
 async def get_my_wallet(current_user: dict = Depends(get_current_user)):
-    """Get current user's wallet with balance and points"""
+    """Get current user's wallet with balance"""
     wallet = await get_or_create_wallet(current_user["id"])
     return {
         **wallet,
         "fee_percent": PLATFORM_FEE_PERCENT,
-        "rewards_percent": REWARDS_PERCENT
     }
 
 @router.get("/balance")
@@ -136,7 +122,6 @@ async def get_wallet_balance(current_user: dict = Depends(get_current_user)):
     wallet = await get_or_create_wallet(current_user["id"])
     return {
         "balance": wallet["balance"],
-        "points": wallet["points"],
         "currency": wallet["currency"],
         "fee_percent": PLATFORM_FEE_PERCENT
     }
@@ -150,9 +135,8 @@ async def add_funds_to_wallet(
     if request.amount < 100:
         raise HTTPException(status_code=400, detail="Minimum amount is MWK 100")
     
-    # Calculate 4% platform fee
-    fee = calculate_fee(request.amount)
-    total = request.amount + fee
+    fee = calculate_platform_fee(request.amount)
+    total = calculate_total_with_fee(request.amount)
     
     txn_id = str(uuid.uuid4())
     reference = f"WAL{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:8].upper()}"
@@ -201,17 +185,10 @@ async def complete_wallet_topup(
     wallet = await get_or_create_wallet(current_user["id"])
     new_balance = wallet["balance"] + txn["amount"]
     
-    # Calculate 2% rewards points
-    points_earned = calculate_points(txn["amount"])
-    new_points = wallet["points"] + points_earned
-    new_total_points = wallet.get("total_earned_points", 0) + points_earned
-    
     await db.wallets.update_one(
         {"user_id": current_user["id"]},
         {"$set": {
             "balance": new_balance,
-            "points": new_points,
-            "total_earned_points": new_total_points,
             "updated_at": datetime.now(timezone.utc).isoformat()
         }}
     )
@@ -224,15 +201,13 @@ async def complete_wallet_topup(
     await add_wallet_transaction(
         current_user["id"], "credit", txn["amount"],
         f"Wallet top-up via {txn['payment_method']}",
-        txn["reference"], txn["fee"], points_earned
+        txn["reference"], txn["fee"]
     )
     
     return {
         "success": True,
         "new_balance": new_balance,
-        "points_earned": points_earned,
-        "total_points": new_points,
-        "message": f"Added MWK {txn['amount']:,.0f} to wallet. Earned {points_earned} points!"
+        "message": f"Added MWK {txn['amount']:,.0f} to wallet."
     }
 
 @router.post("/pay")
@@ -240,12 +215,11 @@ async def pay_from_wallet(
     request: WalletPayRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    """Pay for utility directly from wallet balance"""
+    """Pay for utility directly from wallet balance (issues real token via PayChangu bills/pay)."""
     wallet = await get_or_create_wallet(current_user["id"])
     
-    # Calculate 4% platform fee (deducted from user's payment)
-    fee = calculate_fee(request.amount)
-    total = request.amount + fee
+    fee = calculate_platform_fee(request.amount)
+    total = calculate_total_with_fee(request.amount)
     
     if wallet["balance"] < total:
         raise HTTPException(
@@ -253,27 +227,32 @@ async def pay_from_wallet(
             detail=f"Insufficient balance. Need MWK {total:,.0f} (includes {PLATFORM_FEE_PERCENT}% fee), have MWK {wallet['balance']:,.0f}"
         )
     
+    txn_id = str(uuid.uuid4())
+    reference = f"WP{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:8].upper()}"
+
+    fulfillment = await fulfill_utility_purchase(
+        provider_code=request.provider_code,
+        account_number=request.account_number,
+        amount=request.amount,
+        reference=reference,
+        customer_name=current_user.get("full_name"),
+    )
+    if not fulfillment.get("success") or not fulfillment.get("token"):
+        raise HTTPException(
+            status_code=502,
+            detail=fulfillment.get("message", "Could not issue utility token from provider"),
+        )
+
+    token = fulfillment["token"]
     new_balance = wallet["balance"] - total
-    
-    # Calculate 2% rewards points
-    points_earned = calculate_points(request.amount)
-    new_points = wallet["points"] + points_earned
     
     await db.wallets.update_one(
         {"user_id": current_user["id"]},
         {"$set": {
             "balance": new_balance,
-            "points": new_points,
-            "total_earned_points": wallet.get("total_earned_points", 0) + points_earned,
             "updated_at": datetime.now(timezone.utc).isoformat()
         }}
     )
-    
-    # Generate token
-    token = ''.join([str(random.randint(0, 9)) for _ in range(20)])
-    
-    txn_id = str(uuid.uuid4())
-    reference = f"WP{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:8].upper()}"
     
     transaction = {
         "id": txn_id,
@@ -286,7 +265,8 @@ async def pay_from_wallet(
         "total": total,
         "status": "success",
         "token": token,
-        "token_units": round(request.amount / 50, 2),
+        "token_units": fulfillment.get("token_units"),
+        "bill_fulfilled": True,
         "reference": reference,
         "payment_method": "wallet",
         "currency": "MWK",
@@ -298,15 +278,14 @@ async def pay_from_wallet(
     await add_wallet_transaction(
         current_user["id"], "debit", total,
         f"Payment for {request.provider_code} - {request.account_number}",
-        reference, fee, points_earned
+        reference, fee
     )
     
-    # Create notification
     await db.notifications.insert_one({
         "id": str(uuid.uuid4()),
         "user_id": current_user["id"],
-        "title": "Payment Successful",
-        "message": f"Paid MWK {request.amount:,.0f} for {request.provider_code}. Token: {token}",
+        "title": "Token Ready",
+        "message": f"Paid MWK {request.amount:,.0f} for {request.provider_code}. Token: {token[:12]}...",
         "type": "payment_success",
         "data": {"transaction_id": txn_id, "token": token},
         "read": False,
@@ -323,7 +302,6 @@ async def pay_from_wallet(
         "fee_percent": PLATFORM_FEE_PERCENT,
         "total": total,
         "new_balance": new_balance,
-        "points_earned": points_earned,
         "reference": reference,
         "message": f"Payment successful! Token: {token}"
     }
@@ -349,9 +327,8 @@ async def transfer_to_user(
     if recipient["id"] == current_user["id"]:
         raise HTTPException(status_code=400, detail="Cannot transfer to yourself")
     
-    # Calculate 4% platform fee
-    fee = calculate_fee(request.amount)
-    total = request.amount + fee
+    fee = calculate_platform_fee(request.amount)
+    total = calculate_total_with_fee(request.amount)
     
     sender_wallet = await get_or_create_wallet(current_user["id"])
     if sender_wallet["balance"] < total:
@@ -378,13 +355,13 @@ async def transfer_to_user(
     await add_wallet_transaction(
         current_user["id"], "debit", total,
         f"Transfer to {recipient['full_name']} ({request.recipient_phone})" + (f": {request.note}" if request.note else ""),
-        reference, fee, 0
+        reference, fee
     )
     
     await add_wallet_transaction(
         recipient["id"], "credit", request.amount,
         f"Transfer from {current_user['full_name']}",
-        reference, 0, 0
+        reference, 0
     )
     
     # Notify recipient

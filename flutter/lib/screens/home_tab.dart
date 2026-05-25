@@ -3,7 +3,7 @@ import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
-import 'admin_dashboard_screen.dart';
+import '../utils/admin_navigation.dart';
 import 'buy_token_screen.dart';
 
 class HomeTab extends StatefulWidget {
@@ -106,7 +106,7 @@ class _HomeTabState extends State<HomeTab> {
                     isDark,
                     trailing: TextButton(
                       onPressed: () => widget.onNavigateToTab?.call(2),
-                      child: Text('View All', style: TextStyle(color: AppColors.primary)),
+                      child: const Text('View All', style: TextStyle(color: AppColors.primary)),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -129,7 +129,7 @@ class _HomeTabState extends State<HomeTab> {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withOpacity(0.4),
+            color: AppColors.primary.withValues(alpha: 0.4),
             blurRadius: 20,
             offset: const Offset(0, 10),
           ),
@@ -144,7 +144,7 @@ class _HomeTabState extends State<HomeTab> {
                 width: 56,
                 height: 56,
                 decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.2),
+                  color: Colors.white.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: const Icon(Icons.person, color: Colors.white, size: 32),
@@ -157,7 +157,7 @@ class _HomeTabState extends State<HomeTab> {
                     Text(
                       'Welcome back,',
                       style: TextStyle(
-                        color: Colors.white.withOpacity(0.8),
+                        color: Colors.white.withValues(alpha: 0.8),
                         fontSize: 14,
                       ),
                     ),
@@ -177,7 +177,7 @@ class _HomeTabState extends State<HomeTab> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: Colors.amber.withOpacity(0.3),
+                    color: Colors.amber.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Row(
@@ -195,16 +195,16 @@ class _HomeTabState extends State<HomeTab> {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.15),
+              color: Colors.white.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
                 _buildWelcomeStatItem('Total Spent', 'MWK ${(_stats['this_month'] ?? _stats['total_amount'] ?? 0).toStringAsFixed(0)}', Icons.account_balance_wallet),
-                Container(width: 1, height: 40, color: Colors.white.withOpacity(0.3)),
+                Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.3)),
                 _buildWelcomeStatItem('Transactions', '${_stats['completed'] ?? _stats['total_transactions'] ?? 0}', Icons.receipt_long),
-                Container(width: 1, height: 40, color: Colors.white.withOpacity(0.3)),
+                Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.3)),
                 _buildWelcomeStatItem('Saved', '${_stats['saved_meters'] ?? _providers.length}', Icons.bookmark),
               ],
             ),
@@ -217,7 +217,7 @@ class _HomeTabState extends State<HomeTab> {
   Widget _buildWelcomeStatItem(String label, String value, IconData icon) {
     return Column(
       children: [
-        Icon(icon, color: Colors.white.withOpacity(0.8), size: 20),
+        Icon(icon, color: Colors.white.withValues(alpha: 0.8), size: 20),
         const SizedBox(height: 8),
         Text(
           value,
@@ -225,7 +225,7 @@ class _HomeTabState extends State<HomeTab> {
         ),
         Text(
           label,
-          style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 11),
+          style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11),
         ),
       ],
     );
@@ -237,14 +237,12 @@ class _HomeTabState extends State<HomeTab> {
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          AppNavigation.push(context, const AdminDashboardScreen());
-        },
+        onTap: () => openAdminDashboard(context),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             children: [
-              Icon(Icons.admin_panel_settings, color: AppColors.primary, size: 32),
+              const Icon(Icons.admin_panel_settings, color: AppColors.primary, size: 32),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -269,7 +267,7 @@ class _HomeTabState extends State<HomeTab> {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, color: AppColors.primary),
+              const Icon(Icons.chevron_right, color: AppColors.primary),
             ],
           ),
         ),
@@ -319,7 +317,7 @@ class _HomeTabState extends State<HomeTab> {
           ),
           boxShadow: isDark ? [] : [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -331,7 +329,7 @@ class _HomeTabState extends State<HomeTab> {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                color: color.withOpacity(0.1),
+                color: color.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(icon, color: color, size: 24),
@@ -393,7 +391,7 @@ class _HomeTabState extends State<HomeTab> {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.1),
+              color: color.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
             ),
             child: Icon(icon, color: color, size: 20),
@@ -522,7 +520,7 @@ class _HomeTabState extends State<HomeTab> {
         width: 44,
         height: 44,
         decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
+          color: color.withValues(alpha: 0.1),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Icon(icon, color: color, size: 22),
@@ -555,7 +553,7 @@ class _HomeTabState extends State<HomeTab> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
             decoration: BoxDecoration(
-              color: txn.status == 'completed' ? Colors.green.withOpacity(0.1) : Colors.amber.withOpacity(0.1),
+              color: txn.status == 'completed' ? Colors.green.withValues(alpha: 0.1) : Colors.amber.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(

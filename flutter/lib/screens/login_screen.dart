@@ -63,24 +63,23 @@ class _LoginScreenState extends State<LoginScreen> {
     
     if (authenticated) {
       final credentials = await ApiService.getBiometricCredentials();
-      if (credentials != null) {
-        setState(() => _loading = true);
-        
-        final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        final success = await authProvider.login(
+      if (!mounted || credentials == null) return;
+
+      setState(() => _loading = true);
+
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final success = await authProvider.login(
           credentials['identifier']!,
           credentials['pin']!,
         );
         
-        if (mounted) {
-          setState(() => _loading = false);
-          
-          if (success) {
-            AppNavigation.pushReplacement(context, const MainScreen());
-          } else {
-            _showError(authProvider.error ?? 'Biometric login failed');
-          }
-        }
+      if (!mounted) return;
+      setState(() => _loading = false);
+
+      if (success) {
+        AppNavigation.pushReplacement(context, const MainScreen());
+      } else {
+        _showError(authProvider.error ?? 'Biometric login failed');
       }
     }
   }
@@ -113,8 +112,9 @@ class _LoginScreenState extends State<LoginScreen> {
             _identifierController.text.trim(),
             _pinController.text,
           );
+          if (!mounted) return;
         }
-        
+
         AppNavigation.pushReplacement(context, const MainScreen());
       } else {
         _showError(authProvider.error ?? 'Login failed');
@@ -303,8 +303,12 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: const Text('Create Account'),
               ),
               
-              if (kDebugMode && ApiService.offlineMode) ...[
-                const SizedBox(height: 24),
+              if (kDebugMode) ...[
+                const SizedBox(height: 16),
+                _buildApiTargetBanner(isDark),
+              ],
+              if (kDebugMode && (ApiService.offlineMode || ApiService.useLocalBackend)) ...[
+                const SizedBox(height: 16),
                 _buildDemoCredentialsCard(isDark),
               ],
             ],
@@ -316,6 +320,43 @@ class _LoginScreenState extends State<LoginScreen> {
           ? CupertinoColors.systemGroupedBackground.resolveFrom(context)
           : null,
       body: SafeArea(child: body),
+    );
+  }
+
+  Widget _buildApiTargetBanner(bool isDark) {
+    final label = ApiService.apiTargetLabel;
+    final isLocalDevice = ApiService.useLocalBackend &&
+        !ApiService.offlineMode &&
+        defaultTargetPlatform == TargetPlatform.iOS;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? Colors.blue.withValues(alpha: 0.12) : Colors.blue.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.blue.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'API: $label',
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          if (isLocalDevice) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Physical device → flutter run with '
+              '--dart-define=USE_LOCAL_BACKEND=true '
+              '--dart-define=LOCAL_PC_IP=<your-mac-ip>',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark ? Colors.white70 : Colors.black54,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

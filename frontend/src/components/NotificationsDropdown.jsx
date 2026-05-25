@@ -3,6 +3,7 @@
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import { Bell, Check, X, CreditCard, AlertTriangle } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -15,6 +16,7 @@ const GAP = 8;
 
 const NotificationsDropdown = () => {
   const { t } = useLanguage();
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -200,9 +202,16 @@ const NotificationsDropdown = () => {
                   className={`px-4 py-3 border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors ${
                     !notification.is_read ? 'bg-primary/5' : ''
                   }`}
-                  onClick={() =>
-                    !notification.is_read && markAsRead(notification.id)
-                  }
+                  onClick={() => {
+                    if (!notification.is_read) markAsRead(notification.id);
+                    if (
+                      notification.type === 'payment_success' ||
+                      notification.type === 'fulfillment_failed'
+                    ) {
+                      setIsOpen(false);
+                      navigate('/history');
+                    }
+                  }}
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center shrink-0">

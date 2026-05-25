@@ -36,10 +36,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   models.TvPackage? _selectedPackage;
   Position? _currentPosition;
   String? _locationAddress;
-  String? _locationCity;
-  String? _locationCountry;
   bool _locationOutsideMalawi = false;
-  String? _error;
 
   @override
   void initState() {
@@ -86,8 +83,6 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           }
           setState(() {
             _currentPosition = result.position;
-            _locationCity = result.city;
-            _locationCountry = result.country ?? 'Malawi';
             _locationOutsideMalawi = false;
             _locationAddress = result.locationString;
             _loadingLocation = false;
@@ -145,8 +140,6 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     if (!result.success || result.position == null) return;
     setState(() {
       _currentPosition = result.position;
-      _locationCity = result.city;
-      _locationCountry = result.country ?? 'Malawi';
       _locationOutsideMalawi = false;
       _locationAddress = result.locationString;
       _loadingLocation = false;
@@ -154,7 +147,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   }
 
   Future<void> _showMalawiLocationPicker() async {
-    final places = MalawiLocation.popularPlaces;
+    const places = MalawiLocation.popularPlaces;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -222,10 +215,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
       return;
     }
 
-    setState(() {
-      _validating = true;
-      _error = null;
-    });
+    setState(() => _validating = true);
 
     final result = await ApiService.validateMeter(widget.provider.code, account);
 
@@ -237,6 +227,16 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           _validationResult = result;
           _step = 2;
         });
+        if (result['validation_degraded'] == true) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                result['message']?.toString() ??
+                    'PayChangu validation timed out — you can still continue.',
+              ),
+            ),
+          );
+        }
       } else {
         _showError(result['message'] ?? 'Account validation failed');
       }
@@ -269,11 +269,14 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
 
     setState(() => _loading = true);
 
+    final holderName = ApiService.customerNameFromValidation(_validationResult);
+
     final result = await ApiService.createTransaction(
       providerCode: widget.provider.code,
       accountNumber: _accountController.text.trim(),
       amount: amount,
       packageName: packageName,
+      customerName: holderName,
     );
 
     if (mounted) {
@@ -289,7 +292,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
             builder: (_) => PaymentScreen(
               transaction: transaction,
               provider: widget.provider,
-              customerName: _validationResult?['customer_name'],
+              customerName: ApiService.customerNameFromValidation(_validationResult),
               timeoutSeconds: timeoutSeconds,
               location: _currentPosition,
             ),
@@ -606,9 +609,9 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                           color: AppColors.success,
                         ),
                       ),
-                      if (_validationResult!['customer_name'] != null)
+                      if (ApiService.customerNameFromValidation(_validationResult) != null)
                         Text(
-                          _validationResult!['customer_name'],
+                          ApiService.customerNameFromValidation(_validationResult)!,
                           style: const TextStyle(fontSize: 13),
                         ),
                       Text(
@@ -686,12 +689,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                   width: 24,
                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                 )
-              : Row(
+              : const Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Text('Proceed to Payment'),
-                    const SizedBox(width: 8),
-                    const Icon(Icons.payment),
+                    Text('Proceed to Payment'),
+                    SizedBox(width: 8),
+                    Icon(Icons.payment),
                   ],
                 ),
         ),

@@ -2,7 +2,9 @@
 PayChangu API integration — billers, validation, and payment helpers.
 Docs: https://developer.paychangu.com/docs/bill-payments
 """
+import asyncio
 import logging
+import re
 from typing import Any, Optional
 
 import httpx
@@ -30,7 +32,311 @@ PROVIDER_TO_BILLER = {
     "STARTIMES": "startimes",
 }
 
-BILLERS_REQUIRING_AMOUNT = {"escom", "mra"}
+BILLERS_REQUIRING_AMOUNT = {"escom", "mra", "masm"}
+
+# After checkout, funds land in collection_balance; bills/pay debits main_balance.
+FULFILLMENT_RETRY_SECONDS = (0, 3, 8, 15, 30, 60, 90)
+
+
+def bill_pay_reference(checkout_reference: str) -> str:
+    """Unique reference for bills/pay (separate from checkout tx_ref)."""
+    ref = (checkout_reference or "").strip()
+    suffix = "-BP"
+    max_len = 48
+    if len(ref) + len(suffix) <= max_len:
+        return f"{ref}{suffix}"
+    return f"{ref[: max_len - len(suffix)]}{suffix}"
+
+# PayChangu /bills/validate is often slow; use generous read timeout + retries.
+PAYCHANGU_HTTP_TIMEOUT = httpx.Timeout(connect=20.0, read=90.0, write=20.0, pool=20.0)
+VALIDATE_MAX_ATTEMPTS = 2
+
+TOKEN_FIELD_KEYS = (
+    "token",
+    "voucher",
+    "pin",
+    "meter_token",
+    "prepaid_token",
+    "confirmation_code",
+    "recharge_token",
+    "utility_token",
+)
+
+UNITS_FIELD_KEYS = ("units", "kwh", "token_units", "amount_units", "energy", "unit")
+
+# PayChangu ESCOM receipt object uses "Token" (see GET /bills/getTransactions/{ref})
+RECEIPT_TOKEN_KEYS = ("Token", "token", "TOKEN", "Prepaid Token", "PrepaidToken")
+
+# PayChangu /bills/validate — account holder name field variants
+VALIDATE_NAME_KEYS = (
+    "customer_name",
+    "customerName",
+    "account_name",
+    "account_holder",
+    "account_holder_name",
+    "holder_name",
+    "name",
+    "full_name",
+    "subscriber_name",
+    "meter_owner",
+    "beneficiary_name",
+    "client_name",
+    "customer",
+    # ESCOM validate returns registered name in `details`
+    "details",
+)
+
+
+def provider_to_biller(provider_code: str) -> str:
+    code = (provider_code or "").upper()
+    return PROVIDER_TO_BILLER.get(code, code.lower())
+
+
+def _dig(obj: Any, *keys: str) -> Any:
+    if not isinstance(obj, dict):
+        return None
+    for key in keys:
+        if key in obj and obj[key] not in (None, ""):
+            return obj[key]
+    return None
+
+
+def _walk_dicts(node: Any, depth: int = 0) -> list[dict]:
+    found: list[dict] = []
+    if depth > 6:
+        return found
+    if isinstance(node, dict):
+        found.append(node)
+        for value in node.values():
+            found.extend(_walk_dicts(value, depth + 1))
+    elif isinstance(node, list):
+        for item in node[:20]:
+            found.extend(_walk_dicts(item, depth + 1))
+    return found
+
+
+def _normalize_person_name(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        for key in VALIDATE_NAME_KEYS:
+            nested = value.get(key)
+            if nested is not None and str(nested).strip():
+                return str(nested).strip()
+        return None
+    text = str(value).strip()
+    if not text or text.lower() in ("null", "none", "n/a"):
+        return None
+    if len(text) > 120:
+        return None
+    return text
+
+
+def parse_validate_bill_response(body: dict) -> dict:
+    """Extract account holder name and validation payload from PayChangu validate response."""
+    if not body:
+        return {"customer_name": None, "raw": {}}
+
+    layers: list[dict] = [body]
+    data = body.get("data")
+    if isinstance(data, dict):
+        layers.append(data)
+        inner = data.get("data")
+        if isinstance(inner, dict):
+            layers.append(inner)
+
+    customer_name = None
+    for layer in layers:
+        for key in VALIDATE_NAME_KEYS:
+            val = _dig(layer, key)
+            customer_name = _normalize_person_name(val)
+            if customer_name:
+                break
+        if customer_name:
+            break
+
+    if not customer_name:
+        for block in _walk_dicts(body):
+            for key in VALIDATE_NAME_KEYS:
+                val = block.get(key)
+                customer_name = _normalize_person_name(val)
+                if customer_name:
+                    break
+            if customer_name:
+                break
+
+    raw_data = body.get("data") if isinstance(body.get("data"), dict) else body
+    return {"customer_name": customer_name, "raw": raw_data}
+
+
+def _parse_escom_token_string(raw: str) -> tuple[Optional[str], Optional[float]]:
+    """
+    Parse PayChangu ESCOM receipt text, e.g.
+    '4367 9123 1211 2710 4930 . Units: 7.0'
+    """
+    text = (raw or "").strip()
+    if not text:
+        return None, None
+
+    token_units = None
+    units_match = re.search(r"units?\s*:\s*([\d.]+)", text, re.I)
+    if units_match:
+        try:
+            token_units = float(units_match.group(1))
+        except (TypeError, ValueError):
+            pass
+        text = text[: units_match.start()].strip()
+
+    text = re.sub(r"[.\s]+$", "", text)
+    digits = re.sub(r"\D", "", text)
+    if len(digits) >= 16:
+        return digits, token_units
+    compact = re.sub(r"\s+", "", text)
+    return (compact or None), token_units
+
+
+def _extract_token_from_receipt(receipt: Any) -> tuple[Optional[str], Optional[float]]:
+    if not isinstance(receipt, dict):
+        return None, None
+    for key in RECEIPT_TOKEN_KEYS:
+        val = receipt.get(key)
+        if val is not None and str(val).strip():
+            return _parse_escom_token_string(str(val))
+    return None, None
+
+
+def parse_bill_pay_response(body: dict) -> dict:
+    """Extract token/units from PayChangu POST /bills/pay or getTransactions response."""
+    if not body:
+        return {"success": False, "message": "Empty bill pay response"}
+
+    layers = [body]
+    if isinstance(body.get("data"), dict):
+        layers.append(body["data"])
+    if isinstance(body.get("data"), dict) and isinstance(body["data"].get("data"), dict):
+        layers.append(body["data"]["data"])
+
+    token = None
+    token_units = None
+
+    for layer in layers:
+        receipt = layer.get("receipt")
+        receipt_token, receipt_units = _extract_token_from_receipt(receipt)
+        if receipt_token:
+            token = receipt_token
+            token_units = receipt_units
+            break
+
+    for layer in layers:
+        if token:
+            break
+        for key in TOKEN_FIELD_KEYS:
+            val = _dig(layer, key)
+            if val is not None:
+                parsed_token, parsed_units = _parse_escom_token_string(str(val))
+                token = parsed_token or str(val).strip()
+                if parsed_units is not None:
+                    token_units = parsed_units
+                break
+        for key in UNITS_FIELD_KEYS:
+            val = _dig(layer, key)
+            if val is not None:
+                try:
+                    token_units = float(val)
+                except (TypeError, ValueError):
+                    pass
+                break
+
+    if not token:
+        for block in _walk_dicts(body):
+            receipt_token, receipt_units = _extract_token_from_receipt(block.get("receipt"))
+            if receipt_token:
+                token = receipt_token
+                token_units = receipt_units
+                break
+            for key in TOKEN_FIELD_KEYS + RECEIPT_TOKEN_KEYS:
+                val = block.get(key)
+                if val is not None:
+                    parsed_token, parsed_units = _parse_escom_token_string(str(val))
+                    token = parsed_token or str(val).strip()
+                    if parsed_units is not None:
+                        token_units = parsed_units
+                    break
+            if token:
+                break
+
+    data_layer = body.get("data") if isinstance(body.get("data"), dict) else {}
+    tx_status = str(
+        data_layer.get("status") or body.get("status") or ""
+    ).lower()
+    status = str(body.get("status", "")).lower()
+    success = bool(
+        body.get("success") is True
+        or status in ("success", "successful", "completed", "paid", "approved")
+        or tx_status in ("success", "successful", "completed", "paid", "approved")
+        or (body.get("status_code") in (200, 201) and token)
+    )
+    if not success and token:
+        success = True
+
+    message = body.get("message") or _dig(body.get("data", {}), "message") or ""
+    return {
+        "success": success,
+        "token": token,
+        "token_units": token_units,
+        "message": message,
+        "raw": body,
+    }
+
+
+async def get_bill_transaction_details(reference: str) -> dict:
+    """
+    Fetch bill payment by reference (PayChangu GET /bills/getTransactions/{reference}).
+    Use when bills/pay succeeded but the immediate response omitted the token.
+    """
+    ref = (reference or "").strip()
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+    if not ref:
+        return {"success": False, "message": "Reference is required"}
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(
+                f"{PAYCHANGU_BASE_URL}/bills/getTransactions/{ref}",
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code == 404:
+            return {
+                "success": False,
+                "message": body.get("message", "Bill transaction not found"),
+                "http_status": 404,
+            }
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "message": body.get("message", "Could not fetch bill transaction"),
+                "http_status": response.status_code,
+                "raw": body,
+            }
+
+        parsed = parse_bill_pay_response(body)
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        return {
+            "success": bool(parsed.get("token")),
+            "token": parsed.get("token"),
+            "token_units": parsed.get("token_units"),
+            "message": parsed.get("message") or "Bill transaction retrieved",
+            "paychangu_status": data.get("status"),
+            "reference": data.get("reference") or ref,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "PayChangu bill transaction lookup timeout"}
+    except Exception as e:
+        logger.error("PayChangu getTransactions error for %s: %s", ref, e)
+        return {"success": False, "message": "Bill transaction lookup unavailable"}
 
 
 def _auth_headers() -> dict:
@@ -75,7 +381,7 @@ async def get_billers() -> dict:
         }
 
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=PAYCHANGU_HTTP_TIMEOUT) as client:
             response = await client.get(
                 f"{PAYCHANGU_BASE_URL}/bills/getBillers",
                 headers=_auth_headers(),
@@ -136,7 +442,12 @@ async def validate_bill(
             "valid": valid,
             "message": "Validated (demo/local)" if valid else "Invalid account format",
             "demo_mode": True,
-            "data": {"account": account, "biller_id": biller},
+            "customer_name": "Demo Account Holder" if valid else None,
+            "data": {
+                "account": account,
+                "biller_id": biller,
+                "customer_name": "Demo Account Holder" if valid else None,
+            },
         }
 
     payload: dict[str, Any] = {"biller": biller, "account": account}
@@ -151,32 +462,475 @@ async def validate_bill(
             "message": f"Amount is required for biller '{biller}'",
         }
 
+    last_error = "PayChangu validation failed"
+    for attempt in range(1, VALIDATE_MAX_ATTEMPTS + 1):
+        try:
+            async with httpx.AsyncClient(timeout=PAYCHANGU_HTTP_TIMEOUT) as client:
+                response = await client.post(
+                    f"{PAYCHANGU_BASE_URL}/bills/validate",
+                    json=payload,
+                    headers=_auth_headers(),
+                )
+            body = response.json() if response.content else {}
+            if response.status_code == 200:
+                valid = body.get("valid", body.get("success", True))
+                if isinstance(body.get("data"), dict) and "valid" in body["data"]:
+                    valid = body["data"]["valid"]
+                parsed = parse_validate_bill_response(body)
+                data = parsed.get("raw") if isinstance(parsed.get("raw"), dict) else {}
+                if not isinstance(data, dict):
+                    data = body.get("data", body) if isinstance(body.get("data"), dict) else {}
+                customer_name = parsed.get("customer_name")
+                if customer_name and isinstance(data, dict):
+                    data = {**data, "customer_name": customer_name}
+                return {
+                    "success": True,
+                    "valid": bool(valid),
+                    "message": body.get("message", "Validation complete"),
+                    "customer_name": customer_name,
+                    "data": data,
+                }
+            last_error = body.get("message", "Validation failed")
+            logger.warning(
+                "PayChangu validate attempt %s/%s HTTP %s: %s",
+                attempt,
+                VALIDATE_MAX_ATTEMPTS,
+                response.status_code,
+                str(body)[:300],
+            )
+        except httpx.TimeoutException:
+            last_error = "PayChangu validation timeout"
+            logger.warning(
+                "PayChangu validate timeout attempt %s/%s biller=%s",
+                attempt,
+                VALIDATE_MAX_ATTEMPTS,
+                biller,
+            )
+            if attempt < VALIDATE_MAX_ATTEMPTS:
+                await asyncio.sleep(2)
+                continue
+        except httpx.RequestError as e:
+            last_error = "Cannot reach PayChangu validation service"
+            logger.error("PayChangu validate request error: %s", e)
+            if attempt < VALIDATE_MAX_ATTEMPTS:
+                await asyncio.sleep(2)
+                continue
+        except Exception as e:
+            logger.error("PayChangu validate error: %s", e)
+            return {"success": False, "valid": False, "message": "Validation service unavailable"}
+
+    # PayChangu validate API is frequently slow/unreachable — allow checkout with a warning.
+    if len(account) >= 6:
+        logger.info(
+            "PayChangu validate unavailable for %s; allowing degraded proceed for account %s",
+            biller,
+            account[:4] + "***",
+        )
+        return {
+            "success": True,
+            "valid": True,
+            "validation_degraded": True,
+            "message": (
+                "PayChangu validation timed out. You can continue — your meter will be "
+                "verified when payment is processed."
+            ),
+            "data": {"account": account, "biller_id": biller},
+        }
+
+    return {"success": False, "valid": False, "message": last_error}
+
+
+async def verify_payment_by_tx_ref(tx_ref: str) -> dict:
+    """
+    Confirm payment status with PayChangu when webhooks are delayed or return URL has no status.
+    GET https://api.paychangu.com/verify-payment/{tx_ref}
+    """
+    if DEMO_MODE or not is_paychangu_configured():
+        return {
+            "success": False,
+            "configured": False,
+            "message": "PayChangu verification not available in demo mode",
+        }
+
+    ref = str(tx_ref).strip()
+    if not ref:
+        return {"success": False, "message": "Missing transaction reference"}
+
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(
+                f"{PAYCHANGU_BASE_URL}/verify-payment/{ref}",
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code != 200:
+            logger.warning(
+                "PayChangu verify-payment %s returned %s: %s",
+                ref,
+                response.status_code,
+                str(body)[:300],
+            )
+            return {
+                "success": False,
+                "message": body.get("message", "Verification request failed"),
+                "http_status": response.status_code,
+                "raw": body,
+            }
+
+        from utils.paychangu_webhook import extract_verify_payment_status
+
+        verified_ref, paychangu_status = extract_verify_payment_status(body)
+        return {
+            "success": True,
+            "tx_ref": verified_ref or ref,
+            "paychangu_status": paychangu_status,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "PayChangu verification timeout"}
+    except Exception as e:
+        logger.error("PayChangu verify-payment error for %s: %s", ref, e)
+        return {"success": False, "message": "Verification service unavailable"}
+
+
+def _amount_from_balance(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+async def get_wallet_balance(currency: str = "MWK") -> dict:
+    """
+    PayChangu wallet: collection_balance (checkout deposits) vs main_balance (bill pay / payouts).
+    GET https://api.paychangu.com/wallet-balance?currency=MWK
+    """
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(
+                f"{PAYCHANGU_BASE_URL}/wallet-balance",
+                params={"currency": currency},
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "message": body.get("message", "Could not read PayChangu wallet balance"),
+                "http_status": response.status_code,
+            }
+        data = body.get("data") or body
+        main_balance = _amount_from_balance(data.get("main_balance"))
+        collection_balance = _amount_from_balance(data.get("collection_balance"))
+        return {
+            "success": True,
+            "currency": data.get("currency", currency),
+            "main_balance": main_balance,
+            "collection_balance": collection_balance,
+            "environment": data.get("environment"),
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "PayChangu wallet balance timeout"}
+    except Exception as e:
+        logger.error("PayChangu wallet-balance error: %s", e)
+        return {"success": False, "message": "Wallet balance service unavailable"}
+
+
+async def check_bill_pay_funding(utility_amount_mwk: float) -> dict:
+    """
+    Checkout proceeds fund collection_balance; bills/pay uses main_balance only.
+    Platform fee (4%) stays in PayChangu when we debit only utility_amount_mwk for ESCOM.
+    """
+    amount = float(utility_amount_mwk)
+    bal = await get_wallet_balance()
+    if not bal.get("success"):
+        return {**bal, "ready": False, "retryable": True}
+
+    main = bal["main_balance"]
+    collection = bal["collection_balance"]
+    negative_main = main < 0
+    revenue_note = (
+        "Your 4% platform fee from checkout stays in your PayChangu wallet; "
+        "only the utility amount is sent to the provider."
+    )
+
+    if main >= amount:
+        return {
+            "ready": True,
+            "retryable": False,
+            "negative_main": negative_main,
+            "main_balance": main,
+            "collection_balance": collection,
+            "message": revenue_note,
+        }
+
+    if collection >= amount:
+        settle_hint = (
+            "Payment is confirmed in PayChangu but checkout funds are in collection_balance. "
+            "Utility tokens need main_balance for bills/pay — check PayChangu dashboard wallet / "
+            "Payouts & Settlements, or contact PayChangu support. Bank settlement (T+1/T+2) is separate. "
+        )
+        if negative_main:
+            settle_hint = (
+                f"Main balance is negative (MWK {main:,.0f}) while MWK {collection:,.0f} is in collection. "
+                "Resolve wallet funding in the PayChangu dashboard before bill pay can run. "
+            )
+        return {
+            "ready": False,
+            "retryable": True,
+            "settling": True,
+            "negative_main": negative_main,
+            "main_balance": main,
+            "collection_balance": collection,
+            "message": f"{settle_hint}{revenue_note}",
+        }
+
+    total = main + collection
+    return {
+        "ready": False,
+        "retryable": True,
+        "settling": collection > 0 and main < amount,
+        "negative_main": negative_main,
+        "main_balance": main,
+        "collection_balance": collection,
+        "message": (
+            f"Need MWK {amount:,.0f} in main balance for utility token; "
+            f"available MWK {total:,.0f} (main {main:,.0f} + collection {collection:,.0f}). "
+            + (
+                "Settle collection → main in PayChangu if checkout payments are stuck in collection. "
+                if collection > 0
+                else ""
+            )
+            + revenue_note
+        ),
+    }
+
+
+async def pay_bill(
+    *,
+    provider_code: str,
+    account_number: str,
+    amount: Optional[float],
+    reference: str,
+    customer_name: Optional[str] = None,
+    account_type: Optional[str] = None,
+) -> dict:
+    """
+    Pay utility bill via PayChangu (debits PayChangu wallet balance).
+    POST https://api.paychangu.com/bills/pay
+    """
+    if not is_paychangu_configured():
+        return {
+            "success": False,
+            "message": "PayChangu is not configured",
+            "configured": False,
+        }
+
+    biller = provider_to_biller(provider_code)
+    account = (account_number or "").strip()
+    ref = (reference or "").strip()
+
+    if not account:
+        return {"success": False, "message": "Account number is required"}
+    if not ref:
+        return {"success": False, "message": "Transaction reference is required"}
+
+    payload: dict[str, Any] = {
+        "biller": biller,
+        "account": account,
+        "reference": ref,
+    }
+    if customer_name:
+        payload["customer_name"] = customer_name
+    if account_type:
+        payload["account_type"] = account_type
+    if amount is not None and biller in BILLERS_REQUIRING_AMOUNT:
+        payload["amount"] = str(int(amount))
+    elif amount is not None and biller not in ("dstv", "gotv", "startimes"):
+        payload["amount"] = str(int(amount))
+
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(
-                f"{PAYCHANGU_BASE_URL}/bills/validate",
+                f"{PAYCHANGU_BASE_URL}/bills/pay",
                 json=payload,
                 headers=_auth_headers(),
             )
         body = response.json() if response.content else {}
-        if response.status_code == 200:
-            valid = body.get("valid", body.get("success", True))
-            if isinstance(body.get("data"), dict) and "valid" in body["data"]:
-                valid = body["data"]["valid"]
+        parsed = parse_bill_pay_response(body)
+
+        if response.status_code not in (200, 201):
+            logger.warning(
+                "PayChangu bills/pay %s returned %s: %s",
+                ref,
+                response.status_code,
+                str(body)[:400],
+            )
             return {
-                "success": True,
-                "valid": bool(valid),
-                "message": body.get("message", "Validation complete"),
-                "data": body.get("data", body),
+                "success": False,
+                "message": parsed.get("message") or body.get("message", "Bill payment failed"),
+                "http_status": response.status_code,
+                "biller": biller,
+                "raw": body,
             }
+
+        if not parsed.get("success"):
+            lookup = await get_bill_transaction_details(ref)
+            if lookup.get("token"):
+                parsed = {
+                    "success": True,
+                    "token": lookup["token"],
+                    "token_units": lookup.get("token_units"),
+                    "message": "Token recovered from PayChangu transaction record",
+                }
+            else:
+                return {
+                    "success": False,
+                    "message": parsed.get("message") or "Bill payment was not confirmed",
+                    "biller": biller,
+                    "token": parsed.get("token"),
+                    "raw": body,
+                }
+
+        if not parsed.get("token"):
+            lookup = await get_bill_transaction_details(ref)
+            if lookup.get("token"):
+                parsed["token"] = lookup["token"]
+                parsed["token_units"] = lookup.get("token_units")
+                parsed["success"] = True
+            else:
+                return {
+                    "success": False,
+                    "message": (
+                        "Bill payment succeeded but no token was returned. "
+                        "Check PayChangu dashboard or contact support."
+                    ),
+                    "biller": biller,
+                    "raw": body,
+                }
+
+        logger.info("PayChangu bills/pay OK for %s biller=%s", ref, biller)
         return {
-            "success": False,
-            "valid": False,
-            "message": body.get("message", "Validation failed"),
-            "detail": body,
+            "success": True,
+            "token": parsed["token"],
+            "token_units": parsed.get("token_units"),
+            "message": parsed.get("message") or "Bill paid",
+            "biller": biller,
+            "raw": body,
         }
     except httpx.TimeoutException:
-        return {"success": False, "valid": False, "message": "PayChangu validation timeout"}
+        return {"success": False, "message": "PayChangu bill payment timeout", "biller": biller}
     except Exception as e:
-        logger.error("PayChangu validate error: %s", e)
-        return {"success": False, "valid": False, "message": "Validation service unavailable"}
+        logger.error("PayChangu bills/pay error for %s: %s", ref, e)
+        return {"success": False, "message": "Bill payment service unavailable", "biller": biller}
+
+
+async def fulfill_utility_purchase(
+    *,
+    provider_code: str,
+    account_number: str,
+    amount: float,
+    reference: str,
+    customer_name: Optional[str] = None,
+    wait_for_settlement: bool = True,
+) -> dict:
+    """
+    Pay bill with PayChangu after checkout.
+
+    Revenue model:
+    - Customer pays utility_amount + 4% via checkout → collection_balance
+    - bills/pay debits main_balance by utility_amount only → ESCOM token
+    - The 4% fee remains in your PayChangu wallet (no separate pre-funding needed
+      once checkout funds are available in main balance)
+    """
+    if DEMO_MODE:
+        return {
+            "success": False,
+            "message": "Demo mode disabled for real tokens. Set DEMO_MODE=false and use live PayChangu keys.",
+            "demo_mode": True,
+        }
+
+    if not is_paychangu_configured():
+        return {
+            "success": False,
+            "message": "PayChangu secret key not configured",
+        }
+
+    utility_amount = float(amount)
+    bill_ref = bill_pay_reference(reference)
+
+    for lookup_ref in (bill_ref, reference):
+        existing = await get_bill_transaction_details(lookup_ref)
+        if existing.get("token"):
+            logger.info(
+                "Recovered existing PayChangu bill token for %s via %s",
+                reference,
+                lookup_ref,
+            )
+            return {
+                "success": True,
+                "token": existing["token"],
+                "token_units": existing.get("token_units"),
+                "message": "Token recovered from PayChangu",
+                "bill_pay_reference": lookup_ref,
+                "recovered": True,
+            }
+
+    delays = FULFILLMENT_RETRY_SECONDS if wait_for_settlement else (0,)
+    last_result: dict = {"success": False, "message": "Bill fulfillment not attempted"}
+
+    for delay in delays:
+        if delay:
+            await asyncio.sleep(delay)
+
+        funding = await check_bill_pay_funding(utility_amount)
+        wallet_snapshot = {
+            "main_balance": funding.get("main_balance"),
+            "collection_balance": funding.get("collection_balance"),
+            "negative_main": funding.get("negative_main", False),
+        }
+
+        # Always call bills/pay after checkout — pre-check is advisory only.
+        result = await pay_bill(
+            provider_code=provider_code,
+            account_number=account_number,
+            amount=utility_amount,
+            reference=bill_ref,
+            customer_name=customer_name,
+        )
+        if result.get("success") and result.get("token"):
+            result["wallet"] = wallet_snapshot
+            result["bill_pay_reference"] = bill_ref
+            return result
+
+        api_msg = result.get("message", "Bill payment failed")
+        funding_msg = funding.get("message", "")
+        if not funding.get("ready") and funding_msg:
+            display_msg = funding_msg
+            if api_msg and api_msg.lower() not in funding_msg.lower():
+                display_msg = f"{funding_msg} ({api_msg})"
+        else:
+            display_msg = api_msg
+
+        last_result = {
+            **result,
+            "retryable": True,
+            "message": display_msg,
+            "wallet": wallet_snapshot,
+            "bill_pay_reference": bill_ref,
+        }
+        msg_lower = (api_msg or "").lower()
+        settling = funding.get("settling", False) or any(
+            x in msg_lower for x in ("insufficient", "balance", "fund")
+        )
+        last_result["settling"] = settling
+        if settling and wait_for_settlement:
+            continue
+        if not funding.get("retryable", True):
+            return last_result
+
+    return last_result

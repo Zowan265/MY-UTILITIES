@@ -22,14 +22,32 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>my-utilities</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>myutilities</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>http</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 		<key>NSExceptionDomains</key>
 		<dict>
 			<key>localhost</key>
@@ -39,23 +57,23 @@
 			</dict>
 		</dict>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_dartVmService._tcp</string>
+		<string>_dartobservatory._tcp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>My Utilities uses the camera to scan meter QR codes for payments.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>My Utilities uses Face ID for secure and quick login to your account.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Allow Flutter on your Mac to connect to this app for USB debugging and hot reload.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>My Utilities needs your location to tag utility payments for your records.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>My Utilities needs your location to tag utility payments and help locate nearby payment points.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>My Utilities may access photos to attach receipts or documents.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Allow Flutter on your Mac to connect to this app for USB debugging and hot reload.</string>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_dartVmService._tcp</string>
-		<string>_dartobservatory._tcp</string>
-	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -77,14 +95,14 @@
 			</array>
 		</dict>
 	</dict>
-	<key>UIRequiresFullScreen</key>
-	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
 	<string>Main</string>
+	<key>UIRequiresFullScreen</key>
+	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
@@ -93,22 +111,6 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
-	</array>
-	<key>LSApplicationQueriesSchemes</key>
-	<array>
-		<string>https</string>
-		<string>http</string>
-	</array>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>my-utilities</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>myutilities</string>
-			</array>
-		</dict>
 	</array>
 </dict>
 </plist>

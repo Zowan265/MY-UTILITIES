@@ -1,12 +1,14 @@
 """
 Application master passphrase unlock (protects API before user login).
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from utils.app_guard import (
     APP_UNLOCK_EXPIRATION_MINUTES,
+    APP_UNLOCK_HEADER,
     create_app_unlock_token,
+    verify_app_unlock_token,
     verify_master_passphrase,
 )
 from utils.config import APP_GUARD_ENABLED
@@ -26,10 +28,15 @@ class AppUnlockResponse(BaseModel):
 
 
 @router.get("/status")
-async def app_guard_status():
+async def app_guard_status(request: Request):
+    token = request.headers.get(APP_UNLOCK_HEADER)
+    admin_unlocked = (
+        not APP_GUARD_ENABLED or verify_app_unlock_token(token)
+    )
     return {
         "guard_enabled": APP_GUARD_ENABLED,
         "requires_unlock": APP_GUARD_ENABLED,
+        "admin_unlocked": admin_unlocked,
         "scope": "admin_only",
     }
 

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/app_unlock_service.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import 'app_unlock_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
@@ -27,7 +30,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _loadAll();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
+  }
+
+  Future<void> _bootstrap() async {
+    await AppUnlockService.initialize();
+    if (!mounted) return;
+    if (AppUnlockService.guardEnabled && !AppUnlockService.isUnlocked) {
+      final navigator = Navigator.of(context);
+      final unlocked = await AppNavigation.push<bool>(
+        context,
+        const AppUnlockScreen(),
+      );
+      if (unlocked != true || !mounted) {
+        navigator.pop();
+        return;
+      }
+    }
+    await _loadAll();
   }
 
   @override
@@ -187,16 +207,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           ? const Center(child: CircularProgressIndicator())
           : _error != null && _analytics == null
               ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(_error!),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: _loadAll,
-                        child: const Text('Retry'),
-                      ),
-                    ],
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        if (_error!.toLowerCase().contains('locked'))
+                          ElevatedButton(
+                            onPressed: () async {
+                              final unlocked = await AppNavigation.push<bool>(
+                                context,
+                                const AppUnlockScreen(),
+                              );
+                              if (unlocked == true && mounted) await _loadAll();
+                            },
+                            child: const Text('Unlock admin access'),
+                          ),
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          onPressed: _loadAll,
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               : TabBarView(
@@ -294,7 +329,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   compact: true,
                 ),
               )
-              .toList(),
+              ,
         ],
       ),
     );
@@ -450,7 +485,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               const SizedBox(height: 6),
               SelectableText(
                 'Token: ${t['token']}',
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.success,
                   fontWeight: FontWeight.w500,

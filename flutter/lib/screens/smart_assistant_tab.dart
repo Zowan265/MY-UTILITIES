@@ -51,7 +51,10 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
         _insights = results[1] as Map<String, dynamic>?;
         _groups = List<Map<String, dynamic>>.from(results[2] as List? ?? []);
         _beneficiaries = List<Map<String, dynamic>>.from(results[3] as List? ?? []);
-        _fraudAlerts = (results[4] as List? ?? []).where((a) => a['is_resolved'] != true).toList().cast<Map<String, dynamic>>();
+        _fraudAlerts = (results[4] as List? ?? [])
+            .where((a) => a['is_resolved'] != true && a['dismissed'] != true)
+            .toList()
+            .cast<Map<String, dynamic>>();
         _securitySettings = results[5] as Map<String, dynamic>? ?? {};
         _loading = false;
       });
@@ -71,6 +74,13 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     return Scaffold(
       appBar: AppBar(
         title: const Text('Smart Assistant'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _loadData,
+            tooltip: 'Refresh',
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           isScrollable: true,
@@ -82,14 +92,18 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           ],
         ),
       ),
-      body: TabBarView(
-        controller: _tabController,
-        children: <Widget>[
-          _buildAutomationTab(isDark),
-          _buildGroupsTab(isDark),
-          _buildSecurityTab(isDark),
-          _buildInsightsTab(isDark),
-        ],
+      body: RefreshIndicator(
+        onRefresh: _loadData,
+        color: AppColors.primary,
+        child: TabBarView(
+          controller: _tabController,
+          children: <Widget>[
+            _buildAutomationTab(isDark),
+            _buildGroupsTab(isDark),
+            _buildSecurityTab(isDark),
+            _buildInsightsTab(isDark),
+          ],
+        ),
       ),
     );
   }
@@ -238,7 +252,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               ),
               child: Column(
                 children: [
-                  Icon(Icons.check_circle, size: 48, color: AppColors.success),
+                  const Icon(Icons.check_circle, size: 48, color: AppColors.success),
                   const SizedBox(height: 12),
                   const Text(
                     'All Clear!',
@@ -297,6 +311,15 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           _buildSectionHeader('Security Settings', Icons.security, AppColors.primary),
           const SizedBox(height: 12),
           _buildSecuritySettingsCard(isDark),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => _showEditSecuritySettingsDialog(),
+              icon: const Icon(Icons.edit),
+              label: const Text('Edit security limits'),
+            ),
+          ),
         ],
       ),
     );
@@ -453,10 +476,14 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               ],
             ),
           ),
+          IconButton(
+            icon: const Icon(Icons.delete_outline, color: AppColors.error),
+            onPressed: () => _deleteRule(rule['id']?.toString()),
+          ),
           Switch(
             value: rule['is_active'] == true,
-            onChanged: (value) => _toggleRule(rule['id']),
-            activeColor: AppColors.primary,
+            onChanged: (_) => _toggleRule(rule['id']?.toString()),
+            activeThumbColor: AppColors.primary,
           ),
         ],
       ),
@@ -864,53 +891,241 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     );
   }
 
-  // Dialog methods
+  void _showSnack(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? AppColors.error : null,
+      ),
+    );
+  }
+
   void _showAddAutoPayRuleDialog() {
+    final ruleNameController = TextEditingController();
+    final meterController = TextEditingController();
+    final thresholdController = TextEditingController(text: '50');
+    final amountController = TextEditingController(text: '5000');
+    var providerCode = 'ESCOM';
+    var saving = false;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Create Auto-Pay Rule'),
-        content: const Text('This feature allows you to automatically pay when your meter balance is low.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Create Auto-Pay Rule'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: ruleNameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Rule name',
+                    hintText: 'Home electricity',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: meterController,
+                  decoration: const InputDecoration(labelText: 'Meter number'),
+                  keyboardType: TextInputType.number,
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: providerCode,
+                  decoration: const InputDecoration(labelText: 'Provider'),
+                  items: const [
+                    DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM (Electricity)')),
+                    DropdownMenuItem(value: 'LLWB', child: Text('Lilongwe Water Board')),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (v) => setDialogState(() => providerCode = v ?? 'ESCOM'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: thresholdController,
+                  decoration: const InputDecoration(
+                    labelText: 'When balance below (units)',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: amountController,
+                  decoration: const InputDecoration(
+                    labelText: 'Pay amount (MWK)',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Use the website to create auto-pay rules')),
-              );
-            },
-            child: const Text('OK'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final name = ruleNameController.text.trim();
+                      final meter = meterController.text.trim();
+                      final threshold =
+                          double.tryParse(thresholdController.text.trim());
+                      final amount =
+                          double.tryParse(amountController.text.trim());
+                      if (name.isEmpty || meter.isEmpty) {
+                        _showSnack('Enter a rule name and meter number',
+                            isError: true);
+                        return;
+                      }
+                      if (threshold == null || amount == null) {
+                        _showSnack('Enter valid threshold and amount',
+                            isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.createAutoPayRule(
+                        meterNumber: meter,
+                        providerCode: providerCode,
+                        ruleName: name,
+                        paymentAmount: amount,
+                        balanceThreshold: threshold,
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true || result['rule'] != null) {
+                        _showSnack('Auto-pay rule created');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ?? 'Failed to create rule',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Create'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   void _showCreateGroupDialog() {
+    final nameController = TextEditingController();
+    final descriptionController = TextEditingController();
+    var groupType = 'household';
+    var splitMethod = 'equal';
+    var saving = false;
+
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Create Payment Group'),
-        content: const Text('Create groups to split bills with roommates, family, or community members.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Create Payment Group'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: 'Group name'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: groupType,
+                  decoration: const InputDecoration(labelText: 'Group type'),
+                  items: const [
+                    DropdownMenuItem(value: 'household', child: Text('Household')),
+                    DropdownMenuItem(value: 'roommates', child: Text('Roommates')),
+                    DropdownMenuItem(value: 'community', child: Text('Community')),
+                    DropdownMenuItem(value: 'business', child: Text('Business')),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (v) => setDialogState(() => groupType = v ?? 'household'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: splitMethod,
+                  decoration: const InputDecoration(labelText: 'Split method'),
+                  items: const [
+                    DropdownMenuItem(value: 'equal', child: Text('Split equally')),
+                    DropdownMenuItem(
+                      value: 'percentage',
+                      child: Text('By percentage'),
+                    ),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (v) => setDialogState(() => splitMethod = v ?? 'equal'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: descriptionController,
+                  decoration: const InputDecoration(
+                    labelText: 'Description (optional)',
+                  ),
+                  maxLines: 2,
+                ),
+              ],
+            ),
           ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Use the website to create groups')),
-              );
-            },
-            child: const Text('OK'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final name = nameController.text.trim();
+                      if (name.isEmpty) {
+                        _showSnack('Enter a group name', isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.createPaymentGroup(
+                        name: name,
+                        groupType: groupType,
+                        splitMethod: splitMethod,
+                        description: descriptionController.text.trim().isEmpty
+                            ? null
+                            : descriptionController.text.trim(),
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true || result['group'] != null) {
+                        _showSnack('Payment group created');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ?? 'Failed to create group',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Create'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -918,52 +1133,228 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
   void _showAddBeneficiaryDialog() {
     final meterController = TextEditingController();
     final nicknameController = TextEditingController();
+    var providerCode = 'ESCOM';
+    var saving = false;
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add Trusted Beneficiary'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nicknameController,
-              decoration: const InputDecoration(labelText: 'Nickname'),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add Trusted Beneficiary'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nicknameController,
+                decoration: const InputDecoration(
+                  labelText: 'Nickname',
+                  hintText: 'Home, Office…',
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: meterController,
+                decoration: const InputDecoration(labelText: 'Meter number'),
+                keyboardType: TextInputType.number,
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: providerCode,
+                decoration: const InputDecoration(labelText: 'Provider'),
+                items: const [
+                  DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM')),
+                  DropdownMenuItem(value: 'LLWB', child: Text('Lilongwe Water Board')),
+                ],
+                onChanged: saving
+                    ? null
+                    : (v) => setDialogState(() => providerCode = v ?? 'ESCOM'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
             ),
-            TextField(
-              controller: meterController,
-              decoration: const InputDecoration(labelText: 'Meter Number'),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final meter = meterController.text.trim();
+                      final nickname = nicknameController.text.trim();
+                      if (meter.isEmpty || nickname.isEmpty) {
+                        _showSnack('Enter nickname and meter number', isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.addTrustedBeneficiary(
+                        meter,
+                        providerCode,
+                        nickname,
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true ||
+                          result['beneficiary'] != null) {
+                        _showSnack('Beneficiary added');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ??
+                              'Failed to add beneficiary',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await ApiService.addTrustedBeneficiary(
-                meterController.text,
-                'ESCOM',
-                nicknameController.text,
-              );
-              _loadData();
-            },
-            child: const Text('Add'),
-          ),
-        ],
       ),
     );
   }
 
-  void _toggleRule(String ruleId) async {
+  void _showEditSecuritySettingsDialog() {
+    final confirmController = TextEditingController(
+      text: '${_securitySettings['require_confirmation_above'] ?? 50000}',
+    );
+    final txCountController = TextEditingController(
+      text: '${_securitySettings['max_daily_transactions'] ?? 10}',
+    );
+    final dailyAmountController = TextEditingController(
+      text: '${_securitySettings['max_daily_amount'] ?? 500000}',
+    );
+    var saving = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Security limits'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: confirmController,
+                  decoration: const InputDecoration(
+                    labelText: 'Confirm transactions above (MWK)',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: txCountController,
+                  decoration: const InputDecoration(
+                    labelText: 'Max transactions per day',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: dailyAmountController,
+                  decoration: const InputDecoration(
+                    labelText: 'Max daily spending (MWK)',
+                  ),
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final confirm =
+                          double.tryParse(confirmController.text.trim());
+                      final txCount =
+                          int.tryParse(txCountController.text.trim());
+                      final daily =
+                          double.tryParse(dailyAmountController.text.trim());
+                      if (confirm == null || txCount == null || daily == null) {
+                        _showSnack('Enter valid numbers', isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.updateSecuritySettings(
+                        requireConfirmationAbove: confirm,
+                        maxDailyTransactions: txCount,
+                        maxDailyAmount: daily,
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true) {
+                        _showSnack('Security settings updated');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ??
+                              'Failed to update settings',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleRule(String? ruleId) async {
+    if (ruleId == null) return;
     await ApiService.toggleAutoPayRule(ruleId);
     _loadData();
   }
 
-  void _removeBeneficiary(String id) async {
+  Future<void> _deleteRule(String? ruleId) async {
+    if (ruleId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete rule?'),
+        content: const Text('This auto-pay rule will be removed permanently.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final result = await ApiService.deleteAutoPayRule(ruleId);
+    if (result['success'] == true) {
+      _showSnack('Rule deleted');
+      _loadData();
+    } else {
+      _showSnack('Failed to delete rule', isError: true);
+    }
+  }
+
+  Future<void> _removeBeneficiary(String id) async {
     await ApiService.removeTrustedBeneficiary(id);
     _loadData();
   }

@@ -1,14 +1,52 @@
 """
 Admin Routes
 """
+import logging
 from datetime import datetime, timezone, timedelta
-from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+from typing import Any, Optional
 
+from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel, Field
+
+from services.paychangu_service import (
+    bill_pay_reference,
+    check_bill_pay_funding,
+    get_bill_transaction_details,
+    get_wallet_balance,
+)
+from services.settlement_service import (
+    SETTLEMENT_FAILED,
+    get_settlement_reconciliation,
+    mark_transactions_settled,
+    sync_paychangu_charges_for_transactions,
+)
 from utils.database import db
 from utils.auth import get_admin_user, generate_token
+from utils.transaction_crypto import decrypt_transaction_for_api
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
+
+STUCK_PAYMENT_STATUSES = ("processing", "fulfillment_failed", "paid_settling")
+
+
+class MarkSettledRequest(BaseModel):
+    references: list[str] = Field(default_factory=list)
+    transaction_ids: list[str] = Field(default_factory=list)
+    note: Optional[str] = None
+    settlement_date: Optional[str] = None
+    mark_failed: bool = False
+
+
+class SyncChargesRequest(BaseModel):
+    references: list[str] = Field(default_factory=list)
+    only_not_settled: bool = True
+    limit: int = 40
+
+
+class CloseRefundedRequest(BaseModel):
+    note: Optional[str] = None
 
 
 @router.get("/analytics")
@@ -25,6 +63,19 @@ async def get_admin_analytics(admin_user: dict = Depends(get_admin_user)):
     successful_transactions = await db.transactions.count_documents({"status": "success"})
     pending_transactions = await db.transactions.count_documents({"status": "pending"})
     failed_transactions = await db.transactions.count_documents({"status": "failed"})
+    stuck_payments = await db.transactions.count_documents(
+        {"status": {"$in": list(STUCK_PAYMENT_STATUSES)}}
+    )
+    not_settled_bank = await db.transactions.count_documents(
+        {
+            "payment_received_at": {"$exists": True, "$ne": None},
+            "$or": [
+                {"settlement_status": "not_settled"},
+                {"settlement_status": {"$exists": False}},
+                {"settlement_status": None},
+            ],
+        }
+    )
     
     revenue_pipeline = [
         {"$match": {"status": "success"}},
@@ -85,7 +136,9 @@ async def get_admin_analytics(admin_user: dict = Depends(get_admin_user)):
             "total": total_transactions,
             "successful": successful_transactions,
             "pending": pending_transactions,
-            "failed": failed_transactions
+            "failed": failed_transactions,
+            "stuck_payments": stuck_payments,
+            "not_settled_bank": not_settled_bank,
         },
         "revenue": {
             "total": total_revenue,
@@ -128,6 +181,438 @@ async def get_all_transactions(
     transactions = await db.transactions.find(query, {"_id": 0}).skip(skip).limit(limit).sort("created_at", -1).to_list(limit)
     total = await db.transactions.count_documents(query)
     return {"transactions": transactions, "total": total, "skip": skip, "limit": limit}
+
+
+def _wallet_settlement_hints(main: float, collection: float) -> list[str]:
+    hints: list[str] = []
+    if main < 0:
+        hints.append(
+            f"Main balance is negative (MWK {main:,.0f}). Bill pay API uses main_balance only."
+        )
+    elif collection > 0 and main < collection:
+        hints.append(
+            f"MWK {collection:,.0f} in collection_balance from checkout — may block immediate bills/pay."
+        )
+    hints.append(
+        "Bank settlement: automatic T+1/T+2 to your linked account after merchant KYC (PayChangu dashboard → Payouts & Settlements)."
+    )
+    hints.append(
+        "Token delivery: separate from bank settlement — requires main_balance for POST /bills/pay."
+    )
+    return hints
+
+
+def _stuck_tx_flags(utility_amount_mwk: float, main: float, collection: float) -> dict[str, Any]:
+    amount = float(utility_amount_mwk)
+    return {
+        "utility_amount_mwk": amount,
+        "main_sufficient": main >= amount,
+        "collection_covers_utility": collection >= amount,
+        "likely_settlement_block": main < amount and collection >= amount,
+        "total_wallet_mwk": main + collection,
+    }
+
+
+@router.get("/stuck-payments")
+async def get_stuck_payments(
+    limit: int = 100,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """
+    Paid checkout transactions waiting on PayChangu bill pay (token not issued).
+    Includes wallet collection vs main balance for settlement debugging.
+    """
+    wallet = await get_wallet_balance()
+    main = wallet.get("main_balance", 0) if wallet.get("success") else None
+    collection = wallet.get("collection_balance", 0) if wallet.get("success") else None
+
+    stuck = await db.transactions.find(
+        {"status": {"$in": list(STUCK_PAYMENT_STATUSES)}},
+        {"_id": 0},
+    ).sort("created_at", -1).limit(min(limit, 200)).to_list(min(limit, 200))
+
+    funding_sample = await check_bill_pay_funding(1.0) if wallet.get("success") else {}
+
+    items = []
+    for tx in stuck:
+        plain = decrypt_transaction_for_api(tx) or tx
+        amount = float(tx.get("amount") or 0)
+        flags = (
+            _stuck_tx_flags(amount, main, collection)
+            if main is not None and collection is not None
+            else {}
+        )
+        items.append(
+            {
+                "id": tx.get("id"),
+                "reference": tx.get("reference"),
+                "user_id": tx.get("user_id"),
+                "provider_code": tx.get("provider_code"),
+                "account_number": plain.get("account_number"),
+                "customer_name": tx.get("customer_name"),
+                "amount": amount,
+                "fee": tx.get("fee"),
+                "total": tx.get("total"),
+                "status": tx.get("status"),
+                "settlement_status": tx.get("settlement_status", "not_settled"),
+                "payment_method": tx.get("payment_method"),
+                "fulfillment_error": tx.get("fulfillment_error"),
+                "payment_settling": tx.get("payment_settling"),
+                "payment_received_at": tx.get("payment_received_at"),
+                "paychangu_status": tx.get("paychangu_status"),
+                "created_at": tx.get("created_at"),
+                "bill_fulfilled": tx.get("bill_fulfilled", False),
+                "settlement": flags,
+            }
+        )
+
+    return {
+        "success": True,
+        "count": len(items),
+        "wallet": {
+            "success": wallet.get("success", False),
+            "currency": wallet.get("currency", "MWK"),
+            "main_balance": main,
+            "collection_balance": collection,
+            "environment": wallet.get("environment"),
+            "negative_main": (main or 0) < 0,
+            "settlement_hints": _wallet_settlement_hints(main or 0, collection or 0),
+            "bill_pay_ready_sample": funding_sample.get("ready"),
+            "message": funding_sample.get("message") if not funding_sample.get("ready") else None,
+        },
+        "transactions": items,
+        "paychangu_dashboard_url": "https://dashboard.paychangu.com",
+    }
+
+
+@router.post("/stuck-payments/{transaction_id}/retry-fulfillment")
+async def admin_retry_stuck_fulfillment(
+    transaction_id: str,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Retry PayChangu bills/pay for a stuck (processing / fulfillment_failed) transaction."""
+    from routes.transactions import _run_bill_fulfillment, save_meter_number, create_notification
+
+    tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    if tx.get("bill_fulfilled") and tx.get("token"):
+        return {
+            "success": True,
+            "message": "Token already issued",
+            "transaction": decrypt_transaction_for_api(tx),
+        }
+
+    if tx.get("status") not in STUCK_PAYMENT_STATUSES and tx.get("status") != "success":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Transaction status '{tx.get('status')}' is not eligible for fulfillment retry",
+        )
+
+    reference = tx.get("reference")
+    fulfillment = await _run_bill_fulfillment(tx)
+
+    if fulfillment.get("success") and fulfillment.get("token"):
+        token = fulfillment["token"]
+        provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+        success_update = {
+            "status": "success",
+            "token": token,
+            "token_units": fulfillment.get("token_units"),
+            "bill_fulfilled": True,
+            "fulfillment_error": None,
+            "payment_settling": False,
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if provider and provider.get("type") == "tv":
+            success_update["expires_at"] = (
+                datetime.now(timezone.utc) + timedelta(days=30)
+            ).isoformat()
+
+        await db.transactions.update_one({"reference": reference}, {"$set": success_update})
+        await save_meter_number(tx["user_id"], tx, provider)
+        await create_notification(
+            user_id=tx["user_id"],
+            title="Token Ready",
+            message=f"Your {tx['provider_code']} token is ready.",
+            notification_type="payment_success",
+            data={"transaction_id": tx["id"], "provider_code": tx["provider_code"], "token": token},
+        )
+        updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+        logger.info("Admin retried fulfillment OK for %s", reference)
+        return {
+            "success": True,
+            "message": "Utility token issued via PayChangu",
+            "token": token,
+            "transaction": decrypt_transaction_for_api(updated),
+        }
+
+    err = fulfillment.get("message", "Fulfillment failed")
+    new_status = "processing" if fulfillment.get("settling") else "fulfillment_failed"
+    await db.transactions.update_one(
+        {"reference": reference},
+        {
+            "$set": {
+                "status": new_status,
+                "fulfillment_error": err,
+                "payment_settling": fulfillment.get("settling", False),
+            }
+        },
+    )
+    raise HTTPException(
+        status_code=502,
+        detail={
+            "message": err,
+            "settling": fulfillment.get("settling", False),
+            "wallet": fulfillment.get("wallet"),
+        },
+    )
+
+
+async def _apply_token_delivery_to_transaction(
+    tx: dict,
+    *,
+    token: str,
+    token_units: float | None,
+    admin_user: dict,
+) -> dict:
+    """Mark transaction successful and notify customer when token is available."""
+    from routes.transactions import create_notification, save_meter_number
+
+    reference = tx.get("reference")
+    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+    success_update = {
+        "status": "success",
+        "token": token,
+        "token_units": token_units,
+        "bill_fulfilled": True,
+        "fulfillment_error": None,
+        "payment_settling": False,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if provider and provider.get("type") == "tv":
+        success_update["expires_at"] = (
+            datetime.now(timezone.utc) + timedelta(days=30)
+        ).isoformat()
+
+    await db.transactions.update_one({"reference": reference}, {"$set": success_update})
+    await save_meter_number(tx["user_id"], tx, provider)
+    await create_notification(
+        user_id=tx["user_id"],
+        title="Token Ready",
+        message=f"Your {tx['provider_code']} token is ready.",
+        notification_type="payment_success",
+        data={
+            "transaction_id": tx["id"],
+            "provider_code": tx["provider_code"],
+            "token": token,
+        },
+    )
+    updated = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
+    logger.info("Token delivered to user for %s (admin %s)", reference, admin_user.get("id"))
+    return decrypt_transaction_for_api(updated)
+
+
+@router.post("/stuck-payments/{transaction_id}/sync-token")
+async def admin_sync_token_from_paychangu(
+    transaction_id: str,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """
+    Pull ESCOM/utility token from PayChangu (GET /bills/getTransactions) when bill pay
+    succeeded in PayChangu but the app did not store the token.
+    """
+    tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    if tx.get("bill_fulfilled") and tx.get("token"):
+        return {
+            "success": True,
+            "message": "Token already on file",
+            "transaction": decrypt_transaction_for_api(tx),
+        }
+
+    checkout_ref = (tx.get("reference") or "").strip()
+    lookup_refs = []
+    if checkout_ref:
+        lookup_refs.append(bill_pay_reference(checkout_ref))
+        lookup_refs.append(checkout_ref)
+
+    recovered = None
+    used_ref = None
+    for ref in lookup_refs:
+        result = await get_bill_transaction_details(ref)
+        if result.get("token"):
+            recovered = result
+            used_ref = ref
+            break
+
+    if not recovered:
+        raise HTTPException(
+            status_code=404,
+            detail={
+                "message": (
+                    "No token found in PayChangu for this payment. "
+                    "Confirm the bill shows success in the PayChangu dashboard."
+                ),
+                "references_checked": lookup_refs,
+            },
+        )
+
+    plain = await _apply_token_delivery_to_transaction(
+        tx,
+        token=recovered["token"],
+        token_units=recovered.get("token_units"),
+        admin_user=admin_user,
+    )
+    return {
+        "success": True,
+        "message": f"Token synced from PayChangu ({used_ref})",
+        "token": recovered["token"],
+        "transaction": plain,
+    }
+
+
+@router.post("/stuck-payments/{transaction_id}/close-refunded")
+async def admin_close_stuck_as_refunded(
+    transaction_id: str,
+    body: CloseRefundedRequest = CloseRefundedRequest(),
+    admin_user: dict = Depends(get_admin_user),
+):
+    """
+    Close a stuck paid transaction after refunding in PayChangu (no token issued).
+    Removes it from the stuck list and records settlement as failed for reconciliation.
+    """
+    from routes.transactions import create_notification
+
+    tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    if tx.get("bill_fulfilled") and tx.get("token"):
+        raise HTTPException(
+            status_code=400,
+            detail="Token already issued — cannot close as refunded",
+        )
+
+    if tx.get("status") not in STUCK_PAYMENT_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Transaction status '{tx.get('status')}' is not a stuck payment",
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    note = (body.note or "").strip() or "Refunded via PayChangu — no token issued"
+    reference = tx.get("reference")
+
+    update = {
+        "status": "failed",
+        "paychangu_status": "refunded",
+        "fulfillment_error": note,
+        "bill_fulfilled": False,
+        "payment_settling": False,
+        "settlement_status": SETTLEMENT_FAILED,
+        "settlement_note": note,
+        "refund_closed_at": now,
+        "refund_closed_by": admin_user.get("id"),
+    }
+    unset = {"token": "", "token_units": ""}
+
+    await db.transactions.update_one(
+        {"id": transaction_id},
+        {"$set": update, "$unset": unset},
+    )
+
+    amount = float(tx.get("amount") or 0)
+    await create_notification(
+        user_id=tx["user_id"],
+        title="Payment Refunded",
+        message=(
+            f"Your {tx['provider_code']} payment of MWK {amount:,.0f} was refunded. "
+            "No utility token was issued."
+        ),
+        notification_type="payment_failed",
+        data={
+            "transaction_id": tx["id"],
+            "reference": reference,
+            "provider_code": tx.get("provider_code"),
+            "amount": amount,
+            "refunded": True,
+        },
+    )
+
+    updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    logger.info("Admin closed stuck payment as refunded: %s (%s)", reference, transaction_id)
+    return {
+        "success": True,
+        "message": "Transaction closed as refunded",
+        "transaction": decrypt_transaction_for_api(updated),
+    }
+
+
+@router.get("/settlements/reconciliation")
+async def settlements_reconciliation(
+    settlement_status: Optional[str] = None,
+    days: int = 90,
+    limit: int = 200,
+    skip: int = 0,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Compare confirmed payments vs bank settlement status (PayChangu verify + ledger)."""
+    return await get_settlement_reconciliation(
+        settlement_status=settlement_status,
+        days=days,
+        limit=limit,
+        skip=skip,
+    )
+
+
+@router.post("/settlements/sync-charges")
+async def settlements_sync_charges(
+    body: SyncChargesRequest,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Pull PayChangu charges/amount from verify-payment for reconciliation rows."""
+    return await sync_paychangu_charges_for_transactions(
+        references=body.references or None,
+        only_not_settled=body.only_not_settled,
+        limit=body.limit,
+    )
+
+
+@router.post("/settlements/mark-settled")
+async def settlements_mark_settled(
+    body: MarkSettledRequest,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Mark transactions as settled to bank (after matching PayChangu dashboard / bank statement)."""
+    if not body.references and not body.transaction_ids:
+        raise HTTPException(status_code=400, detail="Provide references or transaction_ids")
+    try:
+        return await mark_transactions_settled(
+            admin_user_id=admin_user["id"],
+            references=body.references or None,
+            transaction_ids=body.transaction_ids or None,
+            note=body.note,
+            settlement_date=body.settlement_date,
+            mark_failed=body.mark_failed,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/settlements/history")
+async def settlements_history(
+    limit: int = 50,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Audit log of admin settlement mark actions."""
+    records = await db.settlement_records.find({}, {"_id": 0}).sort("marked_at", -1).limit(
+        min(limit, 200)
+    ).to_list(min(limit, 200))
+    return {"success": True, "records": records, "count": len(records)}
 
 
 @router.put("/users/{user_id}/toggle-admin")

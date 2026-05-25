@@ -1,9 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { API_URL } from '../config';
+import {
+  clearAppUnlockSession,
+  getAppUnlockToken,
+  setAppUnlockSession,
+} from '../lib/appUnlockStorage';
 
 const AppLockContext = createContext(null);
-const STORAGE_KEY = 'app_unlock_token';
-const STORAGE_EXPIRY_KEY = 'app_unlock_expires_at';
 
 export const useAppLock = () => {
   const context = useContext(AppLockContext);
@@ -13,7 +16,7 @@ export const useAppLock = () => {
   return context;
 };
 
-export const getStoredUnlockToken = () => sessionStorage.getItem(STORAGE_KEY);
+export const getStoredUnlockToken = () => getAppUnlockToken();
 
 export const AppLockProvider = ({ children }) => {
   const [unlocked, setUnlocked] = useState(false);
@@ -24,25 +27,30 @@ export const AppLockProvider = ({ children }) => {
 
   const checkStatus = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/app/status`, { credentials: 'omit' });
+      const token = getAppUnlockToken();
+      const headers = {};
+      if (token) {
+        headers['X-App-Unlock-Token'] = token;
+      }
+      const res = await fetch(`${API_URL}/app/status`, { headers });
       const data = await res.json();
       setGuardEnabled(Boolean(data.requires_unlock));
       if (!data.requires_unlock) {
         setUnlocked(true);
         return;
       }
-      const token = sessionStorage.getItem(STORAGE_KEY);
-      const expiresAt = sessionStorage.getItem(STORAGE_EXPIRY_KEY);
-      if (token && expiresAt && new Date(expiresAt) > new Date()) {
+      if (data.admin_unlocked) {
         setUnlocked(true);
-      } else {
-        sessionStorage.removeItem(STORAGE_KEY);
-        sessionStorage.removeItem(STORAGE_EXPIRY_KEY);
-        setUnlocked(false);
+        return;
       }
+      if (token) {
+        clearAppUnlockSession();
+      }
+      setUnlocked(false);
     } catch {
-      setGuardEnabled(false);
-      setUnlocked(true);
+      // If status cannot be loaded, assume guard is on so admin APIs are not called without unlock.
+      setGuardEnabled(true);
+      setUnlocked(false);
     } finally {
       setLoading(false);
     }
@@ -50,6 +58,16 @@ export const AppLockProvider = ({ children }) => {
 
   useEffect(() => {
     checkStatus();
+  }, [checkStatus]);
+
+  useEffect(() => {
+    const onStorage = (event) => {
+      if (event.key === 'app_unlock_token' || event.key === 'app_unlock_expires_at') {
+        checkStatus();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, [checkStatus]);
 
   const unlock = async (passphrase) => {
@@ -68,8 +86,7 @@ export const AppLockProvider = ({ children }) => {
       }
       const minutes = data.expires_in_minutes || 480;
       const expiresAt = new Date(Date.now() + minutes * 60 * 1000).toISOString();
-      sessionStorage.setItem(STORAGE_KEY, data.unlock_token);
-      sessionStorage.setItem(STORAGE_EXPIRY_KEY, expiresAt);
+      setAppUnlockSession(data.unlock_token, expiresAt);
       setUnlocked(true);
       return true;
     } catch {
@@ -81,8 +98,7 @@ export const AppLockProvider = ({ children }) => {
   };
 
   const lock = () => {
-    sessionStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(STORAGE_EXPIRY_KEY);
+    clearAppUnlockSession();
     setUnlocked(false);
   };
 

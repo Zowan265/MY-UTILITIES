@@ -43,7 +43,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
         actions: [
           IconButton(
             icon: const Icon(Icons.add),
-            onPressed: () => _showAddSubscription(context),
+            onPressed: _showAddSubscription,
           ),
         ],
       ),
@@ -97,10 +97,10 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            const Row(
               children: [
                 Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-                const SizedBox(width: 8),
+                SizedBox(width: 8),
                 Text(
                   'Expiring Soon',
                   style: TextStyle(
@@ -177,7 +177,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
           ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
-            onPressed: () => _showAddSubscription(context),
+            onPressed: _showAddSubscription,
             icon: const Icon(Icons.add),
             label: const Text('Add Subscription'),
           ),
@@ -188,9 +188,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
 
   Widget _buildSubscriptionCard(Subscription sub, bool isDark) {
     final isExpired = sub.expiresAt != null && sub.expiresAt!.isBefore(DateTime.now());
-    final daysLeft = sub.expiresAt != null 
-        ? sub.expiresAt!.difference(DateTime.now()).inDays 
-        : null;
+    final daysLeft = sub.expiresAt?.difference(DateTime.now()).inDays;
 
     Color statusColor;
     String statusText;
@@ -237,7 +235,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                     color: AppColors.tv.withAlpha(26),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Icon(
+                  child: const Icon(
                     Icons.tv,
                     color: AppColors.tv,
                     size: 28,
@@ -355,7 +353,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     );
   }
 
-  void _showAddSubscription(BuildContext context) async {
+  Future<void> _showAddSubscription() async {
     final providers = await ApiService.getProviders();
     final tvProviders = providers.where((p) => p.type == 'tv').toList();
 
@@ -481,7 +479,7 @@ class _AddSubscriptionSheetState extends State<_AddSubscriptionSheet> {
                 color: AppColors.tv.withAlpha(26),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(Icons.tv, color: AppColors.tv),
+              child: const Icon(Icons.tv, color: AppColors.tv),
             ),
             const SizedBox(width: 16),
             Expanded(

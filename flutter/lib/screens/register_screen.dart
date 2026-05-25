@@ -447,12 +447,6 @@ class _OtpInputState extends State<_OtpInput> {
     }
   }
 
-  void _onKeyDown(int index, RawKeyEvent event) {
-    if (event.logicalKey.keyLabel == 'Backspace' && _controllers[index].text.isEmpty && index > 0) {
-      _focusNodes[index - 1].requestFocus();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Column(

@@ -14,6 +14,9 @@ from utils.config import (
     SMTP_PASSWORD,
     SENDER_EMAIL,
     SENDER_NAME,
+    SITE_DISPLAY_NAME,
+    BUSINESS_EMAIL,
+    DEFAULT_SITE_URL,
     is_smtp_configured,
 )
 
@@ -56,13 +59,13 @@ def send_email_sync(to_email: str, subject: str, html_body: str) -> bool:
 def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification") -> bool:
     """Send OTP verification email."""
     subject_map = {
-        "registration": "Your Utilities MW verification code",
-        "verification": "Your Utilities MW verification code",
-        "password_reset": "Reset your Utilities MW PIN",
-        "login": "Your Utilities MW login code",
+        "registration": f"Your {SITE_DISPLAY_NAME} verification code",
+        "verification": f"Your {SITE_DISPLAY_NAME} verification code",
+        "password_reset": f"Reset your {SITE_DISPLAY_NAME} PIN",
+        "login": f"Your {SITE_DISPLAY_NAME} login code",
     }
 
-    subject = subject_map.get(purpose, "Your Utilities MW verification code")
+    subject = subject_map.get(purpose, f"Your {SITE_DISPLAY_NAME} verification code")
 
     html_body = f"""
     <!DOCTYPE html>
@@ -70,12 +73,12 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification") 
     <head><meta charset="UTF-8"></head>
     <body style="font-family: system-ui, sans-serif; background: #f4f4f4; padding: 24px;">
       <div style="max-width: 560px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 32px;">
-        <h1 style="color: #059669; margin: 0 0 8px;">Utilities MW</h1>
+        <h1 style="color: #059669; margin: 0 0 8px;">{SITE_DISPLAY_NAME}</h1>
         <p style="color: #6b7280;">Your verification code for {purpose.replace('_', ' ')}:</p>
         <p style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #059669; font-family: monospace;">{otp_code}</p>
         <p style="color: #6b7280; font-size: 14px;">Expires in 2 minutes. Never share this code.</p>
         <p style="color: #9ca3af; font-size: 12px; margin-top: 24px;">
-          https://utilities.mw · info@utilitiesmw.com
+          {DEFAULT_SITE_URL} · {BUSINESS_EMAIL}
         </p>
       </div>
     </body>
@@ -99,13 +102,13 @@ def send_payment_confirmation_email(
 
     html_body = f"""
     <html><body style="font-family: system-ui, sans-serif;">
-      <h2>Payment successful — Utilities MW</h2>
+      <h2>Payment successful — {SITE_DISPLAY_NAME}</h2>
       <p><strong>Provider:</strong> {provider_name}</p>
       <p><strong>Account:</strong> {account}</p>
       <p><strong>Amount:</strong> MWK {amount:,.0f}</p>
       <p><strong>Reference:</strong> {reference}</p>
       {token_section}
-      <p style="color: #6b7280;">Thank you for using Utilities MW.</p>
+      <p style="color: #6b7280;">Thank you for using {SITE_DISPLAY_NAME}. Questions? {BUSINESS_EMAIL}</p>
     </body></html>
     """
 

@@ -13,6 +13,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
 
 from utils.pin import hash_pin as bcrypt_hash_pin, verify_pin
+from models.schemas import UserSecuritySettings
 
 router = APIRouter(prefix="/security", tags=["Security"])
 
@@ -62,13 +63,23 @@ def hash_transaction_pin(pin: str) -> str:
     return bcrypt_hash_pin(pin)
 
 async def get_security_settings(user_id: str):
-    """Get or create security settings"""
+    """Get or create transaction PIN / 2FA settings."""
     settings = await db.security_settings.find_one({"user_id": user_id}, {"_id": 0})
     if not settings:
         settings = {"id": str(uuid.uuid4()), "user_id": user_id, "transaction_pin_set": False, "transaction_pin_hash": None, "two_factor_enabled": False, "two_factor_method": None, "login_alerts": True, "transaction_alerts": True, "max_daily_transaction": 500000, "max_single_transaction": 100000, "failed_pin_attempts": 0, "pin_locked_until": None, "created_at": datetime.now(timezone.utc).isoformat()}
         await db.security_settings.insert_one(settings)
         settings.pop("_id", None)
     return settings
+
+
+async def get_fraud_protection_settings(user_id: str) -> dict:
+    """Get or create Smart Assistant fraud-protection limits."""
+    doc = await db.user_security_settings.find_one({"user_id": user_id}, {"_id": 0})
+    if not doc:
+        model = UserSecuritySettings(user_id=user_id)
+        doc = model.model_dump()
+        await db.user_security_settings.insert_one(doc)
+    return doc
 
 async def log_security_event(user_id: str, event_type: str, details: dict):
     """Log a security event"""
@@ -77,24 +88,73 @@ async def log_security_event(user_id: str, event_type: str, details: dict):
 
 @router.get("/settings")
 async def get_security_settings_route(current_user: dict = Depends(get_current_user)):
-    """Get security settings"""
+    """Get security settings (PIN/2FA + Smart Assistant fraud limits)."""
     settings = await get_security_settings(current_user["id"])
-    return {"transaction_pin_set": settings["transaction_pin_set"], "two_factor_enabled": settings["two_factor_enabled"], "two_factor_method": settings["two_factor_method"], "login_alerts": settings["login_alerts"], "transaction_alerts": settings["transaction_alerts"], "max_daily_transaction": settings["max_daily_transaction"], "max_single_transaction": settings["max_single_transaction"]}
+    fraud = await get_fraud_protection_settings(current_user["id"])
+    return {
+        "transaction_pin_set": settings["transaction_pin_set"],
+        "two_factor_enabled": settings["two_factor_enabled"],
+        "two_factor_method": settings["two_factor_method"],
+        "login_alerts": settings["login_alerts"],
+        "transaction_alerts": settings["transaction_alerts"],
+        "max_daily_transaction": settings["max_daily_transaction"],
+        "max_single_transaction": settings["max_single_transaction"],
+        "require_confirmation_above": fraud.get("require_confirmation_above", 50000),
+        "max_daily_transactions": fraud.get("max_daily_transactions", 10),
+        "max_daily_amount": fraud.get("max_daily_amount", 500000),
+        "enable_location_check": fraud.get("enable_location_check", True),
+        "notify_on_all_transactions": fraud.get("notify_on_all_transactions", True),
+    }
+
 
 @router.put("/settings")
-async def update_security_settings(request: UpdateSecuritySettingsRequest, current_user: dict = Depends(get_current_user)):
-    """Update security settings"""
-    update_data = {"updated_at": datetime.now(timezone.utc).isoformat()}
-    if request.login_alerts is not None:
-        update_data["login_alerts"] = request.login_alerts
-    if request.transaction_alerts is not None:
-        update_data["transaction_alerts"] = request.transaction_alerts
-    if request.max_daily_transaction is not None:
-        update_data["max_daily_transaction"] = request.max_daily_transaction
-    if request.max_single_transaction is not None:
-        update_data["max_single_transaction"] = request.max_single_transaction
-    await get_security_settings(current_user["id"])
-    await db.security_settings.update_one({"user_id": current_user["id"]}, {"$set": update_data})
+async def update_security_settings(
+    current_user: dict = Depends(get_current_user),
+    login_alerts: Optional[bool] = None,
+    transaction_alerts: Optional[bool] = None,
+    max_daily_transaction: Optional[float] = None,
+    max_single_transaction: Optional[float] = None,
+    require_confirmation_above: Optional[float] = None,
+    max_daily_transactions: Optional[int] = None,
+    max_daily_amount: Optional[float] = None,
+    enable_location_check: Optional[bool] = None,
+    notify_on_all_transactions: Optional[bool] = None,
+):
+    """Update security settings (query params from web/mobile clients)."""
+    pin_update: dict = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    if login_alerts is not None:
+        pin_update["login_alerts"] = login_alerts
+    if transaction_alerts is not None:
+        pin_update["transaction_alerts"] = transaction_alerts
+    if max_daily_transaction is not None:
+        pin_update["max_daily_transaction"] = max_daily_transaction
+    if max_single_transaction is not None:
+        pin_update["max_single_transaction"] = max_single_transaction
+
+    if len(pin_update) > 1:
+        await get_security_settings(current_user["id"])
+        await db.security_settings.update_one(
+            {"user_id": current_user["id"]}, {"$set": pin_update}
+        )
+
+    fraud_update: dict = {}
+    if require_confirmation_above is not None:
+        fraud_update["require_confirmation_above"] = require_confirmation_above
+    if max_daily_transactions is not None:
+        fraud_update["max_daily_transactions"] = max_daily_transactions
+    if max_daily_amount is not None:
+        fraud_update["max_daily_amount"] = max_daily_amount
+    if enable_location_check is not None:
+        fraud_update["enable_location_check"] = enable_location_check
+    if notify_on_all_transactions is not None:
+        fraud_update["notify_on_all_transactions"] = notify_on_all_transactions
+
+    if fraud_update:
+        await get_fraud_protection_settings(current_user["id"])
+        await db.user_security_settings.update_one(
+            {"user_id": current_user["id"]}, {"$set": fraud_update}
+        )
+
     return {"success": True, "message": "Settings updated"}
 
 @router.post("/transaction-pin/set")

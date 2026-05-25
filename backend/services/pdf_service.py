@@ -9,6 +9,8 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 from reportlab.lib.enums import TA_CENTER
 
+from utils.config import SITE_DISPLAY_NAME, BUSINESS_EMAIL, DEFAULT_SITE_URL
+
 
 def generate_receipt_pdf(transaction: dict, provider: dict, user: dict) -> io.BytesIO:
     """Generate a PDF receipt for a transaction"""
@@ -24,7 +26,7 @@ def generate_receipt_pdf(transaction: dict, provider: dict, user: dict) -> io.By
     elements = []
     
     # Header
-    elements.append(Paragraph("My Utilities", title_style))
+    elements.append(Paragraph(SITE_DISPLAY_NAME, title_style))
     elements.append(Paragraph("Transaction Receipt", subtitle_style))
     elements.append(Spacer(1, 20))
     elements.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor("#8B5CF6")))
@@ -61,6 +63,8 @@ def generate_receipt_pdf(transaction: dict, provider: dict, user: dict) -> io.By
         ["Service Type:", service_type],
         [f"{account_label}:", transaction.get("account_number", "N/A")],
     ]
+    if transaction.get("customer_name"):
+        service_data.append(["Account Holder:", transaction.get("customer_name")])
     
     if transaction.get("package_name"):
         service_data.append(["Package:", transaction.get("package_name")])
@@ -119,9 +123,9 @@ def generate_receipt_pdf(transaction: dict, provider: dict, user: dict) -> io.By
     footer_style = ParagraphStyle('Footer', parent=styles['Normal'], fontSize=9, alignment=TA_CENTER, textColor=colors.grey)
     elements.append(HRFlowable(width="100%", thickness=1, color=colors.lightgrey))
     elements.append(Spacer(1, 10))
-    elements.append(Paragraph("Thank you for using My Utilities!", footer_style))
+    elements.append(Paragraph(f"Thank you for using {SITE_DISPLAY_NAME}!", footer_style))
     elements.append(Paragraph(f"Customer: {user.get('full_name', 'N/A')} | Phone: {user.get('phone', 'N/A')}", footer_style))
-    elements.append(Paragraph("For support, contact support@myutilities.mw", footer_style))
+    elements.append(Paragraph(f"{DEFAULT_SITE_URL} · {BUSINESS_EMAIL}", footer_style))
     
     doc.build(elements)
     buffer.seek(0)

@@ -105,11 +105,15 @@ class Transaction(BaseModel):
     provider_code: str
     account_number: str
     amount: float
+    fee: Optional[float] = None
+    total: Optional[float] = None
     currency: str = "MWK"
-    status: str = "pending"  # pending, success, failed
+    status: str = "pending"  # pending, processing, success, failed, fulfillment_failed
+    settlement_status: str = "not_settled"  # not_settled | settled | settlement_failed (bank T+1/T+2)
     token: Optional[str] = None
     token_units: Optional[float] = None
     reference: str = Field(default_factory=lambda: ''.join(random.choices(string.ascii_uppercase + string.digits, k=12)))
+    customer_name: Optional[str] = None  # From PayChangu bill validation (account holder)
     payment_url: Optional[str] = None
     package_name: Optional[str] = None
     expires_at: Optional[str] = None
@@ -123,6 +127,7 @@ class TransactionCreate(BaseModel):
     amount: float
     location: Optional[dict] = None
     package_name: Optional[str] = None
+    customer_name: Optional[str] = None  # PayChangu-validated account holder name
 
 class LocationData(BaseModel):
     name: str

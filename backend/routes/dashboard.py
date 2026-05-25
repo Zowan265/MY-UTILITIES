@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends
 
 from utils.database import db
 from utils.auth import get_current_user
+from utils.transaction_crypto import decrypt_transactions_list
 
 router = APIRouter(tags=["Dashboard"])
 
@@ -61,6 +62,6 @@ async def get_dashboard_stats(current_user: dict = Depends(get_current_user)):
         "total_spent": total_spent,
         "total_tokens": total_tokens,
         "saved_accounts": accounts_count,
-        "recent_transactions": recent,
+        "recent_transactions": decrypt_transactions_list(recent),
         "expiring_subscriptions": expiring_soon
     }

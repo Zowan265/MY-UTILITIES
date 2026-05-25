@@ -3,7 +3,7 @@ import { Shield, Lock, Loader2 } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Textarea } from '../components/ui/textarea';
 import { useAppLock } from '../contexts/AppLockContext';
-import AppBrandLogo from '../components/AppBrandLogo';
+import { AppBrandLogo } from '../components/AppBrandLogo';
 
 const AppUnlockPage = () => {
   const { unlock, unlocking, error } = useAppLock();
@@ -20,7 +20,7 @@ const AppUnlockPage = () => {
     <div className="min-h-screen flex flex-col items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-lg space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
-          <AppBrandLogo className="w-16 h-16" />
+          <AppBrandLogo banner className="w-full" />
           <div className="flex items-center gap-2 text-primary">
             <Shield className="w-6 h-6" />
             <h1 className="text-2xl font-bold tracking-tight">Secure access</h1>
