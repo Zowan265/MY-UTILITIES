@@ -61,15 +61,17 @@ class _ProfileTabState extends State<ProfileTab> {
     final authProvider = Provider.of<AuthProvider>(context);
     final themeProvider = Provider.of<ThemeProvider>(context);
     final user = authProvider.user;
+    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
+    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Profile'),
         elevation: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
         children: [
           // Profile Card
           Container(
@@ -282,7 +284,7 @@ class _ProfileTabState extends State<ProfileTab> {
             icon: Icons.info_outline,
             iconColor: AppColors.textSecondaryLight,
             title: 'About',
-            subtitle: 'Version 1.0.0',
+            subtitle: 'Version 2.0.0',
             onTap: () => _showAboutDialog(),
           ),
 
@@ -643,7 +645,7 @@ class _ProfileTabState extends State<ProfileTab> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Version 1.0.0'),
+            Text('Version 2.0.0'),
             SizedBox(height: 12),
             Text(
               'My Utilities is a fintech app for managing utility payments in Malawi. '

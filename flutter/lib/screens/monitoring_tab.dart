@@ -521,45 +521,45 @@ class _MonitoringTabState extends State<MonitoringTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Usage Statistics',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
+          Text(
+            'Usage Statistics',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: ['week', 'month', 'year'].map((period) {
+              final isActive = _historyPeriod == period;
+              return GestureDetector(
+                onTap: () {
+                  setState(() => _historyPeriod = period);
+                  _loadMeterHistory();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isActive ? AppColors.primary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isActive
+                          ? AppColors.primary
+                          : (isDark ? AppColors.borderDark : AppColors.borderLight),
                     ),
-              ),
-              Row(
-                children: ['week', 'month', 'year'].map((period) {
-                  final isActive = _historyPeriod == period;
-                  return Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: GestureDetector(
-                      onTap: () {
-                        setState(() => _historyPeriod = period);
-                        _loadMeterHistory();
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: isActive ? AppColors.primary : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          period[0].toUpperCase() + period.substring(1),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: isActive ? Colors.white : null,
-                          ),
-                        ),
-                      ),
+                  ),
+                  child: Text(
+                    period[0].toUpperCase() + period.substring(1),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: isActive ? Colors.white : null,
                     ),
-                  );
-                }).toList(),
-              ),
-            ],
+                  ),
+                ),
+              );
+            }).toList(),
           ),
           const SizedBox(height: 16),
           Row(

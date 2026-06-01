@@ -9,6 +9,7 @@ import '../services/biometric_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/ios_ui.dart';
 import '../utils/theme.dart';
+import '../widgets/app_background.dart';
 import '../widgets/app_brand_logo.dart';
 import 'register_screen.dart';
 import 'forgot_pin_screen.dart';
@@ -315,11 +316,8 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         );
 
-    return Scaffold(
-      backgroundColor: useIosNativeChrome
-          ? CupertinoColors.systemGroupedBackground.resolveFrom(context)
-          : null,
-      body: SafeArea(child: body),
+    return AuthScreenShell(
+      child: SafeArea(child: body),
     );
   }
 
@@ -340,15 +338,21 @@ class _LoginScreenState extends State<LoginScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'API: $label',
+            'API: ${ApiService.baseUrl}',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: isDark ? Colors.white70 : Colors.black54,
+            ),
           ),
           if (isLocalDevice) ...[
             const SizedBox(height: 6),
             Text(
-              'Physical device → flutter run with '
-              '--dart-define=USE_LOCAL_BACKEND=true '
-              '--dart-define=LOCAL_PC_IP=<your-mac-ip>',
+              'Physical iPhone → run: ./scripts/sync-local-ip.sh\n'
+              'Backend must be on: http://<mac-ip>:8001',
               style: TextStyle(
                 fontSize: 11,
                 color: isDark ? Colors.white70 : Colors.black54,

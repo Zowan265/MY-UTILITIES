@@ -9,7 +9,9 @@ import 'insights_tab.dart';
 import 'subscriptions_tab.dart';
 import 'monitoring_tab.dart';
 import 'organization_tab.dart';
-import 'smart_assistant_tab.dart';
+import 'saved_accounts_screen.dart';
+import '../widgets/ios_components.dart';
+import '../utils/ios_ui.dart';
 
 class ServicesTab extends StatefulWidget {
   const ServicesTab({super.key});
@@ -49,21 +51,19 @@ class _ServicesTabState extends State<ServicesTab> {
     final electricity = _providers.where((p) => p.type == 'electricity').toList();
     final water = _providers.where((p) => p.type == 'water').toList();
     final tv = _providers.where((p) => p.type == 'tv').toList();
+    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
+    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: AppBar(
-        title: const Text('Services'),
-        centerTitle: false,
-        elevation: 0,
-      ),
+      backgroundColor: Colors.transparent,
+      appBar: iosTabAppBar(context: context, title: 'Services', large: true),
       body: RefreshIndicator(
         onRefresh: _loadProviders,
         color: AppColors.primary,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
                 children: [
                   // Quick Actions
                   _buildQuickActionsSection(isDark),
@@ -108,9 +108,9 @@ class _ServicesTabState extends State<ServicesTab> {
 
   Widget _buildQuickActionsSection(bool isDark) {
     const actions = <Map<String, dynamic>>[
+      {'label': 'Saved', 'icon': Icons.bookmark_outline, 'color': AppColors.primary, 'screen': 'saved'},
       {'label': 'QR Code', 'icon': Icons.qr_code, 'color': Colors.teal, 'screen': 'qr'},
       {'label': 'Insights', 'icon': Icons.insights, 'color': Colors.purple, 'screen': 'insights'},
-      {'label': 'Smart', 'icon': Icons.auto_awesome, 'color': Colors.deepPurple, 'screen': 'smart'},
       {'label': 'TV Subs', 'icon': Icons.tv, 'color': Colors.blue, 'screen': 'subscriptions'},
       {'label': 'Monitoring', 'icon': Icons.monitor_heart_outlined, 'color': Colors.red, 'screen': 'monitoring'},
       {'label': 'Corporate', 'icon': Icons.business, 'color': Colors.indigo, 'screen': 'organization'},
@@ -119,14 +119,7 @@ class _ServicesTabState extends State<ServicesTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Quick Actions',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
-        ),
+        IosSectionHeader(title: 'Quick Actions'),
         const SizedBox(height: 12),
         GridView.builder(
           shrinkWrap: true,
@@ -207,7 +200,7 @@ class _ServicesTabState extends State<ServicesTab> {
       'subscriptions' => const SubscriptionsTab(),
       'monitoring' => const MonitoringTab(),
       'organization' => const OrganizationTab(),
-      'smart' => const SmartAssistantTab(),
+      'saved' => const SavedAccountsScreen(),
       _ => null,
     };
     if (page != null) {

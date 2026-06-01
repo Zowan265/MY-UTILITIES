@@ -9,6 +9,7 @@ import 'providers/language_provider.dart';
 import 'services/notification_service.dart';
 import 'services/payment_deep_link_service.dart';
 import 'utils/theme.dart';
+import 'utils/ios_ui.dart';
 import 'screens/splash_screen.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -58,6 +59,11 @@ class _MyUtilitiesAppState extends State<MyUtilitiesApp> {
       ],
       child: Consumer2<ThemeProvider, LanguageProvider>(
         builder: (context, themeProvider, languageProvider, child) {
+          final isDark = themeProvider.themeMode == ThemeMode.dark ||
+              (themeProvider.themeMode == ThemeMode.system &&
+                  WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+                      Brightness.dark);
+          applyIosSystemChrome(isDark: isDark);
           return MaterialApp(
             navigatorKey: rootNavigatorKey,
             title: 'SmartPay Utilities',

@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
+import '../utils/ios_ui.dart';
 import '../utils/theme.dart';
+import '../widgets/app_background.dart';
+import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
 import 'services_tab.dart';
 import 'history_tab.dart';
 import 'smart_assistant_tab.dart';
 import 'profile_tab.dart';
+import 'buy_token_screen.dart';
+import '../services/api_service.dart';
+import '../utils/app_navigation.dart';
 
-/// Single navigation shell for iOS and Android — avoids CupertinoTabScaffold
-/// issues that can leave a blank screen on physical devices.
+/// Single navigation shell for iOS and Android.
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -30,80 +35,55 @@ class _MainScreenState extends State<MainScreen> {
     const ProfileTab(),
   ];
 
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
-        children: _tabs,
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 10,
-              offset: const Offset(0, -5),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildNavItem(0, Icons.home_outlined, Icons.home, 'Home', isDark),
-                _buildNavItem(1, Icons.grid_view_outlined, Icons.grid_view, 'Services', isDark),
-                _buildNavItem(2, Icons.history_outlined, Icons.history, 'History', isDark),
-                _buildNavItem(3, Icons.auto_awesome_outlined, Icons.auto_awesome, 'Smart', isDark),
-                _buildNavItem(4, Icons.person_outline, Icons.person, 'Profile', isDark),
-              ],
-            ),
-          ),
-        ),
-      ),
+  Future<void> _openQuickPay() async {
+    final providers = await ApiService.getProviders();
+    if (!mounted || providers.isEmpty) return;
+    final electricity = providers.where((p) => p.type == 'electricity');
+    final provider = electricity.isNotEmpty ? electricity.first : providers.first;
+    await AppNavigation.push(
+      context,
+      BuyTokenScreen(provider: provider),
     );
   }
 
-  Widget _buildNavItem(int index, IconData icon, IconData activeIcon, String label, bool isDark) {
-    final isSelected = _currentIndex == index;
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    applyIosSystemChrome(isDark: isDark);
 
-    return GestureDetector(
-      onTap: () => setState(() => _currentIndex = index),
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary.withValues(alpha: 0.1) : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final body = IndexedStack(index: _currentIndex, children: _tabs);
+
+    return AppBackground(
+      subtle: true,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: true,
+        body: Stack(
+          fit: StackFit.expand,
           children: [
-            Icon(
-              isSelected ? activeIcon : icon,
-              color: isSelected
-                  ? AppColors.primary
-                  : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
-              size: 24,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                color: isSelected
-                    ? AppColors.primary
-                    : (isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight),
+            body,
+            Positioned(
+              right: 24,
+              bottom: 96 + MediaQuery.of(context).padding.bottom,
+              child: FloatingActionButton.extended(
+                onPressed: _openQuickPay,
+                backgroundColor: AppColors.primary,
+                elevation: 4,
+                icon: const Icon(Icons.bolt, color: Colors.white),
+                label: const Text(
+                  'Pay',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ],
+        ),
+        bottomNavigationBar: SmartPayNavBar(
+          currentIndex: _currentIndex,
+          onTap: (i) => setState(() => _currentIndex = i),
         ),
       ),
     );

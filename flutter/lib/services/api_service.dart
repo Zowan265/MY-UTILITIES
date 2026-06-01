@@ -1,60 +1,66 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import '../constants/demo_credentials.dart';
 import '../models/models.dart';
 import 'app_unlock_service.dart';
 
 class ApiService {
-  // ========== CONFIGURATION ==========
   // Set offlineMode=true only for UI demos without a backend.
   static const bool offlineMode = false;
 
-  // Production API — utilities.mw
-  static const String productionApiUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://utilities.mw/api',
-  );
+  static String get _localPcIp => const String.fromEnvironment(
+        'LOCAL_PC_IP',
+        defaultValue: ApiConfig.localPcIp,
+      );
 
-  // Local dev: set USE_LOCAL_BACKEND=true when running uvicorn on your PC.
-  static const bool useLocalBackend = bool.fromEnvironment(
-    'USE_LOCAL_BACKEND',
-    defaultValue: false,
-  );
-  static const String localPcIp = String.fromEnvironment(
-    'LOCAL_PC_IP',
-    defaultValue: '192.168.1.100',
-  );
+  static bool get _useLocal {
+    if (offlineMode) return false;
+    if (const bool.fromEnvironment('USE_PRODUCTION')) return false;
+    if (const bool.fromEnvironment('USE_LOCAL_BACKEND')) return true;
+    return ApiConfig.useLocalBackend;
+  }
 
-  static String get _androidEmulatorUrl => 'http://10.0.2.2:8001/api';
-  static String get _iosSimulatorUrl => 'http://127.0.0.1:8001/api';
-  static String get _localDeviceUrl => 'http://$localPcIp:8001/api';
+  /// Whether the app targets the local backend (for UI hints).
+  static bool get useLocalBackend => _useLocal;
+
+  static String get _androidEmulatorUrl =>
+      'http://10.0.2.2:${ApiConfig.localPort}/api';
+  static String get _iosSimulatorUrl =>
+      'http://127.0.0.1:${ApiConfig.localPort}/api';
+  static String get _localDeviceUrl =>
+      'http://$_localPcIp:${ApiConfig.localPort}/api';
+
+  static bool get _isIosSimulator {
+    if (!Platform.isIOS) return false;
+    return Platform.environment.containsKey('SIMULATOR_DEVICE_NAME') ||
+        Platform.environment['SIMULATOR_DEVICE_NAME'] != null;
+  }
 
   static String get baseUrl {
-    if (offlineMode) return productionApiUrl;
-    if (useLocalBackend) {
+    if (offlineMode) return ApiConfig.productionUrl;
+    if (_useLocal) {
       if (Platform.isAndroid) return _androidEmulatorUrl;
       if (Platform.isIOS) {
-        final isSimulator = Platform.environment['SIMULATOR_DEVICE_NAME'] != null;
-        return isSimulator ? _iosSimulatorUrl : _localDeviceUrl;
+        return _isIosSimulator ? _iosSimulatorUrl : _localDeviceUrl;
       }
       return _localDeviceUrl;
     }
-    return productionApiUrl;
+    return ApiConfig.productionUrl;
   }
 
-  /// Human-readable API target (shown on login in debug builds).
   static String get apiTargetLabel {
     if (offlineMode) return 'offline demo';
-    if (useLocalBackend) {
-      if (Platform.isIOS &&
-          Platform.environment['SIMULATOR_DEVICE_NAME'] == null) {
-        return 'local Mac at $localPcIp:8001';
+    if (_useLocal) {
+      if (Platform.isIOS && !_isIosSimulator) {
+        return 'local Mac at $_localPcIp:${ApiConfig.localPort}';
       }
-      return 'local backend (port 8001)';
+      return 'local backend (port ${ApiConfig.localPort})';
     }
-    return productionApiUrl;
+    return ApiConfig.productionUrl;
   }
 
   static String? _responseErrorDetail(dynamic data) {
@@ -441,9 +447,11 @@ class ApiService {
       return {
         'success': false,
         'error':
-            'Cannot reach API ($apiTargetLabel). '
-            'On a physical iPhone, run with USE_LOCAL_BACKEND and your Mac LAN IP, '
-            'or use production credentials. ($e)',
+            'Cannot reach $baseUrl — is the backend running on your Mac?\n'
+            'Start: cd backend && source .venv/bin/activate && '
+            'uvicorn server:app --reload --host 0.0.0.0 --port 8001\n'
+            'Physical iPhone: run ./scripts/sync-local-ip.sh then restart the app.\n'
+            '($e)',
       };
     }
   }
@@ -492,7 +500,10 @@ class ApiService {
         };
       }
       
-      return {'success': false, 'error': data['detail'] ?? 'Registration failed'};
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Registration failed',
+      };
     } catch (e) {
       return {'success': false, 'error': 'Connection error: ${e.toString()}'};
     }
@@ -1540,6 +1551,52 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> addGroupMember({
+    required String groupId,
+    required String name,
+    required String phone,
+    double? sharePercentage,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'success': true,
+        'member': {
+          'name': name,
+          'phone': phone,
+          'share_percentage': sharePercentage,
+          'is_admin': false,
+        },
+      };
+    }
+    try {
+      final params = <String, String>{'name': name, 'phone': phone};
+      if (sharePercentage != null) {
+        params['share_percentage'] = sharePercentage.toString();
+      }
+      final uri = Uri.parse(
+        '$baseUrl/groups/$groupId/members',
+      ).replace(queryParameters: params);
+      final response = await http
+          .post(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      try {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return {
+          'success': false,
+          'error': data['detail']?.toString() ?? 'Failed to add member',
+        };
+      } catch (_) {
+        return {'success': false, 'error': 'Failed to add member'};
+      }
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   // ========== TRUSTED BENEFICIARIES ==========
   static Future<List<dynamic>> getTrustedBeneficiaries() async {
     // OFFLINE MODE: Return demo beneficiaries
@@ -1957,6 +2014,223 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 30));
       return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getStuckPayments({int limit = 100}) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {'transactions': [], 'count': 0, 'wallet': {'success': true}};
+    }
+    try {
+      final headers = await _adminAuthHeaders;
+      final uri = Uri.parse('$baseUrl/admin/stuck-payments').replace(
+        queryParameters: {'limit': '$limit'},
+      );
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {
+        'error': _adminApiErrorMessage(response, 'Failed to load stuck payments'),
+      };
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> retryStuckFulfillment(
+    String transactionId,
+  ) async {
+    try {
+      final headers = await _adminAuthHeaders;
+      final response = await http
+          .post(
+            Uri.parse(
+              '$baseUrl/admin/stuck-payments/$transactionId/retry-fulfillment',
+            ),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 180));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> syncStuckTokenFromPaychangu(
+    String transactionId,
+  ) async {
+    try {
+      final headers = await _adminAuthHeaders;
+      final response = await http
+          .post(
+            Uri.parse(
+              '$baseUrl/admin/stuck-payments/$transactionId/sync-token',
+            ),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 60));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> closeStuckAsRefunded(
+    String transactionId, {
+    String? note,
+  }) async {
+    try {
+      final headers = await _adminAuthHeaders;
+      final response = await http
+          .post(
+            Uri.parse(
+              '$baseUrl/admin/stuck-payments/$transactionId/close-refunded',
+            ),
+            headers: headers,
+            body: jsonEncode(
+              note != null ? <String, dynamic>{'note': note} : <String, dynamic>{},
+            ),
+          )
+          .timeout(const Duration(seconds: 30));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getSettlementReconciliation({
+    String? settlementStatus,
+    int limit = 100,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {
+        'transactions': [],
+        'reconciliation': {'not_settled_count': 0},
+      };
+    }
+    try {
+      final headers = await _adminAuthHeaders;
+      final params = <String, String>{'limit': '$limit'};
+      if (settlementStatus != null && settlementStatus.isNotEmpty) {
+        params['settlement_status'] = settlementStatus;
+      }
+      final uri = Uri.parse('$baseUrl/admin/settlements/reconciliation')
+          .replace(queryParameters: params);
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {
+        'error':
+            _adminApiErrorMessage(response, 'Failed to load settlements'),
+      };
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> syncSettlementCharges({
+    int limit = 50,
+  }) async {
+    try {
+      final headers = await _adminAuthHeaders;
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/admin/settlements/sync-charges'),
+            headers: headers,
+            body: jsonEncode({'limit': limit}),
+          )
+          .timeout(const Duration(seconds: 120));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> markSettlements({
+    required List<String> transactionIds,
+    required String settlementStatus,
+    String? note,
+    String? settledAt,
+  }) async {
+    try {
+      final headers = await _adminAuthHeaders;
+      final body = <String, dynamic>{
+        'transaction_ids': transactionIds,
+        'settlement_status': settlementStatus,
+      };
+      if (note != null) body['note'] = note;
+      if (settledAt != null) body['settled_at'] = settledAt;
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/admin/settlements/mark-settled'),
+            headers: headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 60));
+      return jsonDecode(response.body);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> deleteSavedAccount(String accountId) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      _demoSavedAccounts.removeWhere((a) => a['id'] == accountId);
+      return {'success': true};
+    }
+    try {
+      final response = await http.delete(
+        Uri.parse('$baseUrl/accounts/$accountId'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {'success': false, 'error': 'Failed to delete account'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createSavedAccount({
+    required String providerCode,
+    required String accountNumber,
+    String? nickname,
+    String? customerName,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final id = 'acc_${DateTime.now().millisecondsSinceEpoch}';
+      _demoSavedAccounts.add({
+        'id': id,
+        'user_id': 'user_001',
+        'provider_code': providerCode,
+        'account_number': accountNumber,
+        'nickname': nickname,
+        'customer_name': customerName,
+      });
+      return {'success': true, 'id': id};
+    }
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/accounts'),
+        headers: await _authHeaders,
+        body: jsonEncode({
+          'provider_code': providerCode,
+          'account_number': accountNumber,
+          if (nickname != null) 'nickname': nickname,
+          if (customerName != null) 'customer_name': customerName,
+        }),
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return {'success': true, ...jsonDecode(response.body)};
+      }
+      return {'success': false, 'error': 'Failed to save account'};
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }

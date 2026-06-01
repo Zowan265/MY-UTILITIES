@@ -72,6 +72,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Smart Assistant'),
         actions: [
@@ -108,9 +109,18 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     );
   }
 
+  // Extra bottom padding so scroll content clears the floating nav bar (extendBody)
+  // and the "Pay" FAB instead of being hidden behind them.
+  EdgeInsets get _scrollPadding => EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        96 + MediaQuery.of(context).padding.bottom,
+      );
+
   Widget _buildAutomationTab(bool isDark) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: _scrollPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -208,7 +218,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
 
   Widget _buildGroupsTab(bool isDark) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: _scrollPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -235,7 +245,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
 
   Widget _buildSecurityTab(bool isDark) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: _scrollPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -342,7 +352,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     final lowBalanceMeters = _insights!['low_balance_meters'] as List? ?? [];
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: _scrollPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -645,6 +655,66 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
               ),
             ),
           ],
+          if ((group['members'] as List?)?.isNotEmpty ?? false) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: (group['members'] as List)
+                  .map<Widget>((m) => _buildMemberChip(m, isDark))
+                  .toList(),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () => _showAddMemberDialog(group),
+              icon: const Icon(Icons.person_add, size: 18),
+              label: const Text('Add member'),
+              style: TextButton.styleFrom(foregroundColor: AppColors.info),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberChip(Map<String, dynamic> member, bool isDark) {
+    final isAdmin = member['is_admin'] == true;
+    final name = (member['name']?.toString().isNotEmpty ?? false)
+        ? member['name'].toString()
+        : (member['phone']?.toString() ?? 'Member');
+    final share = member['share_percentage'];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: isDark ? AppColors.borderDark : AppColors.borderLight,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isAdmin ? Icons.shield : Icons.person,
+            size: 14,
+            color: isAdmin ? AppColors.primary : AppColors.info,
+          ),
+          const SizedBox(width: 4),
+          Text(name, style: const TextStyle(fontSize: 12)),
+          if (share != null)
+            Text(
+              '  ${share}%',
+              style: TextStyle(
+                fontSize: 11,
+                color: isDark
+                    ? AppColors.textSecondaryDark
+                    : AppColors.textSecondaryLight,
+              ),
+            ),
         ],
       ),
     );
@@ -747,16 +817,20 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+              ),
             ),
           ),
+          const SizedBox(width: 12),
           Text(
             value,
+            textAlign: TextAlign.end,
             style: const TextStyle(fontWeight: FontWeight.w600),
           ),
         ],
@@ -1123,6 +1197,118 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddMemberDialog(Map<String, dynamic> group) {
+    final nameController = TextEditingController();
+    final phoneController = TextEditingController();
+    final shareController = TextEditingController();
+    final needsShare = group['split_method'] == 'percentage';
+    var saving = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Add member to ${group['name'] ?? 'group'}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  enabled: !saving,
+                  decoration: const InputDecoration(labelText: 'Full name'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneController,
+                  enabled: !saving,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone number',
+                    hintText: '+265...',
+                  ),
+                ),
+                if (needsShare) ...[
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: shareController,
+                    enabled: !saving,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Share percentage',
+                      suffixText: '%',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final name = nameController.text.trim();
+                      final phone = phoneController.text.trim();
+                      if (name.isEmpty) {
+                        _showSnack('Enter a name', isError: true);
+                        return;
+                      }
+                      if (phone.isEmpty) {
+                        _showSnack('Enter a phone number', isError: true);
+                        return;
+                      }
+                      double? share;
+                      if (needsShare) {
+                        share = double.tryParse(shareController.text.trim());
+                        if (share == null) {
+                          _showSnack(
+                            'Enter a valid share percentage',
+                            isError: true,
+                          );
+                          return;
+                        }
+                      }
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.addGroupMember(
+                        groupId: group['id']?.toString() ?? '',
+                        name: name,
+                        phone: phone,
+                        sharePercentage: share,
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true ||
+                          result['member'] != null) {
+                        _showSnack('Member added');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ?? 'Failed to add member',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add'),
             ),
           ],
         ),

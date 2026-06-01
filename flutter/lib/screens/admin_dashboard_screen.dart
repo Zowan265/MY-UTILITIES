@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../services/app_unlock_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import '../widgets/ios_components.dart';
 import 'app_unlock_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -22,15 +24,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   Map<String, dynamic>? _analytics;
   List<Map<String, dynamic>> _users = [];
   List<Map<String, dynamic>> _transactions = [];
+  Map<String, dynamic>? _stuckPayments;
+  Map<String, dynamic>? _settlements;
+  String _settlementFilter = 'not_settled';
+  bool _stuckLoading = false;
+  bool _settlementsLoading = false;
   bool _actionLoading = false;
 
   final _currency = NumberFormat.currency(symbol: 'MK ', decimalDigits: 0);
+  final _settlementNoteCtrl = TextEditingController();
+
+  int get _stuckCount =>
+      _analytics?['transactions']?['stuck_payments'] as int? ??
+      _stuckPayments?['count'] as int? ??
+      0;
+
+  int get _notSettledCount =>
+      _analytics?['transactions']?['not_settled_bank'] as int? ??
+      _settlements?['reconciliation']?['not_settled_count'] as int? ??
+      0;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
+    _tabController.addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
+  }
+
+  void _onTabChanged() {
+    if (!_tabController.indexIsChanging) return;
+    if (_tabController.index == 3 && _stuckPayments == null) {
+      _loadStuck();
+    }
+    if (_tabController.index == 4 && _settlements == null) {
+      _loadSettlements();
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -47,16 +76,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         return;
       }
     }
-    await _loadAll();
+    await _loadCore();
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
+    _settlementNoteCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadAll() async {
+  Future<void> _loadCore() async {
     setState(() {
       _loading = true;
       _error = null;
@@ -75,74 +106,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     });
   }
 
-  Future<void> _toggleAdmin(Map<String, dynamic> user) async {
-    final id = user['id'] as String?;
-    if (id == null) return;
-    setState(() => _actionLoading = true);
-    final res = await ApiService.toggleUserAdmin(id);
+  Future<void> _loadStuck() async {
+    setState(() => _stuckLoading = true);
+    final data = await ApiService.getStuckPayments();
     if (!mounted) return;
-    setState(() => _actionLoading = false);
-    if (res['success'] == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            res['is_admin'] == true
-                ? '${user['full_name']} is now an admin'
-                : 'Admin access removed for ${user['full_name']}',
-          ),
-        ),
-      );
-      await _loadAll();
-    } else {
-      _showError(res['error']?.toString() ?? 'Failed to update user');
-    }
+    setState(() {
+      _stuckPayments = data.containsKey('error') ? null : data;
+      _stuckLoading = false;
+    });
   }
 
-  Future<void> _completeOne(String txId) async {
-    setState(() => _actionLoading = true);
-    final res = await ApiService.completeTransaction(txId);
-    if (!mounted) return;
-    setState(() => _actionLoading = false);
-    if (res['success'] == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Token: ${res['token'] ?? 'generated'}')),
-      );
-      await _loadAll();
-    } else {
-      _showError(res['error']?.toString() ?? 'Failed to complete');
-    }
-  }
-
-  Future<void> _completeAllPending() async {
-    final pending =
-        _transactions.where((t) => t['status'] == 'pending').length;
-    if (pending == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No pending transactions')),
-      );
-      return;
-    }
-    final confirmed = await _confirm(
-      'Complete all pending?',
-      'This will generate tokens for $pending transaction(s).',
+  Future<void> _loadSettlements() async {
+    setState(() => _settlementsLoading = true);
+    final data = await ApiService.getSettlementReconciliation(
+      settlementStatus: _settlementFilter == 'all' ? null : _settlementFilter,
     );
-    if (confirmed != true) return;
-    setState(() => _actionLoading = true);
-    final res = await ApiService.completeAllPendingTransactions();
     if (!mounted) return;
-    setState(() => _actionLoading = false);
-    if (res['success'] == true) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Completed ${res['completed_count'] ?? 0} transaction(s)',
-          ),
-        ),
-      );
-      await _loadAll();
-    } else {
-      _showError(res['error']?.toString() ?? 'Failed');
-    }
+    setState(() {
+      _settlements = data.containsKey('error') ? null : data;
+      _settlementsLoading = false;
+    });
+  }
+
+  Future<void> _loadAll() async {
+    await _loadCore();
+    if (_tabController.index == 3) await _loadStuck();
+    if (_tabController.index == 4) await _loadSettlements();
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+    );
+  }
+
+  void _showSuccess(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
   Future<bool?> _confirm(String title, String message) {
@@ -165,10 +164,159 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
-  void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.error),
+  Future<void> _toggleAdmin(Map<String, dynamic> user) async {
+    final id = user['id'] as String?;
+    if (id == null) return;
+    setState(() => _actionLoading = true);
+    final res = await ApiService.toggleUserAdmin(id);
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess(
+        res['is_admin'] == true
+            ? '${user['full_name']} is now an admin'
+            : 'Admin access removed',
+      );
+      await _loadAll();
+    } else {
+      _showError(res['error']?.toString() ?? 'Failed to update user');
+    }
+  }
+
+  Future<void> _completeOne(String txId) async {
+    setState(() => _actionLoading = true);
+    final res = await ApiService.completeTransaction(txId);
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess('Token: ${res['token'] ?? 'generated'}');
+      await _loadAll();
+    } else {
+      _showError(res['error']?.toString() ?? 'Failed to complete');
+    }
+  }
+
+  Future<void> _completeAllPending() async {
+    final pending =
+        _transactions.where((t) => t['status'] == 'pending').length;
+    if (pending == 0) {
+      _showSuccess('No pending transactions');
+      return;
+    }
+    final confirmed = await _confirm(
+      'Complete all pending?',
+      'Generate tokens for $pending transaction(s).',
     );
+    if (confirmed != true) return;
+    setState(() => _actionLoading = true);
+    final res = await ApiService.completeAllPendingTransactions();
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess('Completed ${res['completed_count'] ?? 0} transaction(s)');
+      await _loadAll();
+    } else {
+      _showError(res['error']?.toString() ?? 'Failed');
+    }
+  }
+
+  Future<void> _retryStuck(String txId) async {
+    setState(() => _actionLoading = true);
+    final res = await ApiService.retryStuckFulfillment(txId);
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess(res['message']?.toString() ?? 'Retry submitted');
+      await _loadStuck();
+      await _loadCore();
+    } else {
+      _showError(res['error']?.toString() ?? 'Retry failed');
+    }
+  }
+
+  Future<void> _syncStuckToken(String txId) async {
+    setState(() => _actionLoading = true);
+    final res = await ApiService.syncStuckTokenFromPaychangu(txId);
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess('Token synced');
+      await _loadStuck();
+    } else {
+      _showError(res['error']?.toString() ?? 'Sync failed');
+    }
+  }
+
+  Future<void> _closeStuckRefunded(String txId) async {
+    final confirmed = await _confirm(
+      'Close as refunded?',
+      'Mark this payment as refunded and close the stuck case.',
+    );
+    if (confirmed != true) return;
+    setState(() => _actionLoading = true);
+    final res = await ApiService.closeStuckAsRefunded(txId);
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess('Closed as refunded');
+      await _loadStuck();
+    } else {
+      _showError(res['error']?.toString() ?? 'Failed');
+    }
+  }
+
+  Future<void> _syncSettlementCharges() async {
+    setState(() => _actionLoading = true);
+    final res = await ApiService.syncSettlementCharges();
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess('Charges synced from PayChangu');
+      await _loadSettlements();
+    } else {
+      _showError(res['error']?.toString() ?? 'Sync failed');
+    }
+  }
+
+  Future<void> _markAllNotSettledSettled() async {
+    final txs = List<Map<String, dynamic>>.from(
+      _settlements?['transactions'] ?? [],
+    );
+    if (txs.isEmpty) return;
+    final ids = txs.map((t) => t['id'].toString()).toList();
+    final confirmed = await _confirm(
+      'Mark as settled?',
+      'Mark ${ids.length} transaction(s) as bank-settled.',
+    );
+    if (confirmed != true) return;
+    setState(() => _actionLoading = true);
+    final res = await ApiService.markSettlements(
+      transactionIds: ids,
+      settlementStatus: 'settled',
+      note: _settlementNoteCtrl.text.trim().isEmpty
+          ? null
+          : _settlementNoteCtrl.text.trim(),
+      settledAt: DateTime.now().toIso8601String(),
+    );
+    if (!mounted) return;
+    setState(() => _actionLoading = false);
+    if (res['success'] == true) {
+      _showSuccess('Updated ${res['updated_count'] ?? 0} record(s)');
+      await _loadSettlements();
+      await _loadCore();
+    } else {
+      _showError(res['error']?.toString() ?? 'Failed');
+    }
+  }
+
+  Future<void> _openPaychangu() async {
+    final url = Uri.parse(
+      _stuckPayments?['paychangu_dashboard_url'] as String? ??
+          'https://dashboard.paychangu.com',
+    );
+    if (await canLaunchUrl(url)) {
+      await launchUrl(url, mode: LaunchMode.externalApplication);
+    }
   }
 
   @override
@@ -176,14 +324,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
       appBar: AppBar(
-        title: const Text('Admin Dashboard'),
+        title: const Text('Admin'),
+        centerTitle: false,
         bottom: TabBar(
           controller: _tabController,
-          tabs: const [
-            Tab(text: 'Overview'),
-            Tab(text: 'Users'),
-            Tab(text: 'Transactions'),
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [
+            const Tab(text: 'Overview'),
+            const Tab(text: 'Users'),
+            const Tab(text: 'Txns'),
+            Tab(
+              text: _stuckCount > 0 ? 'Stuck ($_stuckCount)' : 'Stuck',
+            ),
+            Tab(
+              text: _notSettledCount > 0
+                  ? 'Settle ($_notSettledCount)'
+                  : 'Settle',
+            ),
           ],
         ),
         actions: [
@@ -197,51 +358,51 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ),
             )
           else
-            IconButton(
-              icon: const Icon(Icons.refresh),
-              onPressed: _loadAll,
-            ),
+            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null && _analytics == null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Text(_error!, textAlign: TextAlign.center),
-                        const SizedBox(height: 16),
-                        if (_error!.toLowerCase().contains('locked'))
-                          ElevatedButton(
-                            onPressed: () async {
-                              final unlocked = await AppNavigation.push<bool>(
-                                context,
-                                const AppUnlockScreen(),
-                              );
-                              if (unlocked == true && mounted) await _loadAll();
-                            },
-                            child: const Text('Unlock admin access'),
-                          ),
-                        const SizedBox(height: 8),
-                        OutlinedButton(
-                          onPressed: _loadAll,
-                          child: const Text('Retry'),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
+              ? _buildErrorState()
               : TabBarView(
                   controller: _tabController,
-                  children: <Widget>[
+                  children: [
                     _buildOverview(isDark),
                     _buildUsers(isDark),
                     _buildTransactions(isDark),
+                    _buildStuck(isDark),
+                    _buildSettlements(isDark),
                   ],
                 ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(_error!, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            if (_error!.toLowerCase().contains('locked'))
+              ElevatedButton(
+                onPressed: () async {
+                  final unlocked = await AppNavigation.push<bool>(
+                    context,
+                    const AppUnlockScreen(),
+                  );
+                  if (unlocked == true && mounted) await _loadAll();
+                },
+                child: const Text('Unlock admin access'),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton(onPressed: _loadAll, child: const Text('Retry')),
+          ],
+        ),
+      ),
     );
   }
 
@@ -256,49 +417,62 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (_stuckCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: IosAlertBanner(
+                message:
+                    '$_stuckCount paid — token not issued. Open Stuck tab.',
+                icon: Icons.warning_amber_rounded,
+                color: AppColors.warning,
+                actionLabel: 'Open',
+                onTap: () => _tabController.animateTo(3),
+              ),
+            ),
+          if (_notSettledCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: IosAlertBanner(
+                message:
+                    '$_notSettledCount awaiting bank settlement. Reconcile.',
+                icon: Icons.account_balance_outlined,
+                color: AppColors.info,
+                actionLabel: 'Open',
+                onTap: () => _tabController.animateTo(4),
+              ),
+            ),
           Row(
             children: [
               Expanded(
-                child: _statCard(
-                  'Users',
-                  '${users['total'] ?? 0}',
-                  '${users['admins'] ?? 0} admins',
-                  Icons.people,
-                  AppColors.primary,
-                  isDark,
+                child: IosStatTile(
+                  label: 'Users',
+                  value: '${users['total'] ?? 0}',
+                  subtitle: '${users['admins'] ?? 0} admins',
+                  icon: Icons.people,
+                  color: AppColors.primary,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _statCard(
-                  'Transactions',
-                  '${tx['total'] ?? 0}',
-                  '${tx['pending'] ?? 0} pending',
-                  Icons.receipt_long,
-                  AppColors.info,
-                  isDark,
+                child: IosStatTile(
+                  label: 'Transactions',
+                  value: '${tx['total'] ?? 0}',
+                  subtitle: '${tx['pending'] ?? 0} pending',
+                  icon: Icons.receipt_long,
+                  color: AppColors.info,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          _statCard(
-            'Revenue',
-            _currency.format(totalRev),
-            '${tx['successful'] ?? 0} successful',
-            Icons.payments,
-            AppColors.success,
-            isDark,
-            fullWidth: true,
+          IosStatTile(
+            label: 'Revenue',
+            value: _currency.format(totalRev),
+            subtitle: '${tx['successful'] ?? 0} successful',
+            icon: Icons.payments,
+            color: AppColors.success,
           ),
-          const SizedBox(height: 24),
-          Text(
-            'Quick actions',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 20),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
@@ -312,24 +486,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ),
             ),
           ),
-          const SizedBox(height: 24),
-          Text(
-            'Recent transactions',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
+          const SizedBox(height: 20),
+          const IosSectionHeader(title: 'Recent transactions'),
           const SizedBox(height: 8),
           ...(_analytics?['recent_transactions'] as List<dynamic>? ?? [])
               .take(5)
-              .map<Widget>(
+              .map(
                 (t) => _transactionTile(
                   Map<String, dynamic>.from(t as Map),
                   isDark,
                   compact: true,
                 ),
-              )
-              ,
+              ),
         ],
       ),
     );
@@ -344,34 +512,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         itemBuilder: (context, index) {
           final u = _users[index];
           final isAdmin = u['is_admin'] == true;
-          final phone = u['phone'] ?? u['email'] ?? '';
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: isAdmin
-                    ? AppColors.primary.withAlpha(40)
-                    : AppColors.info.withAlpha(40),
-                child: Icon(
-                  isAdmin ? Icons.admin_panel_settings : Icons.person,
-                  color: isAdmin ? AppColors.primary : AppColors.info,
+          return IosCard(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: isAdmin
+                      ? AppColors.primary.withValues(alpha: 0.15)
+                      : AppColors.info.withValues(alpha: 0.15),
+                  child: Icon(
+                    isAdmin ? Icons.admin_panel_settings : Icons.person,
+                    color: isAdmin ? AppColors.primary : AppColors.info,
+                  ),
                 ),
-              ),
-              title: Text(u['full_name']?.toString() ?? 'User'),
-              subtitle: Text(phone.toString()),
-              trailing: isAdmin
-                  ? OutlinedButton(
-                      onPressed: _actionLoading
-                          ? null
-                          : () => _toggleAdmin(u),
-                      child: const Text('Remove admin'),
-                    )
-                  : ElevatedButton(
-                      onPressed: _actionLoading
-                          ? null
-                          : () => _toggleAdmin(u),
-                      child: const Text('Make admin'),
-                    ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        u['full_name']?.toString() ?? 'User',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        (u['phone'] ?? u['email'] ?? '').toString(),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark
+                              ? AppColors.textSecondaryDark
+                              : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed:
+                      _actionLoading ? null : () => _toggleAdmin(u),
+                  child: Text(isAdmin ? 'Remove' : 'Make admin'),
+                ),
+              ],
             ),
           );
         },
@@ -412,6 +592,278 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  Widget _buildStuck(bool isDark) {
+    if (_stuckLoading && _stuckPayments == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final wallet = _stuckPayments?['wallet'] as Map<String, dynamic>? ?? {};
+    final txs = List<Map<String, dynamic>>.from(
+      _stuckPayments?['transactions'] ?? [],
+    );
+
+    return RefreshIndicator(
+      onRefresh: _loadStuck,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              TextButton.icon(
+                onPressed: _openPaychangu,
+                icon: const Icon(Icons.open_in_new, size: 16),
+                label: const Text('PayChangu'),
+              ),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.refresh),
+                onPressed: _stuckLoading ? null : _loadStuck,
+              ),
+            ],
+          ),
+          if (wallet['success'] == true) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: IosStatTile(
+                    label: 'Main wallet',
+                    value: _currency.format(
+                      (wallet['main_balance'] as num?)?.toDouble() ?? 0,
+                    ),
+                    icon: Icons.account_balance_wallet,
+                    color: wallet['negative_main'] == true
+                        ? AppColors.error
+                        : AppColors.success,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: IosStatTile(
+                    label: 'Collection',
+                    value: _currency.format(
+                      (wallet['collection_balance'] as num?)?.toDouble() ?? 0,
+                    ),
+                    icon: Icons.savings_outlined,
+                    color: AppColors.info,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          IosSectionHeader(
+            title: 'Stuck payments (${_stuckPayments?['count'] ?? txs.length})',
+            subtitle: 'Paid but token not issued — retry or sync',
+          ),
+          const SizedBox(height: 8),
+          if (txs.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(
+                child: Text('No stuck payments — all tokens issued.'),
+              ),
+            )
+          else
+            ...txs.map((t) => _stuckTile(t, isDark)),
+        ],
+      ),
+    );
+  }
+
+  Widget _stuckTile(Map<String, dynamic> t, bool isDark) {
+    final id = t['id']?.toString() ?? '';
+    final amount = (t['amount'] as num?)?.toDouble() ?? 0;
+
+    return IosCard(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t['provider_code']?.toString() ?? '',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              IosStatusChip(
+                label: t['status']?.toString() ?? 'stuck',
+                color: AppColors.warning,
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text('${t['account_number']} · ${_currency.format(amount)}'),
+          if (t['reference'] != null)
+            Text(t['reference'].toString(), style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: _actionLoading ? null : () => _retryStuck(id),
+                child: const Text('Retry'),
+              ),
+              OutlinedButton(
+                onPressed: _actionLoading ? null : () => _syncStuckToken(id),
+                child: const Text('Sync token'),
+              ),
+              TextButton(
+                onPressed:
+                    _actionLoading ? null : () => _closeStuckRefunded(id),
+                child: const Text('Close refunded'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSettlements(bool isDark) {
+    if (_settlementsLoading && _settlements == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    final recon =
+        _settlements?['reconciliation'] as Map<String, dynamic>? ?? {};
+    final txs = List<Map<String, dynamic>>.from(
+      _settlements?['transactions'] ?? [],
+    );
+
+    return RefreshIndicator(
+      onRefresh: _loadSettlements,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const IosSectionHeader(
+            title: 'Bank settlement',
+            subtitle: 'Reconcile PayChangu charges with your bank',
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: IosStatTile(
+                  label: 'Not settled',
+                  value: '${recon['not_settled_count'] ?? 0}',
+                  subtitle: _currency.format(
+                    (recon['not_settled_charged_mwk'] as num?)?.toDouble() ??
+                        0,
+                  ),
+                  icon: Icons.pending_outlined,
+                  color: AppColors.warning,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: IosStatTile(
+                  label: 'Settled',
+                  value: '${recon['settled_count'] ?? 0}',
+                  subtitle: _currency.format(
+                    (recon['settled_charged_mwk'] as num?)?.toDouble() ?? 0,
+                  ),
+                  icon: Icons.check_circle_outline,
+                  color: AppColors.success,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: _settlementFilter,
+            decoration: const InputDecoration(labelText: 'Filter'),
+            items: const [
+              DropdownMenuItem(value: 'not_settled', child: Text('Not settled')),
+              DropdownMenuItem(value: 'settled', child: Text('Settled')),
+              DropdownMenuItem(
+                value: 'settlement_failed',
+                child: Text('Failed'),
+              ),
+              DropdownMenuItem(value: 'all', child: Text('All')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => _settlementFilter = v);
+              _loadSettlements();
+            },
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _settlementNoteCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Settlement note (optional)',
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _actionLoading ? null : _syncSettlementCharges,
+                  icon: const Icon(Icons.sync, size: 18),
+                  label: const Text('Sync charges'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: txs.isEmpty || _actionLoading
+                      ? null
+                      : _markAllNotSettledSettled,
+                  icon: const Icon(Icons.done_all, size: 18),
+                  label: const Text('Mark settled'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.success,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          if (txs.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: Text('No transactions for this filter.')),
+            )
+          else
+            ...txs.map((t) {
+              final status = t['settlement_status']?.toString() ?? '';
+              Color c = AppColors.warning;
+              if (status == 'settled') c = AppColors.success;
+              if (status == 'settlement_failed') c = AppColors.error;
+              return IosCard(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            t['provider_code']?.toString() ?? '',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${t['reference'] ?? t['id']} · ${_currency.format((t['amount'] as num?)?.toDouble() ?? 0)}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IosStatusChip(label: status, color: c),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
   Widget _transactionTile(
     Map<String, dynamic> t,
     bool isDark, {
@@ -433,113 +885,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         statusColor = AppColors.warning;
     }
 
-    return Card(
+    return IosCard(
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    t['provider_code']?.toString() ?? '',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusColor.withAlpha(30),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    status.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: statusColor,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${t['account_number']} · ${_currency.format(amount)}',
-              style: TextStyle(
-                fontSize: 13,
-                color: isDark
-                    ? AppColors.textSecondaryDark
-                    : AppColors.textSecondaryLight,
-              ),
-            ),
-            if (t['reference'] != null)
-              Text(
-                t['reference'].toString(),
-                style: const TextStyle(fontSize: 12),
-              ),
-            if (t['token'] != null) ...[
-              const SizedBox(height: 6),
-              SelectableText(
-                'Token: ${t['token']}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.success,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-            if (isPending && !compact) ...[
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  onPressed: _actionLoading
-                      ? null
-                      : () => _completeOne(t['id'].toString()),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.success,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: const Text('Complete'),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _statCard(
-    String label,
-    String value,
-    String subtitle,
-    IconData icon,
-    Color color,
-    bool isDark, {
-    bool fullWidth = false,
-  }) {
-    return Container(
-      width: fullWidth ? double.infinity : null,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  t['provider_code']?.toString() ?? '',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              IosStatusChip(label: status, color: statusColor),
+            ],
+          ),
+          const SizedBox(height: 4),
           Text(
-            label,
+            '${t['account_number']} · ${_currency.format(amount)}',
             style: TextStyle(
               fontSize: 13,
               color: isDark
@@ -547,20 +911,33 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   : AppColors.textSecondaryLight,
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-          ),
-          Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark
-                  ? AppColors.textSecondaryDark
-                  : AppColors.textSecondaryLight,
+          if (t['token'] != null) ...[
+            const SizedBox(height: 6),
+            SelectableText(
+              'Token: ${t['token']}',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.success,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
+          ],
+          if (isPending && !compact) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ElevatedButton(
+                onPressed: _actionLoading
+                    ? null
+                    : () => _completeOne(t['id'].toString()),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.success,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Complete'),
+              ),
+            ),
+          ],
         ],
       ),
     );

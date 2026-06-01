@@ -15,7 +15,8 @@ class RegisterScreen extends StatefulWidget {
 
 class _RegisterScreenState extends State<RegisterScreen> {
   final _nameController = TextEditingController();
-  final _identifierController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _pinController = TextEditingController();
   final _confirmPinController = TextEditingController();
   
@@ -28,11 +29,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _otpExpired = false;
   int _otpTimeoutSeconds = ApiService.otpTimeoutSeconds;
 
-  bool get _isEmail => _identifierController.text.contains('@');
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  bool _isValidEmail(String email) => _emailPattern.hasMatch(email.trim());
+
+  bool _isValidPhone(String phone) {
+    final digits = phone.replaceAll(RegExp(r'[\s\-+]'), '');
+    return RegExp(r'^(265)?0?\d{9}$').hasMatch(digits);
+  }
 
   Future<void> _register() async {
     final name = _nameController.text.trim();
-    final identifier = _identifierController.text.trim();
+    final email = _emailController.text.trim().toLowerCase();
+    final phone = _phoneController.text.trim();
     final pin = _pinController.text;
     final confirmPin = _confirmPinController.text;
 
@@ -40,8 +49,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _showError('Please enter your full name');
       return;
     }
-    if (identifier.isEmpty) {
-      _showError('Please enter your phone number or email');
+    if (email.isEmpty) {
+      _showError('Please enter your email address');
+      return;
+    }
+    if (!_isValidEmail(email)) {
+      _showError('Please enter a valid email address');
+      return;
+    }
+    if (phone.isEmpty) {
+      _showError('Please enter your phone number');
+      return;
+    }
+    if (!_isValidPhone(phone)) {
+      _showError('Please enter a valid Malawi phone number (e.g. 0984664723)');
       return;
     }
     if (pin.length < 4 || pin.length > 6) {
@@ -59,8 +80,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final result = await authProvider.register(
       fullName: name,
       pin: pin,
-      phone: _isEmail ? null : identifier,
-      email: _isEmail ? identifier : null,
+      phone: phone,
+      email: email,
     );
 
     if (mounted) {
@@ -193,14 +214,29 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 16),
 
-        // Phone or Email
+        // Email (OTP sent here)
         TextField(
-          controller: _identifierController,
+          controller: _emailController,
           keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
-            labelText: 'Phone Number or Email',
-            hintText: '0984664723 or email@example.com',
+            labelText: 'Email Address',
+            hintText: 'you@example.com',
+            helperText: 'We send your verification code to this email',
+            prefixIcon: Icon(Icons.email_outlined),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Phone number
+        TextField(
+          controller: _phoneController,
+          keyboardType: TextInputType.phone,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            labelText: 'Phone Number',
+            hintText: '0984664723',
             prefixIcon: Icon(Icons.phone_outlined),
           ),
         ),
@@ -296,7 +332,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         const SizedBox(height: 24),
 
         Text(
-          'Verify Your ${_isEmail ? "Email" : "Phone"}',
+          'Verify Your Email',
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.bold,
           ),
@@ -304,7 +340,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          'We sent a verification code to\n$_identifier',
+          'We sent a 6-digit verification code to\n$_identifier',
           style: TextStyle(
             color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
           ),
@@ -415,7 +451,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   void dispose() {
     _nameController.dispose();
-    _identifierController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
     _pinController.dispose();
     _confirmPinController.dispose();
     super.dispose();

@@ -83,9 +83,11 @@ class _HistoryTabState extends State<HistoryTab> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasActiveFilters = _statusFilter != 'all' || _providerFilter != 'all' || _searchQuery.isNotEmpty;
+    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
+    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Transaction History'),
         actions: [
@@ -233,7 +235,7 @@ class _HistoryTabState extends State<HistoryTab> {
                   : _transactions.isEmpty
                       ? _buildEmptyState(isDark, hasActiveFilters)
                       : ListView.builder(
-                          padding: const EdgeInsets.all(16),
+                          padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
                           itemCount: _transactions.length,
                           itemBuilder: (context, index) {
                             return _buildTransactionCard(_transactions[index], isDark);

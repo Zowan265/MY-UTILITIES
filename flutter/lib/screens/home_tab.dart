@@ -3,6 +3,7 @@ import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import '../utils/ios_ui.dart';
 import '../utils/admin_navigation.dart';
 import 'buy_token_screen.dart';
 
@@ -59,12 +60,14 @@ class _HomeTabState extends State<HomeTab> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = ApiService.currentUser;
+    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
+    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
-      appBar: AppBar(
-        title: const Text('SmartPay Utilities'),
-        centerTitle: false,
-        elevation: 0,
+      backgroundColor: Colors.transparent,
+      appBar: iosTabAppBar(
+        context: context,
+        title: 'SmartPay',
+        large: true,
         actions: [
           IconButton(
             icon: const Icon(Icons.notifications_outlined),
@@ -78,7 +81,7 @@ class _HomeTabState extends State<HomeTab> {
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : ListView(
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
                 children: [
                   // Welcome Card - Matching website gradient
                   _buildWelcomeCard(user, isDark),

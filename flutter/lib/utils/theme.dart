@@ -42,6 +42,7 @@ class AppTheme {
     brightness: Brightness.light,
     primaryColor: AppColors.primary,
     scaffoldBackgroundColor: AppColors.backgroundLight,
+    canvasColor: AppColors.backgroundLight,
     fontFamily: 'Inter',
     colorScheme: const ColorScheme.light(
       primary: AppColors.primary,
@@ -144,6 +145,7 @@ class AppTheme {
     brightness: Brightness.dark,
     primaryColor: AppColors.primaryLight,
     scaffoldBackgroundColor: AppColors.backgroundDark,
+    canvasColor: AppColors.backgroundDark,
     fontFamily: 'Inter',
     colorScheme: const ColorScheme.dark(
       primary: AppColors.primaryLight,
