@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { User, Shield, ChevronRight, Plus, Loader2 } from 'lucide-react';
+import { User, Shield, ChevronRight, Plus, Loader2, Eye, EyeOff } from 'lucide-react';
 import { AppBrandLogo } from '../components/AppBrandLogo';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -15,6 +15,7 @@ import { API_URL, BACKEND_URL } from '../config';
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
+  const [showPin, setShowPin] = useState(false);
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -90,15 +91,24 @@ const LoginPage = () => {
               <div className="relative">
                 <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
-                  type="password"
+                  type={showPin ? "text" : "password"}
                   inputMode="numeric"
                   maxLength={6}
                   value={pin}
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
                   placeholder="Enter your PIN"
-                  className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-base tracking-widest"
+                  className="w-full pl-12 pr-12 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-base tracking-widest"
                   data-testid="pin-input"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((prev) => !prev)}
+                  className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label={showPin ? "Hide PIN" : "Show PIN"}
+                  data-testid="toggle-pin-visibility"
+                >
+                  {showPin ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                </button>
               </div>
             </div>
 
