@@ -303,7 +303,7 @@ const LandingPage = () => {
                 The easiest way to pay your utility bills in Malawi. Fast, secure, and always available.
               </p>
               <p className="text-gray-400 text-sm">
-                <span className="mr-2">📞</span> +265 984 664 723
+                <span className="mr-2">📞</span> 0994123079
               </p>
             </div>
             <div>

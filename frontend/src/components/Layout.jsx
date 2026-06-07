@@ -6,7 +6,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Home, CreditCard, Sparkles, Tv, Activity, Users, 
-  History, Wallet, User, Shield, Zap, LogOut, Menu 
+  History, Wallet, User, Shield, Zap, LogOut, Menu, Layers
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsDropdown from './NotificationsDropdown';
@@ -22,6 +22,7 @@ const Layout = ({ children }) => {
     { path: "/", icon: Home, label: "Home" },
     { path: "/buy", icon: CreditCard, label: "Buy Token" },
     { path: "/smart", icon: Sparkles, label: "Smart" },
+    { path: "/features", icon: Layers, label: "Features" },
     { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
     { path: "/monitoring", icon: Activity, label: "Monitoring" },
     { path: "/organization", icon: Users, label: "Corporate" },

@@ -11,6 +11,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { getApiUrl } from '../config';
 
 const AUTO_HOME_SECONDS = 12;
+const POLL_INTERVAL_MS = 2500;
+const MAX_POLL_ATTEMPTS = 72; // ~3 minutes while bill pay retries
 
 const PaymentCallbackPage = () => {
   const [status, setStatus] = useState('checking');
@@ -24,10 +26,10 @@ const PaymentCallbackPage = () => {
   const statusUrl = useCallback((paymentTxId, txRef) => {
     const api = getApiUrl();
     if (txRef) {
-      return `${api}/transactions/status/ref/${encodeURIComponent(txRef)}?sync=true`;
+      return `${api}/transactions/status/ref/${encodeURIComponent(txRef)}?sync=true&quick=true`;
     }
     if (paymentTxId) {
-      return `${api}/transactions/status/${paymentTxId}?sync=true`;
+      return `${api}/transactions/status/${paymentTxId}?sync=true&quick=true`;
     }
     return null;
   }, []);
@@ -55,9 +57,10 @@ const PaymentCallbackPage = () => {
       let attempts = 0;
       const pollStatus = async () => {
         try {
-          const response = await axios.get(url, { timeout: 45000 });
+          const response = await axios.get(url, { timeout: 30000 });
           const tx = response.data;
           if (tx.id) setTxId(tx.id);
+          setTransaction((prev) => ({ ...prev, ...tx }));
           if (tx.status === 'success' && tx.token) {
             setTransaction(tx);
             setStatus('success');
@@ -68,6 +71,8 @@ const PaymentCallbackPage = () => {
             setTransaction(tx);
             setStatus('fulfillment_failed');
             if (tx.fulfillment_error) setErrorDetail(tx.fulfillment_error);
+            // Bill pay may still be finishing in the background — keep polling briefly.
+            if (attempts < 8) return false;
             return true;
           }
           if (tx.status === 'processing' || tx.payment_settling) {
@@ -128,10 +133,17 @@ const PaymentCallbackPage = () => {
               /* fall through */
             }
           }
-          if (attempts >= 12) {
-            setStatus(tx.status === 'pending' ? 'pending' : 'error');
-            if (!tx.id) {
-              setErrorDetail('Could not confirm payment status. Check History or retry below.');
+          if (attempts >= MAX_POLL_ATTEMPTS) {
+            if (tx.status === 'processing' || tx.payment_settling) {
+              setStatus('processing');
+              setErrorDetail(
+                'Payment confirmed. Token delivery is still in progress — tap Refresh or check History in a minute.'
+              );
+            } else {
+              setStatus(tx.status === 'pending' ? 'pending' : 'error');
+              if (!tx.id) {
+                setErrorDetail('Could not confirm payment status. Check History or retry below.');
+              }
             }
             return true;
           }
@@ -162,8 +174,8 @@ const PaymentCallbackPage = () => {
       if (!done) {
         const interval = setInterval(async () => {
           if (await pollStatus()) clearInterval(interval);
-        }, 2000);
-        setTimeout(() => clearInterval(interval), 30000);
+        }, POLL_INTERVAL_MS);
+        setTimeout(() => clearInterval(interval), POLL_INTERVAL_MS * MAX_POLL_ATTEMPTS);
       }
     } catch (error) {
       setStatus('error');

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
+import 'emergency_credit_screen.dart';
 
 class SmartAssistantTab extends StatefulWidget {
   const SmartAssistantTab({super.key});
@@ -118,12 +119,71 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
         96 + MediaQuery.of(context).padding.bottom,
       );
 
+  Widget _buildEmergencyCreditCard(bool isDark) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.orange.withAlpha(204), Colors.deepOrange.shade400],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => openEmergencyCreditScreen(context),
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(51),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.emergency, color: Colors.white),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Emergency Credit',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      Text(
+                        'PayChangu advance · 21-day term · auto-repay on next purchase',
+                        style: TextStyle(
+                          color: Colors.white.withAlpha(217),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: Colors.white),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAutomationTab(bool isDark) {
     return SingleChildScrollView(
       padding: _scrollPadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildEmergencyCreditCard(isDark),
           // Fraud Alerts Banner
           if (_fraudAlerts.isNotEmpty)
             Container(
@@ -666,14 +726,30 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
             ),
           ],
           const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () => _showAddMemberDialog(group),
-              icon: const Icon(Icons.person_add, size: 18),
-              label: const Text('Add member'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.info),
-            ),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            alignment: WrapAlignment.end,
+            children: [
+              TextButton.icon(
+                onPressed: () => _showAddMemberDialog(group),
+                icon: const Icon(Icons.person_add, size: 18),
+                label: const Text('Add member'),
+                style: TextButton.styleFrom(foregroundColor: AppColors.info),
+              ),
+              TextButton.icon(
+                onPressed: () => _showAddGroupMeterDialog(group),
+                icon: const Icon(Icons.electric_meter, size: 18),
+                label: const Text('Add meter'),
+                style: TextButton.styleFrom(foregroundColor: AppColors.info),
+              ),
+              TextButton.icon(
+                onPressed: () => _showCreateSplitBillDialog(group),
+                icon: const Icon(Icons.receipt_long, size: 18),
+                label: const Text('Split bill'),
+                style: TextButton.styleFrom(foregroundColor: AppColors.success),
+              ),
+            ],
           ),
         ],
       ),
@@ -1309,6 +1385,257 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddGroupMeterDialog(Map<String, dynamic> group) {
+    final nameController = TextEditingController();
+    final meterController = TextEditingController();
+    var providerCode = 'ESCOM';
+    var saving = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Add meter to ${group['name'] ?? 'group'}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  enabled: !saving,
+                  decoration: const InputDecoration(
+                    labelText: 'Label',
+                    hintText: 'Home, Office…',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: meterController,
+                  enabled: !saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Meter number'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: providerCode,
+                  decoration: const InputDecoration(labelText: 'Provider'),
+                  items: const [
+                    DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM')),
+                    DropdownMenuItem(
+                      value: 'LLWB',
+                      child: Text('Lilongwe Water Board'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'BWB',
+                      child: Text('Blantyre Water Board'),
+                    ),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (v) =>
+                          setDialogState(() => providerCode = v ?? 'ESCOM'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final meter = meterController.text.trim();
+                      if (meter.isEmpty) {
+                        _showSnack('Enter a meter number', isError: true);
+                        return;
+                      }
+                      final label = nameController.text.trim();
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.addGroupMeter(
+                        groupId: group['id']?.toString() ?? '',
+                        meterNumber: meter,
+                        providerCode: providerCode,
+                        name: label.isEmpty ? meter : label,
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true ||
+                          result['meter'] != null) {
+                        _showSnack('Meter added to group');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ?? 'Failed to add meter',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showCreateSplitBillDialog(Map<String, dynamic> group) {
+    final meterController = TextEditingController();
+    final amountController = TextEditingController();
+    final dueDateController = TextEditingController();
+    var providerCode = 'ESCOM';
+    var saving = false;
+    final memberCount = (group['members'] as List?)?.length ?? 0;
+    final splitMethod = group['split_method'] ?? 'equal';
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Split bill • ${group['name'] ?? 'group'}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Split across $memberCount member${memberCount == 1 ? '' : 's'} using $splitMethod split.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: meterController,
+                  enabled: !saving,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Meter number'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: providerCode,
+                  decoration: const InputDecoration(labelText: 'Provider'),
+                  items: const [
+                    DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM')),
+                    DropdownMenuItem(
+                      value: 'LLWB',
+                      child: Text('Lilongwe Water Board'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'BWB',
+                      child: Text('Blantyre Water Board'),
+                    ),
+                  ],
+                  onChanged: saving
+                      ? null
+                      : (v) =>
+                          setDialogState(() => providerCode = v ?? 'ESCOM'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: amountController,
+                  enabled: !saving,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Total amount',
+                    prefixText: 'MWK ',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: dueDateController,
+                  enabled: !saving,
+                  readOnly: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Due date (optional)',
+                    hintText: 'Tap to pick',
+                  ),
+                  onTap: saving
+                      ? null
+                      : () async {
+                          final now = DateTime.now();
+                          final picked = await showDatePicker(
+                            context: dialogContext,
+                            initialDate: now,
+                            firstDate: now,
+                            lastDate: now.add(const Duration(days: 365)),
+                          );
+                          if (picked != null) {
+                            dueDateController.text =
+                                picked.toIso8601String().split('T').first;
+                          }
+                        },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final meter = meterController.text.trim();
+                      final amount = double.tryParse(
+                        amountController.text.trim(),
+                      );
+                      if (meter.isEmpty) {
+                        _showSnack('Enter a meter number', isError: true);
+                        return;
+                      }
+                      if (amount == null || amount <= 0) {
+                        _showSnack('Enter a valid amount', isError: true);
+                        return;
+                      }
+                      setDialogState(() => saving = true);
+                      final result = await ApiService.createGroupContribution(
+                        groupId: group['id']?.toString() ?? '',
+                        meterNumber: meter,
+                        providerCode: providerCode,
+                        totalAmount: amount,
+                        dueDate: dueDateController.text.trim().isEmpty
+                            ? null
+                            : dueDateController.text.trim(),
+                      );
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (result['success'] == true ||
+                          result['contribution'] != null) {
+                        _showSnack('Split bill created');
+                        _loadData();
+                      } else {
+                        _showSnack(
+                          result['error']?.toString() ??
+                              'Failed to create split bill',
+                          isError: true,
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Create'),
             ),
           ],
         ),

@@ -37,6 +37,18 @@ BILLERS_REQUIRING_AMOUNT = {"escom", "mra", "masm"}
 # After checkout, funds land in collection_balance; bills/pay debits main_balance.
 FULFILLMENT_RETRY_SECONDS = (0, 3, 8, 15, 30, 60, 90)
 
+# ESCOM/prepaid tokens are numeric; reject short or placeholder values.
+MIN_UTILITY_TOKEN_DIGITS = 16
+_PLACEHOLDER_TOKEN_FRAGMENTS = (
+    "demo",
+    "fake",
+    "test",
+    "placeholder",
+    "sample",
+    "xxxx",
+    "0000",
+)
+
 
 def bill_pay_reference(checkout_reference: str) -> str:
     """Unique reference for bills/pay (separate from checkout tx_ref)."""
@@ -169,6 +181,118 @@ def parse_validate_bill_response(body: dict) -> dict:
     return {"customer_name": customer_name, "raw": raw_data}
 
 
+LIVE_BALANCE_KEYS = (
+    "balance",  # PayChangu ESCOM: remaining kWh in data.balance
+    "balance_units",
+    "remaining_units",
+    "remaining_balance",
+    "prepaid_balance",
+    "meter_balance",
+    "credit_units",
+    "units_balance",
+    "available_units",
+    "available_balance",
+    "units_remaining",
+    "credit_balance",
+)
+
+LIVE_AMOUNT_KEYS = (
+    "balance_amount",
+    "amount_due",
+    "bill_amount",
+    "outstanding",
+    "outstanding_amount",
+    "amount",
+    "bill_balance",
+)
+
+LIVE_READING_KEYS = (
+    "current_reading",
+    "meter_reading",
+    "reading",
+    "cumulative_reading",
+    "kwh_reading",
+    "last_reading",
+)
+
+
+def _parse_numeric_field(block: dict, keys: tuple[str, ...]) -> Optional[float]:
+    for key in keys:
+        val = block.get(key)
+        if val is None or val == "":
+            continue
+        try:
+            parsed = float(val)
+            if parsed >= 0:
+                return round(parsed, 2)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def parse_validate_meter_status(body: dict) -> dict:
+    """
+    Extract live meter fields from PayChangu POST /bills/validate response.
+    Returns balance/units when the biller exposes them (ESCOM may vary by PayChangu version).
+    """
+    if not body:
+        return {
+            "customer_name": None,
+            "balance_units": None,
+            "balance_amount": None,
+            "current_reading": None,
+            "has_live_balance": False,
+            "valid": False,
+            "raw": {},
+        }
+
+    parsed = parse_validate_bill_response(body)
+    balance_units = None
+    balance_amount = None
+    current_reading = None
+
+    for block in _walk_dicts(body):
+        if balance_units is None:
+            balance_units = _parse_numeric_field(block, LIVE_BALANCE_KEYS)
+        if balance_units is None:
+            balance_units = _parse_numeric_field(block, UNITS_FIELD_KEYS)
+        if balance_amount is None:
+            balance_amount = _parse_numeric_field(block, LIVE_AMOUNT_KEYS)
+        if current_reading is None:
+            current_reading = _parse_numeric_field(block, LIVE_READING_KEYS)
+        if balance_units is not None and balance_amount is not None and current_reading is not None:
+            break
+
+    valid = body.get("valid", body.get("success", True))
+    if isinstance(body.get("data"), dict) and "valid" in body["data"]:
+        valid = body["data"]["valid"]
+
+    return {
+        "customer_name": parsed.get("customer_name"),
+        "balance_units": balance_units,
+        "balance_amount": balance_amount,
+        "current_reading": current_reading,
+        "has_live_balance": balance_units is not None,
+        "valid": bool(valid),
+        "message": body.get("message"),
+        "raw": parsed.get("raw") or {},
+    }
+
+
+def is_valid_utility_token(token: Any) -> bool:
+    """True only for provider-issued prepaid tokens (never local/demo placeholders)."""
+    if token is None:
+        return False
+    text = str(token).strip()
+    if not text or len(text) < 8:
+        return False
+    lower = text.lower()
+    if any(fragment in lower for fragment in _PLACEHOLDER_TOKEN_FRAGMENTS):
+        return False
+    digits = re.sub(r"\D", "", text)
+    return len(digits) >= MIN_UTILITY_TOKEN_DIGITS
+
+
 def _parse_escom_token_string(raw: str) -> tuple[Optional[str], Optional[float]]:
     """
     Parse PayChangu ESCOM receipt text, e.g.
@@ -276,12 +400,20 @@ def parse_bill_pay_response(body: dict) -> dict:
         or tx_status in ("success", "successful", "completed", "paid", "approved")
         or (body.get("status_code") in (200, 201) and token)
     )
+    if token and not is_valid_utility_token(token):
+        logger.warning("PayChangu bill response contained invalid token shape: %s", str(token)[:24])
+        token = None
+        token_units = None
+        success = False
+
     if not success and token:
         success = True
 
     message = body.get("message") or _dig(body.get("data", {}), "message") or ""
+    if not token and not message:
+        message = "Bill payment did not return a valid utility token"
     return {
-        "success": success,
+        "success": success and bool(token),
         "token": token,
         "token_units": token_units,
         "message": message,
@@ -323,10 +455,11 @@ async def get_bill_transaction_details(reference: str) -> dict:
 
         parsed = parse_bill_pay_response(body)
         data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        token = parsed.get("token")
         return {
-            "success": bool(parsed.get("token")),
-            "token": parsed.get("token"),
-            "token_units": parsed.get("token_units"),
+            "success": bool(token) and is_valid_utility_token(token),
+            "token": token if is_valid_utility_token(token) else None,
+            "token_units": parsed.get("token_units") if token else None,
             "message": parsed.get("message") or "Bill transaction retrieved",
             "paychangu_status": data.get("status"),
             "reference": data.get("reference") or ref,
@@ -600,13 +733,48 @@ def _amount_from_balance(value: Any) -> float:
         return 0.0
 
 
+def _parse_wallet_balance_body(body: dict, currency: str) -> dict:
+    """Normalize PayChangu GET /wallet-balance JSON (main + collection)."""
+    if not body:
+        return {"success": False, "message": "Empty wallet balance response"}
+
+    status = str(body.get("status", "")).lower()
+    api_ok = body.get("success") is True or status == "success"
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    if not isinstance(data, dict):
+        return {
+            "success": False,
+            "message": body.get("message", "Unexpected wallet balance response"),
+        }
+
+    main_balance = _amount_from_balance(data.get("main_balance"))
+    collection_balance = _amount_from_balance(data.get("collection_balance"))
+    if not api_ok and main_balance == 0 and collection_balance == 0:
+        return {
+            "success": False,
+            "message": body.get("message", "Could not read PayChangu wallet balance"),
+        }
+
+    return {
+        "success": True,
+        "currency": data.get("currency", currency),
+        "main_balance": main_balance,
+        "collection_balance": collection_balance,
+        "environment": data.get("environment"),
+    }
+
+
 async def get_wallet_balance(currency: str = "MWK") -> dict:
     """
     PayChangu wallet: collection_balance (checkout deposits) vs main_balance (bill pay / payouts).
     GET https://api.paychangu.com/wallet-balance?currency=MWK
     """
     if not is_paychangu_configured():
-        return {"success": False, "message": "PayChangu is not configured"}
+        return {
+            "success": False,
+            "configured": False,
+            "message": "PayChangu secret key not configured (set PAYCHANGU_SECRET_KEY)",
+        }
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -619,25 +787,29 @@ async def get_wallet_balance(currency: str = "MWK") -> dict:
         if response.status_code != 200:
             return {
                 "success": False,
+                "configured": True,
                 "message": body.get("message", "Could not read PayChangu wallet balance"),
                 "http_status": response.status_code,
             }
-        data = body.get("data") or body
-        main_balance = _amount_from_balance(data.get("main_balance"))
-        collection_balance = _amount_from_balance(data.get("collection_balance"))
+        parsed = _parse_wallet_balance_body(body, currency)
         return {
-            "success": True,
-            "currency": data.get("currency", currency),
-            "main_balance": main_balance,
-            "collection_balance": collection_balance,
-            "environment": data.get("environment"),
+            **parsed,
+            "configured": True,
             "raw": body,
         }
     except httpx.TimeoutException:
-        return {"success": False, "message": "PayChangu wallet balance timeout"}
+        return {
+            "success": False,
+            "configured": True,
+            "message": "PayChangu wallet balance timeout",
+        }
     except Exception as e:
         logger.error("PayChangu wallet-balance error: %s", e)
-        return {"success": False, "message": "Wallet balance service unavailable"}
+        return {
+            "success": False,
+            "configured": True,
+            "message": "Wallet balance service unavailable",
+        }
 
 
 async def check_bill_pay_funding(utility_amount_mwk: float) -> dict:
@@ -770,6 +942,28 @@ async def pay_bill(
                 response.status_code,
                 str(body)[:400],
             )
+            # Concurrent retries often hit 422 "reference already taken" after the first pay succeeded.
+            errors = body.get("errors") if isinstance(body.get("errors"), dict) else {}
+            ref_taken = any(
+                "already been taken" in str(v).lower()
+                for v in errors.get("reference", [])
+            )
+            if ref_taken or response.status_code == 422:
+                lookup = await get_bill_transaction_details(ref)
+                if lookup.get("token"):
+                    logger.info(
+                        "Recovered token for %s after duplicate bills/pay reference",
+                        ref,
+                    )
+                    return {
+                        "success": True,
+                        "token": lookup["token"],
+                        "token_units": lookup.get("token_units"),
+                        "message": "Token recovered from existing PayChangu bill payment",
+                        "biller": biller,
+                        "recovered": True,
+                        "raw": body,
+                    }
             return {
                 "success": False,
                 "message": parsed.get("message") or body.get("message", "Bill payment failed"),
@@ -865,7 +1059,8 @@ async def fulfill_utility_purchase(
 
     for lookup_ref in (bill_ref, reference):
         existing = await get_bill_transaction_details(lookup_ref)
-        if existing.get("token"):
+        recovered_token = existing.get("token")
+        if existing.get("success") and is_valid_utility_token(recovered_token):
             logger.info(
                 "Recovered existing PayChangu bill token for %s via %s",
                 reference,
@@ -873,7 +1068,7 @@ async def fulfill_utility_purchase(
             )
             return {
                 "success": True,
-                "token": existing["token"],
+                "token": recovered_token,
                 "token_units": existing.get("token_units"),
                 "message": "Token recovered from PayChangu",
                 "bill_pay_reference": lookup_ref,
@@ -902,10 +1097,18 @@ async def fulfill_utility_purchase(
             reference=bill_ref,
             customer_name=customer_name,
         )
-        if result.get("success") and result.get("token"):
+        token = result.get("token")
+        if result.get("success") and is_valid_utility_token(token):
             result["wallet"] = wallet_snapshot
             result["bill_pay_reference"] = bill_ref
             return result
+        if token and not is_valid_utility_token(token):
+            result = {
+                **result,
+                "success": False,
+                "token": None,
+                "message": "PayChangu returned an invalid token — not delivered to customer",
+            }
 
         api_msg = result.get("message", "Bill payment failed")
         funding_msg = funding.get("message", "")

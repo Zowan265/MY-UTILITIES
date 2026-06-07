@@ -84,6 +84,9 @@ class Transaction {
   final String providerCode;
   final String accountNumber;
   final double amount;
+  final double? fee;
+  final double? total;
+  final double? creditRepayment;
   final String status;
   final String? reference;
   final String? token;
@@ -98,6 +101,9 @@ class Transaction {
     required this.providerCode,
     required this.accountNumber,
     required this.amount,
+    this.fee,
+    this.total,
+    this.creditRepayment,
     required this.status,
     this.reference,
     this.token,
@@ -114,6 +120,11 @@ class Transaction {
       providerCode: json['provider_code'] ?? '',
       accountNumber: json['account_number'] ?? '',
       amount: (json['amount'] ?? 0).toDouble(),
+      fee: json['fee'] != null ? (json['fee'] as num).toDouble() : null,
+      total: json['total'] != null ? (json['total'] as num).toDouble() : null,
+      creditRepayment: json['credit_repayment'] != null
+          ? (json['credit_repayment'] as num).toDouble()
+          : null,
       status: json['status'] ?? 'pending',
       reference: json['reference'],
       token: json['token'],
@@ -127,6 +138,9 @@ class Transaction {
           : null,
     );
   }
+
+  double get checkoutTotal =>
+      total ?? (amount + (fee ?? amount * 0.04));
 }
 
 class SavedAccount {

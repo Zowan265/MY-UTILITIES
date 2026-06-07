@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/theme.dart';
 
-/// Floating pill-style bottom navigation shared by iOS and Android.
 class SmartPayNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -81,27 +80,27 @@ class SmartPayNavBar extends StatelessWidget {
                           color: active ? activeColor : inactiveColor,
                         ),
                       ),
-                      if (item.hasDot)
+                      if (item.hasDot && !active)
                         Positioned(
-                          top: -1,
-                          right: -2,
+                          top: 2,
+                          right: 6,
                           child: Container(
                             width: 6,
                             height: 6,
-                            decoration: BoxDecoration(
-                              color: activeColor,
+                            decoration: const BoxDecoration(
+                              color: AppColors.success,
                               shape: BoxShape.circle,
                             ),
                           ),
                         ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                   Text(
                     item.label,
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                       color: active ? activeColor : inactiveColor,
                     ),
                   ),
@@ -116,8 +115,13 @@ class SmartPayNavBar extends StatelessWidget {
 }
 
 class _NavItem {
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    this.hasDot = false,
+  });
+
   final IconData icon;
   final String label;
   final bool hasDot;
-  const _NavItem({required this.icon, required this.label, this.hasDot = false});
 }

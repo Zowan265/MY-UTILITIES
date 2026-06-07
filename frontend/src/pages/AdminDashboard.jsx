@@ -143,7 +143,7 @@ const AdminDashboard = () => {
       toast.info('No pending transactions');
       return;
     }
-    if (!window.confirm(`Complete all ${pending.length} pending transaction(s)? Tokens will be generated for each.`)) {
+    if (!window.confirm(`Retry PayChangu bill pay for ${pending.length} paid transaction(s)? Real utility tokens only — unpaid checkouts are skipped.`)) {
       return;
     }
     const token = getAdminAuthToken();
@@ -643,7 +643,15 @@ const AdminDashboard = () => {
                 </div>
               </div>
             ) : (
-              <p className="mt-4 text-sm text-muted-foreground">Could not load PayChangu wallet balance.</p>
+              <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                <p className="font-medium">Could not load PayChangu wallet balance.</p>
+                {stuckPayments?.wallet?.configured === false && (
+                  <p className="mt-1">Set <code>PAYCHANGU_SECRET_KEY</code> on the API server.</p>
+                )}
+                {stuckPayments?.wallet?.message && (
+                  <p className="mt-1">{stuckPayments.wallet.message}</p>
+                )}
+              </div>
             )}
 
             {stuckPayments?.wallet?.settlement_hints?.length > 0 && (

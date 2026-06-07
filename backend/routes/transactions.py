@@ -8,7 +8,7 @@ import logging
 import httpx
 from datetime import datetime, timezone, timedelta
 from typing import List, Optional
-from fastapi import APIRouter, HTTPException, Depends, Request, Query
+from fastapi import APIRouter, HTTPException, Depends, Request, Query, BackgroundTasks
 from fastapi.responses import HTMLResponse
 
 from models.schemas import Transaction, TransactionCreate
@@ -38,8 +38,14 @@ from utils.transaction_crypto import (
     decrypt_transaction_for_api,
     decrypt_transactions_list,
     prepare_transaction_for_storage,
+    sanitize_transaction_for_api,
 )
 from utils.field_encryption import encrypt_value, decrypt_value
+from utils.meter_monitoring import on_utility_payment_success
+from services.emergency_credit_service import (
+    compute_checkout_with_credit,
+    apply_credit_repayment,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Transactions"])
@@ -93,7 +99,11 @@ async def create_notification(user_id: str, title: str, message: str, notificati
     return notification
 
 
-async def _run_bill_fulfillment(tx: dict) -> dict:
+async def _run_bill_fulfillment(
+    tx: dict,
+    *,
+    wait_for_settlement: bool = True,
+) -> dict:
     """Pay utility via PayChangu bills/pay and return real provider token."""
     if tx.get("bill_fulfilled") and tx.get("token"):
         return {"success": True, "token": tx["token"], "token_units": tx.get("token_units")}
@@ -108,10 +118,99 @@ async def _run_bill_fulfillment(tx: dict) -> dict:
         amount=float(tx["amount"]),
         reference=tx["reference"],
         customer_name=customer_name,
+        wait_for_settlement=wait_for_settlement,
     )
 
 
-async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
+async def _apply_fulfillment_result(tx: dict, fulfillment: dict) -> str:
+    """Persist bill pay outcome (token or fulfillment error) on the transaction."""
+    reference = tx.get("reference")
+    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
+
+    if fulfillment.get("success") and fulfillment.get("token"):
+        token = fulfillment["token"]
+        token_units = fulfillment.get("token_units")
+        success_update = {
+            "status": "success",
+            "token": token,
+            "token_units": token_units,
+            "bill_fulfilled": True,
+            "fulfillment_error": None,
+            "payment_settling": False,
+            "completed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if provider and provider.get("type") == "tv":
+            success_update["expires_at"] = (
+                datetime.now(timezone.utc) + timedelta(days=30)
+            ).isoformat()
+
+        await db.transactions.update_one({"reference": reference}, {"$set": success_update})
+        await save_meter_number(tx["user_id"], tx, provider)
+        await on_utility_payment_success(
+            {**tx, "token_units": token_units},
+            token_units=token_units,
+        )
+        await create_notification(
+            user_id=tx["user_id"],
+            title="Token Ready",
+            message=f"Your {tx['provider_code']} token is ready. Token: {token[:12]}...",
+            notification_type="payment_success",
+            data={
+                "transaction_id": tx["id"],
+                "provider_code": tx["provider_code"],
+                "amount": tx["amount"],
+                "token": token,
+            },
+        )
+        logger.info("Transaction %s fulfilled with provider token", reference)
+        return "success"
+
+    err_msg = fulfillment.get("message", "Bill fulfillment failed")
+    settling = fulfillment.get("settling", False)
+    new_status = "processing" if settling else "fulfillment_failed"
+    await db.transactions.update_one(
+        {"reference": reference},
+        {
+            "$set": {
+                "status": new_status,
+                "fulfillment_error": err_msg,
+                "bill_fulfilled": False,
+                "payment_settling": settling,
+            }
+        },
+    )
+    await create_notification(
+        user_id=tx["user_id"],
+        title="Token Pending" if settling else "Token Delivery Failed",
+        message=(
+            f"Payment received for {tx['provider_code']} (MWK {tx['amount']:,.0f} + fee). "
+            f"{'Payment confirmed. Issuing your utility token once PayChangu wallet is ready for bill pay…' if settling else err_msg}"
+        ),
+        notification_type="fulfillment_failed",
+        data={"transaction_id": tx["id"], "reference": reference},
+    )
+    logger.error("Transaction %s fulfillment: %s", reference, err_msg)
+    return new_status
+
+
+async def _background_fulfill_transaction(transaction_id: str) -> None:
+    """Retry bill pay with full settlement waits (runs after browser redirect)."""
+    tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    if not tx or tx.get("bill_fulfilled"):
+        return
+    if tx.get("status") not in ("processing", "fulfillment_failed", "paid_settling"):
+        return
+    fulfillment = await _run_bill_fulfillment(tx, wait_for_settlement=True)
+    await _apply_fulfillment_result(tx, fulfillment)
+
+
+async def _apply_payment_status_update(
+    tx: dict,
+    paychangu_status: str,
+    *,
+    defer_fulfillment: bool = False,
+    wait_for_settlement: bool = True,
+) -> str:
     """Update local transaction from PayChangu status (webhook, return URL, or verify API)."""
     new_status = map_paychangu_status(paychangu_status)
     reference = tx.get("reference")
@@ -129,69 +228,32 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
         update_data["settlement_status"] = "not_settled"
         await db.transactions.update_one({"reference": reference}, {"$set": update_data})
 
-        fulfillment = await _run_bill_fulfillment(tx)
-        provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
-
-        if fulfillment.get("success") and fulfillment.get("token"):
-            token = fulfillment["token"]
-            token_units = fulfillment.get("token_units")
-            success_update = {
-                "status": "success",
-                "token": token,
-                "token_units": token_units,
-                "bill_fulfilled": True,
-                "fulfillment_error": None,
-                "payment_settling": False,
-                "completed_at": datetime.now(timezone.utc).isoformat(),
-            }
-            if provider and provider.get("type") == "tv":
-                success_update["expires_at"] = (
-                    datetime.now(timezone.utc) + timedelta(days=30)
-                ).isoformat()
-
-            await db.transactions.update_one({"reference": reference}, {"$set": success_update})
-            await save_meter_number(tx["user_id"], tx, provider)
-            await create_notification(
+        # Repay outstanding line of credit first (deducted from this checkout)
+        credit_repayment = float(tx.get("credit_repayment") or 0)
+        if credit_repayment > 0 and tx.get("credit_id"):
+            repay_result = await apply_credit_repayment(
                 user_id=tx["user_id"],
-                title="Token Ready",
-                message=f"Your {tx['provider_code']} token is ready. Token: {token[:12]}...",
-                notification_type="payment_success",
-                data={
-                    "transaction_id": tx["id"],
-                    "provider_code": tx["provider_code"],
-                    "amount": tx["amount"],
-                    "token": token,
-                },
+                credit_id=tx["credit_id"],
+                amount=credit_repayment,
+                source_transaction_id=tx["id"],
+                source_reference=reference,
             )
-            logger.info("Transaction %s fulfilled with provider token", reference)
-            return "success"
+            await db.transactions.update_one(
+                {"reference": reference},
+                {"$set": {
+                    "credit_repayment_applied": repay_result.get("amount_applied", 0),
+                    "credit_repayment_status": repay_result.get("status"),
+                }},
+            )
 
-        err_msg = fulfillment.get("message", "Bill fulfillment failed")
-        settling = fulfillment.get("settling", False)
-        new_status = "processing" if settling else "fulfillment_failed"
-        await db.transactions.update_one(
-            {"reference": reference},
-            {
-                "$set": {
-                    "status": new_status,
-                    "fulfillment_error": err_msg,
-                    "bill_fulfilled": False,
-                    "payment_settling": settling,
-                }
-            },
+        if defer_fulfillment:
+            return "processing"
+
+        fulfillment = await _run_bill_fulfillment(
+            tx,
+            wait_for_settlement=wait_for_settlement,
         )
-        await create_notification(
-            user_id=tx["user_id"],
-            title="Token Pending" if settling else "Token Delivery Failed",
-            message=(
-                f"Payment received for {tx['provider_code']} (MWK {tx['amount']:,.0f} + fee). "
-                f"{'Payment confirmed. Issuing your utility token once PayChangu wallet is ready for bill pay…' if settling else err_msg}"
-            ),
-            notification_type="fulfillment_failed",
-            data={"transaction_id": tx["id"], "reference": reference},
-        )
-        logger.error("Transaction %s fulfillment: %s", reference, err_msg)
-        return new_status
+        return await _apply_fulfillment_result(tx, fulfillment)
     elif new_status == "failed":
         await create_notification(
             user_id=tx["user_id"],
@@ -215,27 +277,19 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
     return new_status
 
 
-async def _sync_pending_from_paychangu(tx: dict) -> dict:
+async def _sync_pending_from_paychangu(
+    tx: dict,
+    *,
+    quick: bool = False,
+    defer_fulfillment: bool = False,
+) -> dict:
     """Sync payment status and retry bill fulfillment when needed."""
     status = tx.get("status")
+    wait = not quick
 
     if status in ("fulfillment_failed", "processing", "paid_settling") and tx.get("reference"):
-        fulfillment = await _run_bill_fulfillment(tx)
-        reference = tx["reference"]
-        if fulfillment.get("success") and fulfillment.get("token"):
-            await db.transactions.update_one(
-                {"reference": reference},
-                {
-                    "$set": {
-                        "status": "success",
-                        "token": fulfillment["token"],
-                        "token_units": fulfillment.get("token_units"),
-                        "bill_fulfilled": True,
-                        "fulfillment_error": None,
-                        "completed_at": datetime.now(timezone.utc).isoformat(),
-                    }
-                },
-            )
+        fulfillment = await _run_bill_fulfillment(tx, wait_for_settlement=wait)
+        await _apply_fulfillment_result(tx, fulfillment)
         return await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
 
     if status not in ("pending", "processing"):
@@ -262,7 +316,12 @@ async def _sync_pending_from_paychangu(tx: dict) -> dict:
         await persist_paychangu_payment_details(reference, verification["raw"])
 
     paychangu_status = verification.get("paychangu_status", "pending")
-    await _apply_payment_status_update(tx, paychangu_status)
+    await _apply_payment_status_update(
+        tx,
+        paychangu_status,
+        defer_fulfillment=defer_fulfillment,
+        wait_for_settlement=wait,
+    )
     return await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
 
 
@@ -295,9 +354,13 @@ async def create_transaction(
     )
     
     tx_dict = transaction.model_dump()
-    fee = calculate_platform_fee(tx.amount)
+    checkout = await compute_checkout_with_credit(current_user["id"], tx.amount)
+    fee = checkout["fee"]
     tx_dict["fee"] = fee
-    tx_dict["total"] = calculate_total_with_fee(tx.amount)
+    tx_dict["total"] = checkout["total"]
+    tx_dict["credit_repayment"] = checkout["credit_repayment"]
+    tx_dict["credit_id"] = checkout["credit_id"]
+    tx_dict["charge_base"] = checkout["charge_base"]
     tx_dict["payment_expires_at"] = payment_expires_at
     stored = prepare_transaction_for_storage(tx_dict)
     
@@ -306,7 +369,12 @@ async def create_transaction(
     
     return {
         **response,
-        "payment_timeout_seconds": PAYMENT_TIMEOUT_MINUTES * 60
+        "payment_timeout_seconds": PAYMENT_TIMEOUT_MINUTES * 60,
+        "credit_repayment": checkout["credit_repayment"],
+        "has_outstanding_credit": checkout["has_outstanding_credit"],
+        "credit_due_date": checkout.get("credit_due_date"),
+        "credit_is_overdue": checkout.get("credit_is_overdue"),
+        "charge_base": checkout["charge_base"],
     }
 
 
@@ -335,25 +403,48 @@ async def get_transaction(
     )
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
-    return Transaction(**decrypt_transaction_for_api(tx))
+    return Transaction(**sanitize_transaction_for_api(tx))
+
+
+def _schedule_fulfillment_if_needed(
+    background_tasks: BackgroundTasks,
+    tx: dict,
+) -> None:
+    if not tx:
+        return
+    if tx.get("bill_fulfilled") and tx.get("token"):
+        return
+    if tx.get("status") in ("processing", "fulfillment_failed", "paid_settling"):
+        background_tasks.add_task(_background_fulfill_transaction, tx["id"])
 
 
 @router.get("/transactions/status/ref/{reference}")
-async def get_transaction_status_by_reference(reference: str, sync: bool = True):
+async def get_transaction_status_by_reference(
+    reference: str,
+    background_tasks: BackgroundTasks,
+    sync: bool = True,
+    quick: bool = True,
+):
     """Public status lookup by PayChangu tx_ref / transaction reference (payment callback)."""
     tx = await db.transactions.find_one({"reference": reference}, {"_id": 0})
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
     if sync and tx.get("status") in ("pending", "processing", "fulfillment_failed"):
-        tx = await _sync_pending_from_paychangu(tx)
+        tx = await _sync_pending_from_paychangu(
+            tx,
+            quick=quick,
+            defer_fulfillment=quick,
+        )
+        _schedule_fulfillment_if_needed(background_tasks, tx)
 
-    plain = decrypt_transaction_for_api(tx)
+    plain = sanitize_transaction_for_api(tx)
     return {
         "id": plain["id"],
         "status": plain["status"],
         "token": plain.get("token"),
         "token_units": plain.get("token_units"),
+        "bill_fulfilled": plain.get("bill_fulfilled", False),
         "provider_code": plain["provider_code"],
         "account_number": plain["account_number"],
         "amount": plain["amount"],
@@ -370,21 +461,32 @@ async def get_transaction_status_by_reference(reference: str, sync: bool = True)
 
 
 @router.get("/transactions/status/{tx_id}")
-async def get_transaction_status_public(tx_id: str, sync: bool = True):
+async def get_transaction_status_public(
+    tx_id: str,
+    background_tasks: BackgroundTasks,
+    sync: bool = True,
+    quick: bool = True,
+):
     """Get transaction status (public - for payment callbacks). Syncs with PayChangu when still pending."""
     tx = await db.transactions.find_one({"id": tx_id}, {"_id": 0})
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
     if sync and tx.get("status") in ("pending", "processing", "fulfillment_failed"):
-        tx = await _sync_pending_from_paychangu(tx)
+        tx = await _sync_pending_from_paychangu(
+            tx,
+            quick=quick,
+            defer_fulfillment=quick,
+        )
+        _schedule_fulfillment_if_needed(background_tasks, tx)
     
-    plain = decrypt_transaction_for_api(tx)
+    plain = sanitize_transaction_for_api(tx)
     return {
         "id": plain["id"],
         "status": plain["status"],
         "token": plain.get("token"),
         "token_units": plain.get("token_units"),
+        "bill_fulfilled": plain.get("bill_fulfilled", False),
         "provider_code": plain["provider_code"],
         "account_number": plain["account_number"],
         "amount": plain["amount"],
@@ -417,7 +519,7 @@ async def retry_bill_fulfillment(
         raise HTTPException(status_code=404, detail="Transaction not found")
 
     if tx.get("bill_fulfilled") and tx.get("token"):
-        plain = decrypt_transaction_for_api(tx)
+        plain = sanitize_transaction_for_api(tx)
         return {"success": True, "message": "Token already issued", "transaction": plain}
 
     if tx.get("status") not in ("processing", "fulfillment_failed", "success"):
@@ -444,10 +546,15 @@ async def retry_bill_fulfillment(
             },
         )
         updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+        if updated:
+            await on_utility_payment_success(
+                updated,
+                token_units=fulfillment.get("token_units"),
+            )
         return {
             "success": True,
             "message": "Utility token issued",
-            "transaction": decrypt_transaction_for_api(updated),
+            "transaction": sanitize_transaction_for_api(updated),
         }
 
     err = fulfillment.get("message", "Fulfillment failed")
@@ -475,7 +582,7 @@ async def verify_payment_status(
         raise HTTPException(status_code=404, detail="Transaction not found")
 
     if tx.get("status") not in ("pending", "processing"):
-        plain = decrypt_transaction_for_api(tx)
+        plain = sanitize_transaction_for_api(tx)
         return {
             "success": True,
             "message": "Transaction already finalized",
@@ -484,7 +591,7 @@ async def verify_payment_status(
         }
 
     updated = await _sync_pending_from_paychangu(tx)
-    plain = decrypt_transaction_for_api(updated)
+    plain = sanitize_transaction_for_api(updated)
     verification = await verify_payment_by_tx_ref(updated.get("reference", ""))
 
     return {
@@ -538,7 +645,7 @@ async def get_payment_status(
         else:
             remaining_seconds = int((expires - now).total_seconds())
 
-    plain = decrypt_transaction_for_api(tx)
+    plain = sanitize_transaction_for_api(tx)
     status = "expired" if is_expired else plain["status"]
 
     return {
@@ -546,9 +653,11 @@ async def get_payment_status(
         "status": status,
         "token": plain.get("token"),
         "token_units": plain.get("token_units"),
+        "bill_fulfilled": plain.get("bill_fulfilled", False),
         "reference": plain.get("reference"),
         "customer_name": plain.get("customer_name"),
         "fulfillment_error": plain.get("fulfillment_error"),
+        "payment_settling": plain.get("payment_settling"),
         "remaining_seconds": remaining_seconds,
         "is_expired": is_expired,
         "payment_expires_at": payment_expires_at,
@@ -620,6 +729,8 @@ async def initiate_payment(
         logger.info("PayChangu browser URLs — return: %s cancel: %s", pay_return, pay_cancel)
 
         charge_total = int(tx.get("total") or calculate_total_with_fee(tx["amount"]))
+        credit_repayment = int(tx.get("credit_repayment") or 0)
+        utility_amount = int(tx["amount"])
         payload = {
             "amount": str(charge_total),
             "currency": "MWK",
@@ -638,8 +749,10 @@ async def initiate_payment(
                 "provider": tx["provider_code"],
                 "account_number": tx["account_number"],
                 "user_id": current_user["id"],
-                "utility_amount_mwk": int(tx["amount"]),
-                "platform_fee_mwk": int(tx.get("fee") or calculate_platform_fee(tx["amount"])),
+                "utility_amount_mwk": utility_amount,
+                "credit_repayment_mwk": credit_repayment,
+                "credit_id": tx.get("credit_id"),
+                "platform_fee_mwk": int(tx.get("fee") or calculate_platform_fee(tx.get("charge_base") or tx["amount"])),
                 "total_charged_mwk": charge_total,
             }
         }
@@ -837,6 +950,7 @@ def _html_payment_redirect(url: str) -> HTMLResponse:
 @router.get("/payment/return")
 async def payment_return_get(
     request: Request,
+    background_tasks: BackgroundTasks,
     tx_ref: Optional[str] = None,
     status: Optional[str] = None,
     transaction_id: Optional[str] = None
@@ -856,14 +970,23 @@ async def payment_return_get(
     elif transaction_id:
         tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
 
-    if tx and status:
-        status_lower = status.lower()
-        if status_lower in ["successful", "success", "completed", "paid", "approved"]:
-            await _apply_payment_status_update(tx, status_lower)
-            tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
-        elif status_lower in ["failed", "declined", "cancelled", "canceled", "expired"]:
-            await _apply_payment_status_update(tx, status_lower)
-            tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
+    if tx:
+        if status:
+            status_lower = status.lower()
+            if status_lower in ["successful", "success", "completed", "paid", "approved"]:
+                await _apply_payment_status_update(tx, status_lower, defer_fulfillment=True)
+                tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
+                _schedule_fulfillment_if_needed(background_tasks, tx)
+            elif status_lower in ["failed", "declined", "cancelled", "canceled", "expired"]:
+                await _apply_payment_status_update(tx, status_lower)
+                tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
+        elif tx.get("status") in ("pending", "processing", "fulfillment_failed"):
+            tx = await _sync_pending_from_paychangu(
+                tx,
+                quick=True,
+                defer_fulfillment=True,
+            )
+            _schedule_fulfillment_if_needed(background_tasks, tx)
 
     redirect_url = _payment_callback_url(
         tx_ref=tx_ref or (tx.get("reference") if tx else None),
@@ -897,6 +1020,7 @@ def _app_deep_link_url(
 @router.get("/payment/app-return")
 async def payment_app_return_get(
     request: Request,
+    background_tasks: BackgroundTasks,
     tx_ref: Optional[str] = None,
     status: Optional[str] = None,
     transaction_id: Optional[str] = None,
@@ -918,16 +1042,23 @@ async def payment_app_return_get(
     elif transaction_id:
         tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
 
-    if tx and status:
-        status_lower = status.lower()
-        if status_lower in ["successful", "success", "completed", "paid", "approved"]:
-            await _apply_payment_status_update(tx, status_lower)
-            tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
-        elif status_lower in ["failed", "declined", "cancelled", "canceled", "expired"]:
-            await _apply_payment_status_update(tx, status_lower)
-            tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
-    elif tx and tx.get("status") in ("pending", "processing", "fulfillment_failed"):
-        tx = await _sync_pending_from_paychangu(tx)
+    if tx:
+        if status:
+            status_lower = status.lower()
+            if status_lower in ["successful", "success", "completed", "paid", "approved"]:
+                await _apply_payment_status_update(tx, status_lower, defer_fulfillment=True)
+                tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
+                _schedule_fulfillment_if_needed(background_tasks, tx)
+            elif status_lower in ["failed", "declined", "cancelled", "canceled", "expired"]:
+                await _apply_payment_status_update(tx, status_lower)
+                tx = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
+        elif tx.get("status") in ("pending", "processing", "fulfillment_failed"):
+            tx = await _sync_pending_from_paychangu(
+                tx,
+                quick=True,
+                defer_fulfillment=True,
+            )
+            _schedule_fulfillment_if_needed(background_tasks, tx)
 
     deep_link = _app_deep_link_url(
         tx_ref=tx_ref or (tx.get("reference") if tx else None),

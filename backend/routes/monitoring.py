@@ -1,7 +1,6 @@
 """
 Real-Time Meter Monitoring Routes
 """
-import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends
@@ -9,51 +8,16 @@ from fastapi import APIRouter, HTTPException, Depends
 from models.schemas import MeterReading, MeterAlert
 from utils.database import db
 from utils.auth import get_current_user
+from utils.meter_monitoring import (
+    check_meter_alerts,
+    _compute_daily_average,
+    sync_monitoring_from_transactions,
+    sync_live_meter_reading,
+    sync_all_live_meters_for_user,
+    enrich_meters_with_live_sync,
+)
 
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
-
-
-async def check_meter_alerts(user_id: str, meter_number: str, balance_units: float, daily_average: float):
-    """Check and trigger alerts for a meter"""
-    alerts = await db.meter_alerts.find({
-        "user_id": user_id,
-        "meter_number": meter_number,
-        "is_active": True
-    }).to_list(10)
-    
-    for alert in alerts:
-        triggered = False
-        message = ""
-        
-        if alert["alert_type"] == "low_balance" and balance_units:
-            if balance_units < alert["threshold"]:
-                triggered = True
-                message = f"Low balance alert: {balance_units:.1f} units remaining"
-        
-        elif alert["alert_type"] == "high_usage" and daily_average:
-            if daily_average > alert["threshold"]:
-                triggered = True
-                message = f"High usage alert: {daily_average:.1f} units/day"
-        
-        if triggered:
-            # Create notification
-            notification = {
-                "id": str(uuid.uuid4()),
-                "user_id": user_id,
-                "title": f"Meter Alert - {meter_number}",
-                "message": message,
-                "type": "meter_alert",
-                "data": {"meter_number": meter_number, "alert_type": alert["alert_type"]},
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat()
-            }
-            await db.notifications.insert_one(notification)
-            
-            # Update alert last triggered
-            await db.meter_alerts.update_one(
-                {"id": alert["id"]},
-                {"$set": {"last_triggered": datetime.now(timezone.utc).isoformat()}}
-            )
 
 
 @router.get("/meters")
@@ -130,11 +94,7 @@ async def update_meter_reading(
         "reading_date": {"$gte": week_ago}
     }).to_list(100)
     
-    daily_average = 0
-    if len(history) > 1:
-        total_units = sum(r.get("units_used", 0) for r in history if r.get("units_used"))
-        days = max(1, len(history))
-        daily_average = total_units / days
+    daily_average = _compute_daily_average(history)
     
     estimated_days = None
     if balance_units and daily_average > 0:
@@ -185,6 +145,28 @@ async def get_meter_history(
     return {"history": readings, "period": period}
 
 
+@router.post("/meters/{meter_number}/sync")
+async def sync_meter_from_paychangu(
+    meter_number: str,
+    provider_code: str,
+    force: bool = False,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Refresh meter status from PayChangu /bills/validate.
+    Cached for 15 minutes unless force=true.
+    """
+    result = await sync_live_meter_reading(
+        current_user["id"],
+        meter_number,
+        provider_code,
+        force=force,
+    )
+    if not result.get("synced") and not result.get("cached"):
+        raise HTTPException(status_code=502, detail=result.get("message", "Live sync failed"))
+    return {"success": True, **result}
+
+
 @router.post("/alerts")
 async def create_meter_alert(
     meter_number: str,
@@ -215,8 +197,16 @@ async def get_meter_alerts(current_user: dict = Depends(get_current_user)):
 
 
 @router.get("/dashboard")
-async def get_monitoring_dashboard(current_user: dict = Depends(get_current_user)):
+async def get_monitoring_dashboard(
+    sync_live: bool = True,
+    current_user: dict = Depends(get_current_user),
+):
     """Get comprehensive monitoring dashboard"""
+    if sync_live:
+        await sync_all_live_meters_for_user(current_user["id"])
+
+    await sync_monitoring_from_transactions(current_user["id"])
+
     meters = await db.meter_readings.find(
         {"user_id": current_user["id"]},
         {"_id": 0}
@@ -233,9 +223,15 @@ async def get_monitoring_dashboard(current_user: dict = Depends(get_current_user
         {"_id": 0}
     ).to_list(50)
     
-    meter_list = list(unique_meters.values())
+    meter_list = await enrich_meters_with_live_sync(
+        current_user["id"],
+        list(unique_meters.values()),
+    )
     total_balance = sum(m.get("balance_units", 0) or 0 for m in meter_list)
     low_balance_count = len([m for m in meter_list if (m.get("balance_units", 0) or 0) < 50])
+    live_meter_count = sum(
+        1 for m in meter_list if (m.get("live_sync") or {}).get("has_live_balance")
+    )
     
     return {
         "meters": meter_list,
@@ -244,6 +240,7 @@ async def get_monitoring_dashboard(current_user: dict = Depends(get_current_user
             "total_meters": len(meter_list),
             "total_balance_units": total_balance,
             "low_balance_count": low_balance_count,
-            "active_alerts": len(alerts)
+            "active_alerts": len(alerts),
+            "live_sync_meters": live_meter_count,
         }
     }

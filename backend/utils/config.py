@@ -73,8 +73,30 @@ ENABLE_API_DOCS = os.environ.get('ENABLE_API_DOCS', 'false' if IS_PRODUCTION els
 REQUIRE_INTEGRATIONS = os.environ.get('REQUIRE_INTEGRATIONS', 'false').lower() == 'true'
 
 # Timeout Config (in minutes)
-OTP_TIMEOUT_MINUTES = 2
-PAYMENT_TIMEOUT_MINUTES = 2
+OTP_TIMEOUT_MINUTES = int(os.environ.get('OTP_TIMEOUT_MINUTES', '2'))
+PASSWORD_RESET_TIMEOUT_MINUTES = int(os.environ.get('PASSWORD_RESET_TIMEOUT_MINUTES', '30'))
+PAYMENT_TIMEOUT_MINUTES = int(os.environ.get('PAYMENT_TIMEOUT_MINUTES', '2'))
+
+# Rate limiting
+RATE_LIMIT_ENABLED = os.environ.get('RATE_LIMIT_ENABLED', 'true').lower() == 'true'
+RATE_LIMIT_REQUESTS = int(os.environ.get('RATE_LIMIT_REQUESTS', '120'))
+RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get('RATE_LIMIT_WINDOW_SECONDS', '60'))
+
+# Allowed hosts (production API domain lock)
+_default_allowed_hosts = f'{SITE_DOMAIN},www.{SITE_DOMAIN},localhost,127.0.0.1'
+ALLOWED_HOSTS = [
+    h.strip().lower()
+    for h in os.environ.get('ALLOWED_HOSTS', _default_allowed_hosts if not IS_PRODUCTION else _default_allowed_hosts).split(',')
+    if h.strip()
+]
+
+# Logging / alerts
+LOG_JSON = os.environ.get('LOG_JSON', 'true' if IS_PRODUCTION else 'false').lower() == 'true'
+ALERT_WEBHOOK_URL = os.environ.get('ALERT_WEBHOOK_URL', '').strip() or None
+
+# Auth lockout
+LOGIN_MAX_ATTEMPTS = int(os.environ.get('LOGIN_MAX_ATTEMPTS', '5'))
+LOGIN_LOCKOUT_MINUTES = int(os.environ.get('LOGIN_LOCKOUT_MINUTES', '15'))
 
 # PayChangu Config
 PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY', '').strip() or None
@@ -163,6 +185,10 @@ def validate_production_config() -> None:
         errors.append("FIELD_ENCRYPTION_KEY is required in production (run scripts/generate_security_credentials.py)")
     if not LOOKUP_PEPPER:
         errors.append("LOOKUP_PEPPER is required in production")
+    if not PAYCHANGU_WEBHOOK_SECRET and is_paychangu_configured():
+        errors.append("PAYCHANGU_WEBHOOK_SECRET is required in production when PayChangu is configured")
+    if PASSWORD_RESET_TIMEOUT_MINUTES < 1 or PASSWORD_RESET_TIMEOUT_MINUTES > 60:
+        errors.append("PASSWORD_RESET_TIMEOUT_MINUTES must be between 1 and 60")
     if errors:
         print("Production configuration errors:", file=sys.stderr)
         for err in errors:

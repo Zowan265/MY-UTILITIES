@@ -21,8 +21,10 @@ from services.settlement_service import (
     sync_paychangu_charges_for_transactions,
 )
 from utils.database import db
-from utils.auth import get_admin_user, generate_token
+from utils.auth import get_admin_user
+from utils.config import is_paychangu_configured
 from utils.transaction_crypto import decrypt_transaction_for_api
+from utils.meter_monitoring import on_utility_payment_success
 
 logger = logging.getLogger(__name__)
 
@@ -223,8 +225,8 @@ async def get_stuck_payments(
     Includes wallet collection vs main balance for settlement debugging.
     """
     wallet = await get_wallet_balance()
-    main = wallet.get("main_balance", 0) if wallet.get("success") else None
-    collection = wallet.get("collection_balance", 0) if wallet.get("success") else None
+    main = wallet.get("main_balance") if wallet.get("success") else None
+    collection = wallet.get("collection_balance") if wallet.get("success") else None
 
     stuck = await db.transactions.find(
         {"status": {"$in": list(STUCK_PAYMENT_STATUSES)}},
@@ -271,14 +273,25 @@ async def get_stuck_payments(
         "count": len(items),
         "wallet": {
             "success": wallet.get("success", False),
+            "configured": wallet.get("configured", is_paychangu_configured()),
             "currency": wallet.get("currency", "MWK"),
             "main_balance": main,
             "collection_balance": collection,
             "environment": wallet.get("environment"),
-            "negative_main": (main or 0) < 0,
-            "settlement_hints": _wallet_settlement_hints(main or 0, collection or 0),
+            "negative_main": (main or 0) < 0 if main is not None else False,
+            "settlement_hints": (
+                _wallet_settlement_hints(main or 0, collection or 0)
+                if main is not None and collection is not None
+                else [
+                    wallet.get("message")
+                    or "PayChangu wallet balance unavailable — check PAYCHANGU_SECRET_KEY on the server.",
+                ]
+            ),
             "bill_pay_ready_sample": funding_sample.get("ready"),
-            "message": funding_sample.get("message") if not funding_sample.get("ready") else None,
+            "message": wallet.get("message") if not wallet.get("success") else (
+                funding_sample.get("message") if not funding_sample.get("ready") else None
+            ),
+            "http_status": wallet.get("http_status"),
         },
         "transactions": items,
         "paychangu_dashboard_url": "https://dashboard.paychangu.com",
@@ -332,6 +345,10 @@ async def admin_retry_stuck_fulfillment(
 
         await db.transactions.update_one({"reference": reference}, {"$set": success_update})
         await save_meter_number(tx["user_id"], tx, provider)
+        await on_utility_payment_success(
+            {**tx, **success_update},
+            token_units=fulfillment.get("token_units"),
+        )
         await create_notification(
             user_id=tx["user_id"],
             title="Token Ready",
@@ -398,6 +415,10 @@ async def _apply_token_delivery_to_transaction(
 
     await db.transactions.update_one({"reference": reference}, {"$set": success_update})
     await save_meter_number(tx["user_id"], tx, provider)
+    await on_utility_payment_success(
+        {**tx, **success_update},
+        token_units=token_units,
+    )
     await create_notification(
         user_id=tx["user_id"],
         title="Token Ready",
@@ -627,24 +648,76 @@ async def toggle_user_admin(
     
     new_admin_status = not user.get("is_admin", False)
     await db.users.update_one({"id": user_id}, {"$set": {"is_admin": new_admin_status}})
+    await db.audit_logs.insert_one({
+        "action": "toggle_admin",
+        "actor_id": admin_user["id"],
+        "target_user_id": user_id,
+        "is_admin": new_admin_status,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    })
     
     return {"success": True, "user_id": user_id, "is_admin": new_admin_status}
 
 
+@router.get("/paychangu-wallet")
+async def admin_paychangu_wallet(admin_user: dict = Depends(get_admin_user)):
+    """Live PayChangu main vs collection balance for token delivery ops."""
+    wallet = await get_wallet_balance()
+    main = wallet.get("main_balance", 0) if wallet.get("success") else 0
+    collection = wallet.get("collection_balance", 0) if wallet.get("success") else 0
+    hints = (
+        _wallet_settlement_hints(main, collection)
+        if wallet.get("success")
+        else [wallet.get("message") or "Could not load PayChangu wallet balance"]
+    )
+    return {
+        **wallet,
+        "settlement_hints": hints,
+        "paychangu_dashboard_url": "https://dashboard.paychangu.com",
+    }
+
+
 async def _complete_transaction_record(tx: dict) -> dict:
-    """Mark a pending transaction successful and attach a utility token."""
-    if tx.get("status") not in ("pending", "processing"):
+    """Issue a real utility token via PayChangu bills/pay (never local placeholders)."""
+    from routes.transactions import _run_bill_fulfillment
+
+    if tx.get("status") == "pending":
         raise HTTPException(
             status_code=400,
-            detail=f"Transaction is already {tx.get('status')}",
+            detail=(
+                "Unpaid transaction cannot receive a token. "
+                "Customer must complete PayChangu checkout first."
+            ),
         )
 
-    token = generate_token()
-    token_units = round(tx["amount"] / 50, 2)
+    if tx.get("bill_fulfilled") and tx.get("token"):
+        return tx
+
+    if tx.get("status") not in ("processing", "fulfillment_failed", "paid_settling"):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Transaction status '{tx.get('status')}' is not eligible. "
+                "Use stuck-payments retry after checkout is confirmed."
+            ),
+        )
+
+    fulfillment = await _run_bill_fulfillment(tx)
+    if not fulfillment.get("success") or not fulfillment.get("token"):
+        raise HTTPException(
+            status_code=502,
+            detail=fulfillment.get("message", "Could not issue utility token from PayChangu"),
+        )
+
+    token = fulfillment["token"]
+    token_units = fulfillment.get("token_units")
     update_data = {
         "status": "success",
         "token": token,
         "token_units": token_units,
+        "bill_fulfilled": True,
+        "fulfillment_error": None,
+        "payment_settling": False,
         "completed_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -656,6 +729,10 @@ async def _complete_transaction_record(tx: dict) -> dict:
 
     await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
     updated = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
+    await on_utility_payment_success(
+        updated or {**tx, **update_data},
+        token_units=token_units,
+    )
     return updated or {**tx, **update_data}
 
 

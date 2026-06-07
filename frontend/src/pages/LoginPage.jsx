@@ -56,15 +56,13 @@ const LoginPage = () => {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="absolute inset-0 gradient-primary opacity-30" />
-      
+
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
-        {/* Logo */}
         <div className="text-center mb-8">
           <AppBrandLogo banner className="mb-4" />
           <p className="text-muted-foreground mt-4">Pay bills, buy tokens, manage subscriptions</p>
         </div>
 
-        {/* Login Card */}
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="login-card">
           <h2 className="text-xl font-semibold mb-6 text-center">Welcome Back</h2>
           

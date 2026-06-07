@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -33,11 +34,42 @@ class _MonitoringTabState extends State<MonitoringTab> {
   String? _selectedMeterKey;
   String _historyPeriod = 'week';
   Map<String, dynamic>? _meterHistory;
+  Timer? _refreshTimer;
 
   @override
   void initState() {
     super.initState();
     _loadInitialData();
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startRefreshTimer() {
+    _refreshTimer?.cancel();
+    if (_selectedMeter == null) return;
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) async {
+      if (!mounted || _selectedMeter == null) return;
+      final dashboard = await ApiService.getMonitoringDashboard();
+      if (!mounted) return;
+      final meterNumber = _selectedMeter!['meter_number'];
+      final providerCode = _selectedMeter!['provider_code'];
+      Map<String, dynamic>? updated;
+      for (final m in List<Map<String, dynamic>>.from(dashboard['meters'] ?? [])) {
+        if (m['meter_number'] == meterNumber && m['provider_code'] == providerCode) {
+          updated = m;
+          break;
+        }
+      }
+      setState(() {
+        _dashboard = dashboard;
+        if (updated != null) _selectedMeter = updated;
+      });
+      await _loadMeterHistory();
+    });
   }
 
   Future<void> _loadInitialData() async {
@@ -145,6 +177,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
 
   Future<void> _onMeterSelected(String? key) async {
     if (key == null || key.isEmpty) {
+      _refreshTimer?.cancel();
       setState(() {
         _selectedMeterKey = null;
         _selectedMeter = null;
@@ -194,10 +227,24 @@ class _MonitoringTabState extends State<MonitoringTab> {
         'provider_code': option.providerCode,
       };
 
+      await ApiService.syncMeterLive(
+        option.meterNumber,
+        option.providerCode,
+        force: true,
+      );
+      dashboard = await ApiService.getMonitoringDashboard();
+
+      for (final m in List<Map<String, dynamic>>.from(dashboard['meters'] ?? [])) {
+        if (m['meter_number'] == option.meterNumber &&
+            m['provider_code'] == option.providerCode) {
+          meter = m;
+          break;
+        }
+      }
+
       final accounts = await ApiService.getSavedAccounts();
       final providers = await ApiService.getProviders();
 
-      if (!mounted) return;
       setState(() {
         _dashboard = dashboard;
         _selectedMeter = meter;
@@ -208,6 +255,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
         );
       });
       await _loadMeterHistory();
+      _startRefreshTimer();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -419,6 +467,19 @@ class _MonitoringTabState extends State<MonitoringTab> {
                 '${((_selectedMeter?['balance_units'] as num?) ?? 0).toStringAsFixed(1)} units',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
+              if ((_selectedMeter?['live_sync'] as Map?)?['has_live_balance'] == true)
+                const Text(
+                  'Live via PayChangu',
+                  style: TextStyle(fontSize: 11, color: AppColors.success),
+                )
+              else if ((_selectedMeter?['live_sync'] as Map?)?['customer_name'] != null)
+                Text(
+                  (_selectedMeter!['live_sync'] as Map)['customer_name'].toString(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                  ),
+                ),
               if (_selectedMeter?['estimated_days_remaining'] != null)
                 Text(
                   '~${_selectedMeter!['estimated_days_remaining']} days',

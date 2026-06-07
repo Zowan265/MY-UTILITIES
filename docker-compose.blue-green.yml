@@ -1,0 +1,41 @@
+# Blue/green overlay — use with: docker compose -f docker-compose.yml -f docker-compose.blue-green.yml
+services:
+  app_blue:
+    extends:
+      file: docker-compose.yml
+      service: app
+    container_name: myutilities-app-blue
+    ports:
+      - "${BLUE_PORT:-8081}:80"
+    profiles: ["blue-green"]
+
+  app_green:
+    extends:
+      file: docker-compose.yml
+      service: app
+    container_name: myutilities-app-green
+    ports:
+      - "${GREEN_PORT:-8082}:80"
+    profiles: ["blue-green"]
+
+  proxy_blue:
+    image: nginx:1.27-alpine
+    container_name: myutilities-proxy-blue
+    ports:
+      - "${PUBLIC_PORT:-80}:80"
+    volumes:
+      - ./deployment/nginx-blue-green.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app_blue
+    profiles: ["blue-green"]
+
+  proxy_green:
+    image: nginx:1.27-alpine
+    container_name: myutilities-proxy-green
+    ports:
+      - "${PUBLIC_PORT:-80}:80"
+    volumes:
+      - ./deployment/nginx-blue-green.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app_green
+    profiles: ["blue-green"]

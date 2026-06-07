@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/theme.dart';
 
-/// Soft branded backdrop for auth flows and main shell.
 class AppBackground extends StatelessWidget {
   const AppBackground({
     super.key,
@@ -10,8 +9,6 @@ class AppBackground extends StatelessWidget {
   });
 
   final Widget child;
-
-  /// Lighter treatment for tab screens (less contrast than login).
   final bool subtle;
 
   @override
@@ -82,21 +79,9 @@ class AppBackground extends StatelessWidget {
     );
 
     return [
-      Positioned(
-        top: -80,
-        right: -40,
-        child: _Orb(size: 220, color: primary),
-      ),
-      Positioned(
-        top: 120,
-        left: -60,
-        child: _Orb(size: 160, color: secondary),
-      ),
-      Positioned(
-        bottom: -100,
-        right: -20,
-        child: _Orb(size: 200, color: secondary),
-      ),
+      Positioned(top: -80, right: -40, child: _Orb(size: 220, color: primary)),
+      Positioned(top: 120, left: -60, child: _Orb(size: 160, color: secondary)),
+      Positioned(bottom: -100, right: -20, child: _Orb(size: 200, color: secondary)),
     ];
   }
 }
@@ -129,7 +114,6 @@ class _Orb extends StatelessWidget {
   }
 }
 
-/// Transparent scaffold on top of [AppBackground] for auth-style pages.
 class AuthScreenShell extends StatelessWidget {
   const AuthScreenShell({
     super.key,
@@ -153,7 +137,6 @@ class AuthScreenShell extends StatelessWidget {
   }
 }
 
-/// Frosted card for forms on gradient backgrounds.
 class AuthFormCard extends StatelessWidget {
   const AuthFormCard({
     super.key,

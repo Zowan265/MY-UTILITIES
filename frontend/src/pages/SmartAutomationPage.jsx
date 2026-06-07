@@ -32,6 +32,13 @@ export default function SmartAutomationPage() {
   const [ruleForm, setRuleForm] = useState({ meter_number: "", provider_code: "ESCOM", rule_name: "", trigger_type: "low_balance", payment_amount: 5000, balance_threshold: 50 });
   const [groupForm, setGroupForm] = useState({ name: "", group_type: "household", description: "", split_method: "equal" });
   const [beneficiaryForm, setBeneficiaryForm] = useState({ meter_number: "", provider_code: "ESCOM", nickname: "" });
+  const [activeGroup, setActiveGroup] = useState(null);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [showGroupMeter, setShowGroupMeter] = useState(false);
+  const [showSplitBill, setShowSplitBill] = useState(false);
+  const [memberForm, setMemberForm] = useState({ name: "", phone: "", share_percentage: "" });
+  const [groupMeterForm, setGroupMeterForm] = useState({ meter_number: "", provider_code: "ESCOM", name: "" });
+  const [splitBillForm, setSplitBillForm] = useState({ meter_number: "", provider_code: "ESCOM", total_amount: "", due_date: "" });
 
   useEffect(() => { fetchData(); }, []);
 
@@ -87,6 +94,87 @@ export default function SmartAutomationPage() {
       fetchData();
     } catch (error) {
       toast.error("Failed to create group");
+    }
+  };
+
+  const openAddMember = (group) => {
+    setActiveGroup(group);
+    setMemberForm({ name: "", phone: "", share_percentage: "" });
+    setShowAddMember(true);
+  };
+
+  const openGroupMeter = (group) => {
+    setActiveGroup(group);
+    setGroupMeterForm({ meter_number: "", provider_code: "ESCOM", name: "" });
+    setShowGroupMeter(true);
+  };
+
+  const openSplitBill = (group) => {
+    setActiveGroup(group);
+    setSplitBillForm({ meter_number: "", provider_code: "ESCOM", total_amount: "", due_date: "" });
+    setShowSplitBill(true);
+  };
+
+  const addGroupMember = async () => {
+    if (!activeGroup) return;
+    if (!memberForm.name || !memberForm.phone) {
+      toast.error("Name and phone are required");
+      return;
+    }
+    try {
+      const params = { name: memberForm.name, phone: memberForm.phone };
+      if (memberForm.share_percentage !== "") params.share_percentage = parseFloat(memberForm.share_percentage);
+      await api.post(`/groups/${activeGroup.id}/members`, null, { params });
+      toast.success("Member added");
+      setShowAddMember(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to add member");
+    }
+  };
+
+  const addGroupMeter = async () => {
+    if (!activeGroup) return;
+    if (!groupMeterForm.meter_number) {
+      toast.error("Meter number is required");
+      return;
+    }
+    try {
+      await api.post(`/groups/${activeGroup.id}/meters`, null, {
+        params: {
+          meter_number: groupMeterForm.meter_number,
+          provider_code: groupMeterForm.provider_code,
+          name: groupMeterForm.name || groupMeterForm.meter_number
+        }
+      });
+      toast.success("Meter added to group");
+      setShowGroupMeter(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to add meter");
+    }
+  };
+
+  const createGroupContribution = async () => {
+    if (!activeGroup) return;
+    const amount = parseFloat(splitBillForm.total_amount);
+    if (!splitBillForm.meter_number || !amount) {
+      toast.error("Meter number and amount are required");
+      return;
+    }
+    try {
+      const params = {
+        meter_number: splitBillForm.meter_number,
+        provider_code: splitBillForm.provider_code,
+        total_amount: amount
+      };
+      if (splitBillForm.due_date) params.due_date = splitBillForm.due_date;
+      await api.post(`/groups/${activeGroup.id}/contributions`, null, { params });
+      toast.success("Split bill created");
+      setShowSplitBill(false);
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || "Failed to create split bill");
     }
   };
 
@@ -263,10 +351,10 @@ export default function SmartAutomationPage() {
                       <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500">Active</span>
                     </div>
                     {group.description && <p className="text-sm text-muted-foreground mb-2">{group.description}</p>}
-                    <div className="flex gap-2 mt-3">
-                      <button className="text-xs px-2 py-1 bg-muted rounded">Add Member</button>
-                      <button className="text-xs px-2 py-1 bg-muted rounded">Add Meter</button>
-                      <button className="text-xs px-2 py-1 bg-blue-500/20 text-blue-500 rounded">Create Split Bill</button>
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      <button onClick={() => openAddMember(group)} className="text-xs px-2 py-1 bg-muted rounded hover:bg-muted/70 transition-all">Add Member</button>
+                      <button onClick={() => openGroupMeter(group)} className="text-xs px-2 py-1 bg-muted rounded hover:bg-muted/70 transition-all">Add Meter</button>
+                      <button onClick={() => openSplitBill(group)} className="text-xs px-2 py-1 bg-blue-500/20 text-blue-500 rounded hover:bg-blue-500/30 transition-all">Create Split Bill</button>
                     </div>
                   </div>
                 ))}
@@ -497,6 +585,81 @@ export default function SmartAutomationPage() {
               <div className="flex gap-2 mt-6">
                 <button onClick={() => setShowAddBeneficiary(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
                 <button onClick={addBeneficiary} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg">Add Beneficiary</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Add Group Member Modal */}
+      <AnimatePresence>
+        {showAddMember && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-4">Add Member{activeGroup ? ` to ${activeGroup.name}` : ""}</h3>
+              <div className="space-y-4">
+                <input placeholder="Member Name" value={memberForm.name} onChange={e => setMemberForm({...memberForm, name: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <input placeholder="Phone Number" value={memberForm.phone} onChange={e => setMemberForm({...memberForm, phone: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                {activeGroup?.split_method === "percentage" && (
+                  <input type="number" placeholder="Share Percentage (%)" value={memberForm.share_percentage} onChange={e => setMemberForm({...memberForm, share_percentage: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                )}
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowAddMember(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
+                <button onClick={addGroupMember} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg">Add Member</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Add Group Meter Modal */}
+      <AnimatePresence>
+        {showGroupMeter && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-4">Add Meter{activeGroup ? ` to ${activeGroup.name}` : ""}</h3>
+              <div className="space-y-4">
+                <input placeholder="Label (e.g., Home, Office)" value={groupMeterForm.name} onChange={e => setGroupMeterForm({...groupMeterForm, name: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <input placeholder="Meter Number" value={groupMeterForm.meter_number} onChange={e => setGroupMeterForm({...groupMeterForm, meter_number: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <select value={groupMeterForm.provider_code} onChange={e => setGroupMeterForm({...groupMeterForm, provider_code: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg">
+                  <option value="ESCOM">ESCOM</option>
+                  <option value="LLWB">Lilongwe Water Board</option>
+                  <option value="BWB">Blantyre Water Board</option>
+                </select>
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowGroupMeter(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
+                <button onClick={addGroupMeter} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg">Add Meter</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Create Split Bill Modal */}
+      <AnimatePresence>
+        {showSplitBill && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-4">Create Split Bill{activeGroup ? ` - ${activeGroup.name}` : ""}</h3>
+              <p className="text-xs text-muted-foreground mb-4">The total amount is split across all {activeGroup?.members?.length || 0} members using the group's {activeGroup?.split_method || "equal"} split method.</p>
+              <div className="space-y-4">
+                <input placeholder="Meter Number" value={splitBillForm.meter_number} onChange={e => setSplitBillForm({...splitBillForm, meter_number: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <select value={splitBillForm.provider_code} onChange={e => setSplitBillForm({...splitBillForm, provider_code: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg">
+                  <option value="ESCOM">ESCOM</option>
+                  <option value="LLWB">Lilongwe Water Board</option>
+                  <option value="BWB">Blantyre Water Board</option>
+                </select>
+                <input type="number" placeholder="Total Amount (MWK)" value={splitBillForm.total_amount} onChange={e => setSplitBillForm({...splitBillForm, total_amount: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <div>
+                  <label className="block text-xs text-muted-foreground mb-1">Due Date (optional)</label>
+                  <input type="date" value={splitBillForm.due_date} onChange={e => setSplitBillForm({...splitBillForm, due_date: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                </div>
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowSplitBill(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
+                <button onClick={createGroupContribution} className="flex-1 py-2 bg-blue-500 text-white rounded-lg">Create Split Bill</button>
               </div>
             </motion.div>
           </motion.div>

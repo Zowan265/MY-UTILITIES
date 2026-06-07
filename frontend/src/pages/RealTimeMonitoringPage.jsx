@@ -73,6 +73,24 @@ export default function RealTimeMonitoringPage() {
 
   useEffect(() => { fetchInitialData(); }, []);
 
+  useEffect(() => {
+    if (!selectedMeter) return undefined;
+    const interval = setInterval(async () => {
+      try {
+        const data = await fetchDashboard();
+        const key = meterKey(selectedMeter.meter_number, selectedMeter.provider_code);
+        const updated = data?.meters?.find(
+          (m) => meterKey(m.meter_number, m.provider_code) === key
+        );
+        if (updated) setSelectedMeter(updated);
+        await fetchMeterHistory(selectedMeter, historyPeriod);
+      } catch (error) {
+        console.error("Monitoring refresh failed:", error);
+      }
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [selectedMeter, historyPeriod]);
+
   const fetchInitialData = async () => {
     setLoading(true);
     try {
@@ -92,10 +110,27 @@ export default function RealTimeMonitoringPage() {
     }
   };
 
-  const fetchDashboard = async () => {
-    const response = await api.get("/monitoring/dashboard");
+  const fetchDashboard = async (syncLive = true) => {
+    const response = await api.get("/monitoring/dashboard", {
+      params: { sync_live: syncLive },
+    });
     setDashboard(response.data);
     return response.data;
+  };
+
+  const syncMeterLive = async (meter, force = false) => {
+    if (!meter) return null;
+    try {
+      const response = await api.post(
+        `/monitoring/meters/${meter.meter_number}/sync`,
+        null,
+        { params: { provider_code: meter.provider_code, force } }
+      );
+      return response.data;
+    } catch (error) {
+      console.warn("PayChangu live sync skipped:", error?.response?.data?.detail || error.message);
+      return null;
+    }
   };
 
   const fetchMeterHistory = async (meter, period = historyPeriod) => {
@@ -142,8 +177,20 @@ export default function RealTimeMonitoringPage() {
       const meter =
         data?.meters?.find((m) => meterKey(m.meter_number, m.provider_code) === key) || option;
 
-      setSelectedMeter(meter);
-      await fetchMeterHistory(meter);
+      await syncMeterLive(meter, true);
+      const refreshed = await fetchDashboard(true);
+      const updatedMeter =
+        refreshed?.meters?.find((m) => meterKey(m.meter_number, m.provider_code) === key) || meter;
+
+      setSelectedMeter(updatedMeter);
+      await fetchMeterHistory(updatedMeter);
+
+      const live = updatedMeter?.live_sync;
+      if (live?.has_live_balance) {
+        toast.success(`Live balance from PayChangu: ${live.balance_units} units`);
+      } else if (live?.customer_name) {
+        toast.success(`Meter verified: ${live.customer_name}`);
+      }
     } catch (error) {
       console.error("Failed to select meter:", error);
       toast.error("Could not start monitoring this meter");
@@ -286,6 +333,17 @@ export default function RealTimeMonitoringPage() {
                 <div className="ml-auto text-right text-sm">
                   <p className="text-muted-foreground">Balance</p>
                   <p className="font-medium">{(selectedMeter.balance_units ?? 0).toFixed(1)} units</p>
+                  {selectedMeter.live_sync?.has_live_balance && (
+                    <p className="text-xs text-emerald-500">Live via PayChangu</p>
+                  )}
+                  {selectedMeter.live_sync?.customer_name && !selectedMeter.live_sync?.has_live_balance && (
+                    <p className="text-xs text-blue-500">{selectedMeter.live_sync.customer_name}</p>
+                  )}
+                  {selectedMeter.live_sync?.synced_at && (
+                    <p className="text-xs text-muted-foreground">
+                      Synced {new Date(selectedMeter.live_sync.synced_at).toLocaleTimeString()}
+                    </p>
+                  )}
                 </div>
               </div>
 

@@ -4,6 +4,7 @@ FastAPI application with organized route modules
 """
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pathlib import Path
 from dotenv import load_dotenv
 import logging
@@ -13,6 +14,7 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 from utils.config import (
+    ALLOWED_HOSTS,
     CORS_ORIGINS,
     DEMO_MODE,
     ENABLE_API_DOCS,
@@ -70,6 +72,7 @@ from routes.transactions import router as transactions_router
 from routes.providers import router as providers_router
 from routes.dashboard import router as dashboard_router
 from routes.monitoring import router as monitoring_router
+from routes.meters import router as meters_router
 from routes.notifications import router as notifications_router
 from routes.organizations import router as organizations_router
 from routes.groups import router as groups_router
@@ -81,11 +84,27 @@ from routes.insights import router as insights_router
 from routes.security import router as security_router
 from routes.beneficiaries import router as beneficiaries_router
 from routes.automation import router as automation_router
+from routes.emergency_credit import router as emergency_credit_router
+from routes.community import router as community_router
+from routes.landlord import router as landlord_router
+from routes.families import router as families_router
 from routes.health import router as health_router
 from routes.paychangu import router as paychangu_router
 from routes.app_unlock import router as app_unlock_router
 from middleware.app_guard_middleware import AppGuardMiddleware
+from middleware.domain_guard import DomainGuardMiddleware
+from middleware.rate_limit import RateLimitMiddleware
+from middleware.request_logging import RequestLoggingMiddleware
+from middleware.exception_handlers import register_exception_handlers
 
+register_exception_handlers(app)
+
+if IS_PRODUCTION and ALLOWED_HOSTS:
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(RateLimitMiddleware)
+app.add_middleware(DomainGuardMiddleware)
 app.add_middleware(AppGuardMiddleware)
 
 app.include_router(app_unlock_router, prefix="/api")
@@ -95,6 +114,7 @@ app.include_router(transactions_router, prefix="/api")
 app.include_router(providers_router, prefix="/api")
 app.include_router(dashboard_router, prefix="/api")
 app.include_router(monitoring_router, prefix="/api")
+app.include_router(meters_router, prefix="/api")
 app.include_router(notifications_router, prefix="/api")
 app.include_router(organizations_router, prefix="/api")
 app.include_router(groups_router, prefix="/api")
@@ -106,6 +126,10 @@ app.include_router(insights_router, prefix="/api")
 app.include_router(security_router, prefix="/api")
 app.include_router(beneficiaries_router, prefix="/api")
 app.include_router(automation_router, prefix="/api")
+app.include_router(emergency_credit_router, prefix="/api")
+app.include_router(community_router, prefix="/api")
+app.include_router(landlord_router, prefix="/api")
+app.include_router(families_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 app.include_router(paychangu_router, prefix="/api")
 
@@ -159,6 +183,9 @@ async def startup_event():
     await db.providers.update_many({"is_active": {"$exists": False}}, {"$set": {"is_active": True}})
     for old_code, new_code in [("LLWB", "LWB"), ("NRW", "NRWB")]:
         await db.providers.update_one({"code": old_code}, {"$set": {"code": new_code, "is_active": True}})
+
+    from utils.indexes import ensure_indexes
+    await ensure_indexes(db)
 
     logger.info("My Utilities API ready!")
 

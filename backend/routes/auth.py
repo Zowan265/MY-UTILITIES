@@ -11,8 +11,15 @@ from models.schemas import (
     ResetPINRequest, PINSetup, TokenResponse, UserResponse
 )
 from utils.database import db
-from utils.auth import get_current_user, create_jwt_token, generate_otp
-from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP
+from utils.auth import (
+    get_current_user,
+    create_jwt_token,
+    generate_otp,
+    assert_not_locked,
+    record_failed_login,
+    clear_login_attempts,
+)
+from utils.config import OTP_TIMEOUT_MINUTES, PASSWORD_RESET_TIMEOUT_MINUTES, ALLOW_DEV_OTP
 from utils.pin import hash_pin, verify_pin, needs_rehash
 from utils.user_crypto import (
     decrypt_user_for_api,
@@ -43,6 +50,7 @@ def normalize_identifier(identifier: str) -> tuple:
 async def login(request: LoginRequest):
     """Login with email/phone and PIN"""
     id_type, identifier = normalize_identifier(request.identifier)
+    await assert_not_locked(identifier)
     
     user = await find_user_by_identifier(id_type, identifier)
     
@@ -53,7 +61,10 @@ async def login(request: LoginRequest):
         raise HTTPException(status_code=400, detail="PIN not set. Please reset your PIN.")
     
     if not verify_pin(request.pin, user.get("pin_hash", "")):
+        await record_failed_login(identifier)
         raise HTTPException(status_code=401, detail="Invalid PIN. Please try again.")
+
+    await clear_login_attempts(identifier)
 
     if needs_rehash(user.get("pin_hash", "")):
         await db.users.update_one(
@@ -151,26 +162,28 @@ async def register(request: RegisterRequest):
 
 @router.get("/otp-status/{identifier}")
 async def get_otp_status(identifier: str):
-    """Get OTP status and remaining time"""
-    id_type, normalized = normalize_identifier(identifier)
-    
-    otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0})
-    
+    """Get OTP status and remaining time for the caller's own pending verification."""
+    try:
+        _, normalized = normalize_identifier(identifier)
+    except Exception:
+        return {"active": False, "message": "No OTP found"}
+
+    otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0, "expires_at": 1})
+
     if not otp_record:
         return {"active": False, "message": "No OTP found"}
-    
+
     expires_at = datetime.fromisoformat(otp_record["expires_at"])
     now = datetime.now(timezone.utc)
-    
+
     if now > expires_at:
         return {"active": False, "expired": True, "message": "OTP expired"}
-    
-    remaining_seconds = int((expires_at - now).total_seconds())
-    
+
+    remaining_seconds = max(0, int((expires_at - now).total_seconds()))
+
     return {
         "active": True,
         "remaining_seconds": remaining_seconds,
-        "expires_at": otp_record["expires_at"]
     }
 
 
@@ -185,7 +198,9 @@ async def resend_otp(identifier: str):
         raise HTTPException(status_code=400, detail="No pending verification found. Please start again.")
     
     new_otp = generate_otp()
-    new_expires = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
+    purpose = otp_record.get("purpose", "register")
+    timeout_minutes = PASSWORD_RESET_TIMEOUT_MINUTES if purpose == "reset_pin" else OTP_TIMEOUT_MINUTES
+    new_expires = datetime.now(timezone.utc) + timedelta(minutes=timeout_minutes)
     
     await db.otp_codes.update_one(
         {"identifier": normalized},
@@ -204,7 +219,7 @@ async def resend_otp(identifier: str):
     result = {
         "success": True,
         "message": "New verification code sent",
-        "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
+        "expires_in_seconds": timeout_minutes * 60,
     }
     if ALLOW_DEV_OTP:
         result["dev_otp"] = new_otp
@@ -270,7 +285,7 @@ async def forgot_pin(request: ForgotPINRequest):
     
     user_plain = decrypt_user_for_api(user)
     otp_code = generate_otp()
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=PASSWORD_RESET_TIMEOUT_MINUTES)
     
     await db.otp_codes.update_one(
         {"identifier": identifier},
@@ -300,7 +315,8 @@ async def forgot_pin(request: ForgotPINRequest):
     response = {
         "success": True,
         "message": f"Reset code sent to {identifier}",
-        "identifier": identifier
+        "identifier": identifier,
+        "expires_in_seconds": PASSWORD_RESET_TIMEOUT_MINUTES * 60,
     }
     
     if ALLOW_DEV_OTP and not email_sent:
@@ -383,11 +399,13 @@ async def update_profile(
     current_user: dict = Depends(get_current_user)
 ):
     """Update user profile"""
+    from utils.sanitize import sanitize_email, sanitize_name
+
     update_data = {}
     if full_name:
-        update_data["full_name"] = full_name
+        update_data["full_name"] = sanitize_name(full_name)
     if email:
-        update_data["email"] = email.strip().lower()
+        update_data["email"] = sanitize_email(email)
     
     if update_data:
         encrypted = prepare_user_for_storage(update_data)

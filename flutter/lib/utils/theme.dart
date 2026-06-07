@@ -1,23 +1,19 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  // Primary brand colors (matching web exactly)
-  static const Color primary = Color(0xFF7C3AED);        // Purple
+  static const Color primary = Color(0xFF7C3AED);
   static const Color primaryLight = Color(0xFF8B5CF6);
-  static const Color secondary = Color(0xFF3B82F6);      // Blue
-  
-  // Utility type colors
-  static const Color electricity = Color(0xFFFACC15);    // Yellow/Amber
-  static const Color water = Color(0xFF06B6D4);          // Cyan
-  static const Color tv = Color(0xFF8B5CF6);             // Purple
-  
-  // Status colors
-  static const Color success = Color(0xFF10B981);        // Green
-  static const Color warning = Color(0xFFF59E0B);        // Amber
-  static const Color error = Color(0xFFEF4444);          // Red
-  static const Color info = Color(0xFF3B82F6);           // Blue
-  
-  // Light mode
+  static const Color secondary = Color(0xFF3B82F6);
+
+  static const Color electricity = Color(0xFFFACC15);
+  static const Color water = Color(0xFF06B6D4);
+  static const Color tv = Color(0xFF8B5CF6);
+
+  static const Color success = Color(0xFF10B981);
+  static const Color warning = Color(0xFFF59E0B);
+  static const Color error = Color(0xFFEF4444);
+  static const Color info = Color(0xFF3B82F6);
+
   static const Color backgroundLight = Color(0xFFFAFAFA);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color cardLight = Color(0xFFFFFFFF);
@@ -25,8 +21,7 @@ class AppColors {
   static const Color textSecondaryLight = Color(0xFF71717A);
   static const Color borderLight = Color(0xFFE4E4E7);
   static const Color inputLight = Color(0xFFF4F4F5);
-  
-  // Dark mode
+
   static const Color backgroundDark = Color(0xFF0A0A0B);
   static const Color surfaceDark = Color(0xFF18181B);
   static const Color cardDark = Color(0xFF18181B);
@@ -97,9 +92,7 @@ class AppTheme {
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: AppColors.primary,
-      ),
+      style: TextButton.styleFrom(foregroundColor: AppColors.primary),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -130,10 +123,7 @@ class AppTheme {
       type: BottomNavigationBarType.fixed,
       elevation: 0,
     ),
-    dividerTheme: const DividerThemeData(
-      color: AppColors.borderLight,
-      thickness: 1,
-    ),
+    dividerTheme: const DividerThemeData(color: AppColors.borderLight, thickness: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -200,9 +190,7 @@ class AppTheme {
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        foregroundColor: AppColors.primaryLight,
-      ),
+      style: TextButton.styleFrom(foregroundColor: AppColors.primaryLight),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -233,10 +221,7 @@ class AppTheme {
       type: BottomNavigationBarType.fixed,
       elevation: 0,
     ),
-    dividerTheme: const DividerThemeData(
-      color: AppColors.borderDark,
-      thickness: 1,
-    ),
+    dividerTheme: const DividerThemeData(color: AppColors.borderDark, thickness: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

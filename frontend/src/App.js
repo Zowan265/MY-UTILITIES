@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 
 import LandingPage from "./components/LandingPage";
 import Layout from "./components/Layout";
+import { ErrorBoundary, NotFoundPage } from "./components/ErrorPages";
 import {
   AuthProvider,
   useAuth,
@@ -33,6 +34,7 @@ import {
   RealTimeMonitoringPage,
   OrganizationDashboardPage,
   SmartAutomationPage,
+  MalawiFeaturesPage,
 } from "./pages";
 
 const ProtectedRoute = ({ children }) => {
@@ -96,6 +98,7 @@ function App() {
       <LanguageProvider>
         <AppLockProvider>
           <AuthProvider>
+            <ErrorBoundary>
             <div className="App">
               <ToasterWithTheme />
               <BrowserRouter>
@@ -187,6 +190,16 @@ function App() {
                   }
                 />
                 <Route
+                  path="/features"
+                  element={
+                    <ProtectedRoute>
+                      <Layout>
+                        <MalawiFeaturesPage />
+                      </Layout>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/profile"
                   element={
                     <ProtectedRoute>
@@ -227,10 +240,11 @@ function App() {
                   }
                 />
                 <Route path="/payment/callback" element={<PaymentCallbackPage />} />
-                <Route path="*" element={<Navigate to="/welcome" replace />} />
+                <Route path="*" element={<NotFoundPage />} />
               </Routes>
               </BrowserRouter>
             </div>
+            </ErrorBoundary>
           </AuthProvider>
         </AppLockProvider>
       </LanguageProvider>

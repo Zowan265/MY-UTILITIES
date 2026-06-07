@@ -73,6 +73,7 @@ export default function BuyTokenPage() {
   const [processing, setProcessing] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
+  const [checkoutPreview, setCheckoutPreview] = useState(null);
   const [formData, setFormData] = useState({
     account_number: "",
     amount: "",
@@ -178,6 +179,15 @@ export default function BuyTokenPage() {
       }
     }
     setStep(3);
+    const amount = parseFloat(formData.amount);
+    if (amount > 0) {
+      try {
+        const preview = await api.get(`/emergency-credit/checkout-preview?amount=${amount}`);
+        setCheckoutPreview(preview.data);
+      } catch {
+        setCheckoutPreview(null);
+      }
+    }
   };
 
   const handleConfirmPayment = async () => {
@@ -433,17 +443,37 @@ export default function BuyTokenPage() {
               </div>
             )}
             <div className="flex justify-between items-center pb-4 border-b border-border/50">
-              <span className="text-muted-foreground">Amount</span>
+              <span className="text-muted-foreground">Utility Amount</span>
               <span className="text-lg font-bold">MWK {parseFloat(formData.amount).toLocaleString()}</span>
             </div>
+            {checkoutPreview?.credit_repayment > 0 && (
+              <div className="flex justify-between items-center pb-4 border-b border-border/50">
+                <span className="text-muted-foreground text-orange-600">
+                  Emergency Credit Repayment
+                  {checkoutPreview.credit_is_overdue ? " (overdue)" : ""}
+                </span>
+                <span className="font-medium text-orange-600">
+                  MWK {checkoutPreview.credit_repayment.toLocaleString()}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between items-center pb-4 border-b border-border/50">
               <span className="text-muted-foreground">Platform Fee (4%)</span>
-              <span className="text-orange-400">MWK {(parseFloat(formData.amount) * 0.04).toLocaleString()}</span>
+              <span className="text-orange-400">
+                MWK {(checkoutPreview?.fee ?? parseFloat(formData.amount) * 0.04).toLocaleString()}
+              </span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-muted-foreground">Total</span>
-              <span className="text-2xl font-bold text-primary">MWK {(parseFloat(formData.amount) * 1.04).toLocaleString()}</span>
+              <span className="text-2xl font-bold text-primary">
+                MWK {(checkoutPreview?.total ?? parseFloat(formData.amount) * 1.04).toLocaleString()}
+              </span>
             </div>
+            {checkoutPreview?.credit_repayment > 0 && (
+              <p className="text-xs text-muted-foreground pt-2 border-t border-border/30">
+                Outstanding credit is deducted first from your payment, then MWK {parseFloat(formData.amount).toLocaleString()} is sent to {selectedProvider.code}.
+              </p>
+            )}
           </div>
           <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
             {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : <><CreditCard className="w-5 h-5" />Pay Now</>}

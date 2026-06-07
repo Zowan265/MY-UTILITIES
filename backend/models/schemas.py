@@ -1,12 +1,22 @@
 """
 Pydantic models for SmartPay Utility API
 """
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import List, Optional
 from datetime import datetime, timezone
 import uuid
 import random
 import string
+
+from utils.sanitize import (
+    sanitize_email,
+    sanitize_identifier,
+    sanitize_name,
+    sanitize_otp,
+    sanitize_phone,
+    sanitize_pin,
+    sanitize_text,
+)
 
 
 # ============== AUTH MODELS ==============
@@ -16,29 +26,94 @@ class OTPRequest(BaseModel):
     purpose: str = "register"  # register, recovery, verify_email
 
 class OTPVerify(BaseModel):
-    identifier: str  # Email or phone
+    identifier: str
     code: str
 
+    @field_validator("identifier")
+    @classmethod
+    def validate_identifier(cls, value: str) -> str:
+        return sanitize_identifier(value)
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        return sanitize_otp(value)
+
 class LoginRequest(BaseModel):
-    identifier: str  # Email or phone
+    identifier: str
     pin: str
+
+    @field_validator("identifier")
+    @classmethod
+    def validate_identifier(cls, value: str) -> str:
+        return sanitize_identifier(value)
+
+    @field_validator("pin")
+    @classmethod
+    def validate_pin(cls, value: str) -> str:
+        return sanitize_pin(value)
 
 class RegisterRequest(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     full_name: str
-    pin: str  # 4-6 digit PIN
+    pin: str
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_email(value) if value else None
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: Optional[str]) -> Optional[str]:
+        return sanitize_phone(value) if value else None
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value: str) -> str:
+        return sanitize_name(value)
+
+    @field_validator("pin")
+    @classmethod
+    def validate_pin(cls, value: str) -> str:
+        return sanitize_pin(value)
 
 class PINSetup(BaseModel):
-    pin: str  # 4-6 digit PIN
+    pin: str
+
+    @field_validator("pin")
+    @classmethod
+    def validate_pin(cls, value: str) -> str:
+        return sanitize_pin(value)
 
 class ForgotPINRequest(BaseModel):
-    identifier: str  # Email or phone
+    identifier: str
+
+    @field_validator("identifier")
+    @classmethod
+    def validate_identifier(cls, value: str) -> str:
+        return sanitize_identifier(value)
 
 class ResetPINRequest(BaseModel):
     identifier: str
     code: str
     new_pin: str
+
+    @field_validator("identifier")
+    @classmethod
+    def validate_identifier(cls, value: str) -> str:
+        return sanitize_identifier(value)
+
+    @field_validator("code")
+    @classmethod
+    def validate_code(cls, value: str) -> str:
+        return sanitize_otp(value)
+
+    @field_validator("new_pin")
+    @classmethod
+    def validate_new_pin(cls, value: str) -> str:
+        return sanitize_pin(value)
 
 
 # ============== USER MODELS ==============
@@ -171,6 +246,8 @@ class MeterReading(BaseModel):
     estimated_days_remaining: Optional[int] = None
     last_recharge_date: Optional[str] = None
     last_recharge_amount: Optional[float] = None
+    reading_source: Optional[str] = None  # paychangu_live, purchase, manual
+    live_sync_at: Optional[str] = None
     reading_date: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
@@ -504,3 +581,76 @@ class CreateMeterAlert(BaseModel):
     meter_number: str
     alert_type: str
     threshold: float
+
+
+# ============== EMERGENCY CREDIT ==============
+
+class EmergencyCreditRequest(BaseModel):
+    provider_code: str
+    account_number: str
+    amount: float
+    reason: Optional[str] = None
+
+class EmergencyCreditRepay(BaseModel):
+    credit_id: str
+    amount: float
+
+
+# ============== COMMUNITY REPORTING ==============
+
+class CommunityReportCreate(BaseModel):
+    report_type: str  # outage, leak, meter_fault, billing_issue, other
+    provider_code: str
+    title: str
+    description: str
+    area: str
+    district: Optional[str] = None
+    location_notes: Optional[str] = None
+
+class CommunityReportUpdate(BaseModel):
+    status: Optional[str] = None  # acknowledged, in_progress, resolved
+
+
+# ============== LANDLORD & TENANT ==============
+
+class LandlordPropertyCreate(BaseModel):
+    name: str
+    address: str
+    district: Optional[str] = None
+    description: Optional[str] = None
+
+class LandlordUnitCreate(BaseModel):
+    unit_name: str
+    meter_number: Optional[str] = None
+    provider_code: str = "ESCOM"
+    monthly_rent: Optional[float] = None
+
+class TenantInviteCreate(BaseModel):
+    tenant_name: str
+    tenant_phone: str
+    unit_id: str
+
+class TenantBillCreate(BaseModel):
+    unit_id: str
+    amount: float
+    bill_type: str = "utilities"  # utilities, rent, combined
+    due_date: Optional[str] = None
+    description: Optional[str] = None
+
+
+# ============== FAMILY UTILITY MANAGEMENT ==============
+
+class FamilyCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+class FamilyMemberAdd(BaseModel):
+    name: str
+    phone: str
+    role: str = "member"  # admin, member, child
+
+class FamilyMeterAdd(BaseModel):
+    meter_number: str
+    provider_code: str
+    nickname: str
+    monthly_budget: Optional[float] = None

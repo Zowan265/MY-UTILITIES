@@ -17,6 +17,11 @@ class ApiService {
         defaultValue: ApiConfig.localPcIp,
       );
 
+  static String get _tunnelUrl => const String.fromEnvironment(
+        'TUNNEL_URL',
+        defaultValue: ApiConfig.tunnelUrl,
+      );
+
   static bool get _useLocal {
     if (offlineMode) return false;
     if (const bool.fromEnvironment('USE_PRODUCTION')) return false;
@@ -43,6 +48,9 @@ class ApiService {
   static String get baseUrl {
     if (offlineMode) return ApiConfig.productionUrl;
     if (_useLocal) {
+      // A Cloudflare tunnel (if configured) wins: it works on any network.
+      final tunnel = _tunnelUrl.replaceAll(RegExp(r'/+$'), '');
+      if (tunnel.isNotEmpty) return '$tunnel/api';
       if (Platform.isAndroid) return _androidEmulatorUrl;
       if (Platform.isIOS) {
         return _isIosSimulator ? _iosSimulatorUrl : _localDeviceUrl;
@@ -55,6 +63,7 @@ class ApiService {
   static String get apiTargetLabel {
     if (offlineMode) return 'offline demo';
     if (_useLocal) {
+      if (_tunnelUrl.isNotEmpty) return 'tunnel ${_tunnelUrl}';
       if (Platform.isIOS && !_isIosSimulator) {
         return 'local Mac at $_localPcIp:${ApiConfig.localPort}';
       }
@@ -77,7 +86,8 @@ class ApiService {
   }
   
   // Timeout durations (in seconds)
-  static const int otpTimeoutSeconds = 120;     // 2 minutes
+  static const int otpTimeoutSeconds = 120;     // 2 minutes (registration)
+  static const int passwordResetTimeoutSeconds = 1800; // 30 minutes
   static const int paymentTimeoutSeconds = 120; // 2 minutes
   
   // Secure storage for sensitive data with platform-specific options
@@ -579,7 +589,7 @@ class ApiService {
         return {
           'success': true,
           'devOtp': data['dev_otp'],
-          'expiresInSeconds': data['expires_in_seconds'] ?? otpTimeoutSeconds,
+          'expiresInSeconds': data['expires_in_seconds'] ?? passwordResetTimeoutSeconds,
         };
       }
       
@@ -889,6 +899,11 @@ class ApiService {
           'success': true,
           'transaction': Transaction.fromJson(data),
           'paymentTimeoutSeconds': data['payment_timeout_seconds'] ?? paymentTimeoutSeconds,
+          'creditRepayment': (data['credit_repayment'] ?? 0).toDouble(),
+          'hasOutstandingCredit': data['has_outstanding_credit'] == true,
+          'fee': (data['fee'] ?? 0).toDouble(),
+          'total': (data['total'] ?? 0).toDouble(),
+          'chargeBase': (data['charge_base'] ?? data['amount'] ?? 0).toDouble(),
         };
       }
       
@@ -1220,6 +1235,46 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> syncMeterLive(
+    String meterNumber,
+    String providerCode, {
+    bool force = false,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'success': true,
+        'synced': true,
+        'has_live_balance': true,
+        'balance_units': 25.5,
+        'live_sync': {'source': 'demo', 'has_live_balance': true},
+      };
+    }
+
+    try {
+      final uri = Uri.parse('$baseUrl/monitoring/meters/$meterNumber/sync').replace(
+        queryParameters: {
+          'provider_code': providerCode,
+          'force': force.toString(),
+        },
+      );
+      final response = await http.post(
+        uri,
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 120));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {
+        'success': false,
+        'message': response.body,
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   static Future<Map<String, dynamic>> createMeterAlert(String meterNumber, String alertType, double threshold) async {
     // OFFLINE MODE: Simulate alert creation
     if (offlineMode) {
@@ -1341,6 +1396,130 @@ class ApiService {
       return jsonDecode(response.body);
     } catch (e) {
       return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  // ========== EMERGENCY CREDIT (LINE OF CREDIT) ==========
+
+  static Future<Map<String, dynamic>> getEmergencyCreditEligibility() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {
+        'eligible': true,
+        'max_amount': 15000,
+        'credit_term_days': 21,
+        'outstanding': {'has_outstanding': false, 'remaining': 0},
+      };
+    }
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/emergency-credit/eligibility'),
+            headers: await _authHeaders,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {'eligible': false, 'reason': _responseErrorDetail(jsonDecode(response.body))};
+    } catch (e) {
+      return {'eligible': false, 'reason': 'Connection error: $e'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getEmergencyCreditCheckoutPreview(
+    double amount,
+  ) async {
+    if (offlineMode) {
+      final fee = amount * 0.04;
+      return {
+        'utility_amount': amount,
+        'credit_repayment': 0.0,
+        'fee': fee,
+        'total': amount + fee,
+        'has_outstanding_credit': false,
+      };
+    }
+    try {
+      final uri = Uri.parse('$baseUrl/emergency-credit/checkout-preview').replace(
+        queryParameters: {'amount': amount.toString()},
+      );
+      final response = await http
+          .get(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getEmergencyCredits() async {
+    if (offlineMode) return [];
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/emergency-credit'),
+            headers: await _authHeaders,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as List;
+        return data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> requestEmergencyCredit({
+    required String providerCode,
+    required String accountNumber,
+    required double amount,
+    String? reason,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {
+        'success': true,
+        'message': 'Demo credit disbursed',
+        'credit': {
+          'amount': amount,
+          'provider_code': providerCode,
+          'status': 'disbursed',
+          'token': _generateDemoToken(),
+        },
+      };
+    }
+    try {
+      final body = <String, dynamic>{
+        'provider_code': providerCode,
+        'account_number': accountNumber,
+        'amount': amount,
+      };
+      if (reason != null && reason.trim().isNotEmpty) {
+        body['reason'] = reason.trim();
+      }
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/emergency-credit/request'),
+            headers: await _authHeaders,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 120));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 200) {
+        return {'success': true, ...data};
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Credit request failed',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
     }
   }
 
@@ -1597,6 +1776,102 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> addGroupMeter({
+    required String groupId,
+    required String meterNumber,
+    required String providerCode,
+    required String name,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'success': true,
+        'meter': {
+          'meter_number': meterNumber,
+          'provider_code': providerCode,
+          'name': name,
+        },
+      };
+    }
+    try {
+      final params = <String, String>{
+        'meter_number': meterNumber,
+        'provider_code': providerCode,
+        'name': name,
+      };
+      final uri = Uri.parse(
+        '$baseUrl/groups/$groupId/meters',
+      ).replace(queryParameters: params);
+      final response = await http
+          .post(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      try {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return {
+          'success': false,
+          'error': data['detail']?.toString() ?? 'Failed to add meter',
+        };
+      } catch (_) {
+        return {'success': false, 'error': 'Failed to add meter'};
+      }
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createGroupContribution({
+    required String groupId,
+    required String meterNumber,
+    required String providerCode,
+    required double totalAmount,
+    String? dueDate,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'success': true,
+        'contribution': {
+          'meter_number': meterNumber,
+          'provider_code': providerCode,
+          'total_amount': totalAmount,
+        },
+      };
+    }
+    try {
+      final params = <String, String>{
+        'meter_number': meterNumber,
+        'provider_code': providerCode,
+        'total_amount': totalAmount.toString(),
+      };
+      if (dueDate != null && dueDate.isNotEmpty) {
+        params['due_date'] = dueDate;
+      }
+      final uri = Uri.parse(
+        '$baseUrl/groups/$groupId/contributions',
+      ).replace(queryParameters: params);
+      final response = await http
+          .post(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      try {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return {
+          'success': false,
+          'error': data['detail']?.toString() ?? 'Failed to create split bill',
+        };
+      } catch (_) {
+        return {'success': false, 'error': 'Failed to create split bill'};
+      }
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   // ========== TRUSTED BENEFICIARIES ==========
   static Future<List<dynamic>> getTrustedBeneficiaries() async {
     // OFFLINE MODE: Return demo beneficiaries
@@ -1751,7 +2026,7 @@ class ApiService {
           'title': 'Payment Successful!',
           'message': 'Your ESCOM payment of MWK 5,000 was successful. Your token is ready!',
           'type': 'payment_success',
-          'read': false,
+          'is_read': false,
           'data': {
             'transaction_id': 'demo_txn_001',
             'token': '1234567890123456789',
@@ -1769,7 +2044,10 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) {
-        return List<Map<String, dynamic>>.from(jsonDecode(response.body));
+        final data = jsonDecode(response.body);
+        if (data is Map<String, dynamic> && data['notifications'] is List) {
+          return List<Map<String, dynamic>>.from(data['notifications']);
+        }
       }
       return [];
     } catch (e) {
@@ -1783,6 +2061,19 @@ class ApiService {
     try {
       await http.put(
         Uri.parse('$baseUrl/notifications/$notificationId/read'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+    } catch (e) {
+      // ignore
+    }
+  }
+
+  static Future<void> markAllNotificationsRead() async {
+    if (offlineMode) return;
+
+    try {
+      await http.put(
+        Uri.parse('$baseUrl/notifications/read-all'),
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
     } catch (e) {

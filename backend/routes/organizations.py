@@ -12,6 +12,7 @@ from models.schemas import (
 )
 from utils.database import db
 from utils.auth import get_current_user, get_admin_user
+from services.paychangu_service import fulfill_utility_purchase
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
 
@@ -185,23 +186,42 @@ async def process_cheque_request(
     if cheque_req["status"] != "approved":
         raise HTTPException(status_code=400, detail="Request must be approved first")
     
-    import random
-    import string
-    
     tokens = []
     for meter in cheque_req["meters"]:
-        token = ''.join(random.choices(string.digits, k=20))
+        tx_id = str(uuid.uuid4())
+        reference = f"CHQ{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}{tx_id[:8].upper()}"
+        fulfillment = await fulfill_utility_purchase(
+            provider_code=meter["provider_code"],
+            account_number=meter["meter_number"],
+            amount=float(meter["amount"]),
+            reference=reference,
+            wait_for_settlement=True,
+        )
+        if not fulfillment.get("success") or not fulfillment.get("token"):
+            raise HTTPException(
+                status_code=502,
+                detail={
+                    "message": fulfillment.get(
+                        "message",
+                        "Could not issue utility token from PayChangu",
+                    ),
+                    "meter_number": meter["meter_number"],
+                    "provider_code": meter["provider_code"],
+                },
+            )
+
+        token = fulfillment["token"]
+        token_units = fulfillment.get("token_units")
         tokens.append({
             "meter_number": meter["meter_number"],
             "provider_code": meter["provider_code"],
             "amount": meter["amount"],
             "token": token,
-            "units": meter["amount"] / 50
+            "units": token_units,
         })
-        
-        # Create transaction record
+
         tx = {
-            "id": str(uuid.uuid4()),
+            "id": tx_id,
             "user_id": cheque_req["submitted_by"],
             "organization_id": cheque_req["organization_id"],
             "provider_code": meter["provider_code"],
@@ -209,11 +229,13 @@ async def process_cheque_request(
             "amount": meter["amount"],
             "status": "success",
             "token": token,
-            "token_units": meter["amount"] / 50,
+            "token_units": token_units,
+            "bill_fulfilled": True,
+            "reference": reference,
             "payment_method": "cheque",
             "cheque_request_id": request_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "completed_at": datetime.now(timezone.utc).isoformat()
+            "completed_at": datetime.now(timezone.utc).isoformat(),
         }
         await db.transactions.insert_one(tx)
     

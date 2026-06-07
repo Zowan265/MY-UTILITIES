@@ -26,5 +26,16 @@ def decrypt_transaction_for_api(tx: Optional[Dict[str, Any]]) -> Optional[Dict[s
     return doc
 
 
+def sanitize_transaction_for_api(tx: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Decrypt and hide utility tokens until PayChangu bill pay confirms delivery."""
+    doc = decrypt_transaction_for_api(tx)
+    if not doc:
+        return doc
+    if not doc.get("bill_fulfilled"):
+        doc.pop("token", None)
+        doc.pop("token_units", None)
+    return doc
+
+
 def decrypt_transactions_list(transactions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [decrypt_transaction_for_api(t) for t in transactions]
+    return [sanitize_transaction_for_api(t) for t in transactions]

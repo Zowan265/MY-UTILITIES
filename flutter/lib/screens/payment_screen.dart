@@ -18,6 +18,7 @@ class PaymentScreen extends StatefulWidget {
   final String? customerName;
   final int timeoutSeconds;
   final Position? location;
+  final Map<String, dynamic>? checkoutPreview;
 
   const PaymentScreen({
     super.key,
@@ -26,6 +27,7 @@ class PaymentScreen extends StatefulWidget {
     this.customerName,
     this.timeoutSeconds = 120,
     this.location,
+    this.checkoutPreview,
   });
 
   @override
@@ -47,6 +49,20 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
   bool get _isPaid =>
       _status == 'success' || _status == 'completed';
+
+  double get _creditRepayment =>
+      (widget.checkoutPreview?['credit_repayment'] as num?)?.toDouble() ??
+      widget.transaction.creditRepayment ??
+      0;
+
+  double get _platformFee =>
+      (widget.checkoutPreview?['fee'] as num?)?.toDouble() ??
+      widget.transaction.fee ??
+      widget.transaction.amount * 0.04;
+
+  double get _checkoutTotal =>
+      (widget.checkoutPreview?['total'] as num?)?.toDouble() ??
+      widget.transaction.checkoutTotal;
 
   @override
   void initState() {
@@ -467,18 +483,40 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
                 const Divider(height: 32),
 
+                _summaryRow(
+                  'Utility amount',
+                  'MWK ${NumberFormat('#,###').format(widget.transaction.amount)}',
+                  isDark,
+                ),
+                if (_creditRepayment > 0)
+                  _summaryRow(
+                    'Credit repayment',
+                    'MWK ${NumberFormat('#,###').format(_creditRepayment)}',
+                    isDark,
+                    valueColor: Colors.orange,
+                  ),
+                if (_platformFee > 0)
+                  _summaryRow(
+                    'Platform fee (4%)',
+                    'MWK ${NumberFormat('#,###').format(_platformFee)}',
+                    isDark,
+                    valueColor: AppColors.warning,
+                  ),
+
+                const Divider(height: 24),
+
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     const Text(
-                      'Total Amount',
+                      'Total to pay',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      'MWK ${NumberFormat('#,###').format(widget.transaction.amount)}',
+                      'MWK ${NumberFormat('#,###').format(_checkoutTotal)}',
                       style: const TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.bold,
@@ -487,6 +525,17 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
                     ),
                   ],
                 ),
+                if (_creditRepayment > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Credit is repaid first; MWK ${NumberFormat('#,###').format(widget.transaction.amount)} goes to ${widget.provider.code}.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -691,14 +740,14 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     );
   }
 
-  Widget _summaryRow(String label, String value, bool isDark) {
+  Widget _summaryRow(String label, String value, bool isDark, {Color? valueColor}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 100,
+            width: 120,
             child: Text(
               label,
               style: TextStyle(
@@ -709,7 +758,10 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontWeight: FontWeight.w500),
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: valueColor,
+              ),
               textAlign: TextAlign.right,
             ),
           ),

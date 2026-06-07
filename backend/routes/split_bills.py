@@ -7,10 +7,11 @@ from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
 import uuid
-import random
 import os
 from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
+from utils.meter_monitoring import on_utility_payment_success
+from services.paychangu_service import fulfill_utility_purchase
 
 router = APIRouter(prefix="/split-bills", tags=["Split Bills"])
 
@@ -173,11 +174,42 @@ async def pay_split_bill(bill_id: str, current_user: dict = Depends(get_current_
         raise HTTPException(status_code=400, detail="Bill not fully collected yet")
     if bill["status"] == "paid":
         raise HTTPException(status_code=400, detail="Bill already paid")
-    token = ''.join([str(random.randint(0, 9)) for _ in range(20)])
     txn_id = str(uuid.uuid4())
-    reference = f"SPLIT{datetime.now().strftime('%Y%m%d%H%M%S')}"
-    transaction = {"id": txn_id, "user_id": current_user["id"], "provider_code": bill["provider_code"], "account_number": bill["account_number"], "amount": bill["total_amount"], "fee": 0, "status": "success", "token": token, "token_units": round(bill["total_amount"] / 50, 2), "reference": reference, "payment_method": "split_bill", "split_bill_id": bill_id, "created_at": datetime.now(timezone.utc).isoformat(), "completed_at": datetime.now(timezone.utc).isoformat()}
+    reference = f"SPLIT{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:8].upper()}"
+    fulfillment = await fulfill_utility_purchase(
+        provider_code=bill["provider_code"],
+        account_number=bill["account_number"],
+        amount=float(bill["total_amount"]),
+        reference=reference,
+        customer_name=current_user.get("full_name"),
+        wait_for_settlement=True,
+    )
+    if not fulfillment.get("success") or not fulfillment.get("token"):
+        raise HTTPException(
+            status_code=502,
+            detail=fulfillment.get("message", "Could not issue utility token from PayChangu"),
+        )
+    token = fulfillment["token"]
+    token_units = fulfillment.get("token_units")
+    transaction = {
+        "id": txn_id,
+        "user_id": current_user["id"],
+        "provider_code": bill["provider_code"],
+        "account_number": bill["account_number"],
+        "amount": bill["total_amount"],
+        "fee": 0,
+        "status": "success",
+        "token": token,
+        "token_units": token_units,
+        "bill_fulfilled": True,
+        "reference": reference,
+        "payment_method": "split_bill",
+        "split_bill_id": bill_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+    }
     await db.transactions.insert_one(transaction)
+    await on_utility_payment_success(transaction, token_units=transaction.get("token_units"))
     await db.split_bills.update_one({"id": bill_id}, {"$set": {"status": "paid", "transaction_id": txn_id, "token": token, "paid_at": datetime.now(timezone.utc).isoformat()}})
     group = await db.split_groups.find_one({"id": bill["group_id"]}, {"_id": 0})
     for member in group["members"]:

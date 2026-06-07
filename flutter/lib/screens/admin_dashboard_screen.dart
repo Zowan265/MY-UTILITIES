@@ -205,7 +205,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     }
     final confirmed = await _confirm(
       'Complete all pending?',
-      'Generate tokens for $pending transaction(s).',
+      'Retry PayChangu bill pay for paid transaction(s). Unpaid checkouts are skipped.',
     );
     if (confirmed != true) return;
     setState(() => _actionLoading = true);
@@ -650,6 +650,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ],
             ),
             const SizedBox(height: 12),
+          ] else if (wallet.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                wallet['message']?.toString() ??
+                    'Could not load PayChangu wallet balance',
+                style: TextStyle(
+                  color: AppColors.warning,
+                  fontSize: 13,
+                ),
+              ),
+            ),
           ],
           IosSectionHeader(
             title: 'Stuck payments (${_stuckPayments?['count'] ?? txs.length})',

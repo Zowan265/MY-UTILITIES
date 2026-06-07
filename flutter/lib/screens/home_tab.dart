@@ -6,6 +6,7 @@ import '../utils/theme.dart';
 import '../utils/ios_ui.dart';
 import '../utils/admin_navigation.dart';
 import 'buy_token_screen.dart';
+import 'emergency_credit_screen.dart';
 
 class HomeTab extends StatefulWidget {
   final Function(int)? onNavigateToTab;
@@ -95,6 +96,8 @@ class _HomeTabState extends State<HomeTab> {
                   _buildSectionHeader('Quick Actions', isDark),
                   const SizedBox(height: 12),
                   _buildQuickActionsGrid(isDark),
+                  const SizedBox(height: 12),
+                  _buildEmergencyCreditTile(isDark),
                   const SizedBox(height: 24),
 
                   // Stats Cards - Matching website
@@ -304,6 +307,62 @@ class _HomeTabState extends State<HomeTab> {
         const SizedBox(width: 12),
         Expanded(child: _buildQuickActionCard('TV/Internet', Icons.tv, AppColors.tv, 'tv', isDark)),
       ],
+    );
+  }
+
+  Widget _buildEmergencyCreditTile(bool isDark) {
+    return Material(
+      color: isDark ? AppColors.cardDark : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: () => openEmergencyCreditScreen(context),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.orange.withAlpha(77)),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.orange.withAlpha(26),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(Icons.emergency, color: Colors.orange),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Emergency Credit',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    Text(
+                      '21-day line of credit · repaid on next purchase',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right,
+                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -576,30 +635,300 @@ class _HomeTabState extends State<HomeTab> {
   void _showNotifications() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (_) => Container(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Icon(Icons.notifications_none, size: 48, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text('No new notifications', style: TextStyle(fontSize: 16)),
-            const SizedBox(height: 24),
-          ],
-        ),
+      builder: (sheetContext) => _NotificationsSheet(
+        onNotificationTap: (notification) {
+          Navigator.pop(sheetContext);
+          _showNotificationDetail(notification);
+        },
       ),
     );
+  }
+
+  void _showNotificationDetail(Map<String, dynamic> notification) {
+    final isRead = notification['is_read'] == true || notification['read'] == true;
+    if (!isRead && notification['id'] != null) {
+      ApiService.markNotificationRead(notification['id'] as String);
+    }
+
+    final createdAt = notification['created_at'] as String?;
+    final type = notification['type'] as String? ?? '';
+    final isPayment = type == 'payment_success' || type == 'fulfillment_failed';
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          notification['title'] as String? ?? 'Notification',
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (createdAt != null) ...[
+                Text(
+                  _formatNotificationTime(createdAt, full: true),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight,
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Text(
+                notification['message'] as String? ?? '',
+                style: const TextStyle(fontSize: 15, height: 1.5),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+          if (isPayment)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                widget.onNavigateToTab?.call(2);
+              },
+              child: const Text('View history'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _formatNotificationTime(String dateString, {bool full = false}) {
+    final date = DateTime.tryParse(dateString);
+    if (date == null) return dateString;
+    if (full) {
+      return '${date.day}/${date.month}/${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    }
+    final diff = DateTime.now().difference(date);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+}
+
+class _NotificationsSheet extends StatefulWidget {
+  final void Function(Map<String, dynamic> notification) onNotificationTap;
+
+  const _NotificationsSheet({required this.onNotificationTap});
+
+  @override
+  State<_NotificationsSheet> createState() => _NotificationsSheetState();
+}
+
+class _NotificationsSheetState extends State<_NotificationsSheet> {
+  List<Map<String, dynamic>> _notifications = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
+  }
+
+  Future<void> _loadNotifications() async {
+    final notifications = await ApiService.getNotifications();
+    if (mounted) {
+      setState(() {
+        _notifications = notifications;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _markAllRead() async {
+    await ApiService.markAllNotificationsRead();
+    await _loadNotifications();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final unreadCount = _notifications.where((n) {
+      return !(n['is_read'] == true || n['read'] == true);
+    }).length;
+
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.55,
+      minChildSize: 0.35,
+      maxChildSize: 0.85,
+      builder: (_, scrollController) => Column(
+        children: [
+          const SizedBox(height: 12),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade300,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Row(
+              children: [
+                const Text(
+                  'Notifications',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                if (unreadCount > 0) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '$unreadCount',
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                if (unreadCount > 0)
+                  TextButton(
+                    onPressed: _markAllRead,
+                    child: const Text('Mark all read'),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _notifications.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.notifications_none,
+                              size: 48,
+                              color: isDark ? AppColors.textSecondaryDark : Colors.grey,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'No notifications',
+                              style: TextStyle(
+                                fontSize: 16,
+                                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                        itemCount: _notifications.length,
+                        separatorBuilder: (_, __) => const SizedBox(height: 4),
+                        itemBuilder: (context, index) {
+                          final notification = _notifications[index];
+                          final isRead = notification['is_read'] == true || notification['read'] == true;
+                          final createdAt = notification['created_at'] as String?;
+
+                          return Material(
+                            color: isRead
+                                ? Colors.transparent
+                                : AppColors.primary.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(12),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => widget.onNotificationTap(notification),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            notification['title'] as String? ?? 'Notification',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            notification['message'] as String? ?? '',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: isDark
+                                                  ? AppColors.textSecondaryDark
+                                                  : AppColors.textSecondaryLight,
+                                            ),
+                                          ),
+                                          if (createdAt != null) ...[
+                                            const SizedBox(height: 6),
+                                            Text(
+                                              _formatRelativeTime(createdAt),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: isDark
+                                                    ? AppColors.textSecondaryDark
+                                                    : AppColors.textSecondaryLight,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    if (!isRead)
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        margin: const EdgeInsets.only(left: 8, top: 4),
+                                        decoration: const BoxDecoration(
+                                          color: AppColors.primary,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatRelativeTime(String dateString) {
+    final date = DateTime.tryParse(dateString);
+    if (date == null) return dateString;
+    final diff = DateTime.now().difference(date);
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
   }
 }

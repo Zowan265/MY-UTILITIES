@@ -1,8 +1,8 @@
 /// Demo credentials aligned with the web app (static/login.html).
 class DemoCredentials {
-  static const String adminPhone = '0984664723';
-  static const String adminPhoneIntl = '+265984664723';
-  static const String adminPin = '7575';
+  static const String adminPhone = '0994123079';
+  static const String adminPhoneIntl = '+265994123079';
+  static const String adminPin = '7569';
 
   static const String testUserPhone = '0888123456';
   static const String testUserPin = '1234';

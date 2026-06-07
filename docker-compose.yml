@@ -25,6 +25,12 @@ services:
       - PAYCHANGU_PUBLIC_KEY=${PAYCHANGU_PUBLIC_KEY}
       - PAYCHANGU_SECRET_KEY=${PAYCHANGU_SECRET_KEY}
       - PAYCHANGU_BASE_URL=${PAYCHANGU_BASE_URL:-https://api.paychangu.com}
+      - PAYCHANGU_WEBHOOK_SECRET=${PAYCHANGU_WEBHOOK_SECRET}
+      - PASSWORD_RESET_TIMEOUT_MINUTES=${PASSWORD_RESET_TIMEOUT_MINUTES:-30}
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-utilities.mw,www.utilities.mw}
+      - LOG_JSON=${LOG_JSON:-true}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
       - CORS_ORIGINS=${CORS_ORIGINS:-https://utilities.mw,https://www.utilities.mw}
       - FRONTEND_URL=${FRONTEND_URL:-https://utilities.mw}
       - BACKEND_URL=${BACKEND_URL:-https://utilities.mw}

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from services.paychangu_service import get_billers, get_wallet_balance, validate_bill
 from utils.auth import get_current_user
-from utils.config import integration_status
+from utils.config import integration_status, is_paychangu_configured
 
 router = APIRouter(prefix="/paychangu", tags=["PayChangu"])
 
@@ -42,7 +42,13 @@ async def wallet_balance(
     """PayChangu collection vs main balance (for ops / debugging settlement)."""
     bal = await get_wallet_balance()
     if not bal.get("success"):
-        return bal
+        return {
+            **bal,
+            "configured": bal.get("configured", is_paychangu_configured()),
+            "settlement_hints": [
+                bal.get("message") or "Could not load PayChangu wallet balance",
+            ],
+        }
     main = bal.get("main_balance", 0)
     collection = bal.get("collection_balance", 0)
     hints = []

@@ -222,7 +222,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
           onSubmitted: (_) => _sendResetCode(),
           decoration: const InputDecoration(
             labelText: 'Phone Number or Email',
-            hintText: '0984664723 or email@example.com',
+            hintText: '0994123079 or email@example.com',
             prefixIcon: Icon(Icons.person_outline),
           ),
         ),

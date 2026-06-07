@@ -29,6 +29,7 @@ JWT_ALGORITHM = "HS256"
 
 from utils.fees import PLATFORM_FEE_PERCENT, calculate_platform_fee, calculate_total_with_fee
 from services.paychangu_service import fulfill_utility_purchase
+from utils.meter_monitoring import on_utility_payment_success
 
 security = HTTPBearer(auto_error=False)
 
@@ -291,6 +292,8 @@ async def pay_from_wallet(
         "read": False,
         "created_at": datetime.now(timezone.utc).isoformat()
     })
+
+    await on_utility_payment_success(transaction, token_units=transaction.get("token_units"))
     
     return {
         "success": True,

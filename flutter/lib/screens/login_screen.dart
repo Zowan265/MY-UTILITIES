@@ -193,7 +193,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: 'Phone or Email',
-                  hintText: '0984664723 or email@example.com',
+                  hintText: '0994123079 or email@example.com',
                   prefixIcon: const Icon(Icons.person_outline),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),

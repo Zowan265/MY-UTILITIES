@@ -62,7 +62,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
     if (!_isValidPhone(phone)) {
-      _showError('Please enter a valid Malawi phone number (e.g. 0984664723)');
+      _showError('Please enter a valid Malawi phone number (e.g. 0994123079)');
       return;
     }
     if (pin.length < 4 || pin.length > 6) {
@@ -236,7 +236,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
             labelText: 'Phone Number',
-            hintText: '0984664723',
+            hintText: '0994123079',
             prefixIcon: Icon(Icons.phone_outlined),
           ),
         ),

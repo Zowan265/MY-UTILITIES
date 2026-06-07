@@ -11,7 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
 import { API_URL, ALLOW_DEV_OTP } from '../config';
 
-const OTP_TIMEOUT_SECONDS = 120;
+const OTP_TIMEOUT_SECONDS = 1800; // 30 minutes — matches PASSWORD_RESET_TIMEOUT_MINUTES
 
 const ForgotPINPage = () => {
   const [step, setStep] = useState(1);
@@ -22,6 +22,7 @@ const ForgotPINPage = () => {
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState(null);
   const [otpExpired, setOtpExpired] = useState(false);
+  const [otpTimeoutSeconds, setOtpTimeoutSeconds] = useState(OTP_TIMEOUT_SECONDS);
   const [resending, setResending] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -38,6 +39,9 @@ const ForgotPINPage = () => {
       const response = await axios.post(`${API_URL}/auth/forgot-pin`, { identifier });
       toast.success("Reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      if (response.data.expires_in_seconds) {
+        setOtpTimeoutSeconds(response.data.expires_in_seconds);
+      }
       setOtpExpired(false);
       setStep(2);
     } catch (error) {
@@ -53,6 +57,9 @@ const ForgotPINPage = () => {
       const response = await axios.post(`${API_URL}/auth/resend-otp?identifier=${encodeURIComponent(identifier)}`);
       toast.success("New reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      if (response.data.expires_in_seconds) {
+        setOtpTimeoutSeconds(response.data.expires_in_seconds);
+      }
       setOtpExpired(false);
       setOtp(["", "", "", "", "", ""]);
     } catch (error) {
@@ -146,7 +153,7 @@ const ForgotPINPage = () => {
               </button>
 
               <div className="p-4 bg-muted/50 rounded-xl">
-                <CountdownTimer seconds={OTP_TIMEOUT_SECONDS} onExpire={handleOtpExpire} label="Code expires in" />
+                <CountdownTimer seconds={otpTimeoutSeconds} onExpire={handleOtpExpire} label="Code expires in" />
               </div>
 
               {ALLOW_DEV_OTP && devOtp && (

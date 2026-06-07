@@ -4,11 +4,19 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Check, X, CreditCard, AlertTriangle } from 'lucide-react';
+import { Bell, Check, X, CreditCard, AlertTriangle, ExternalLink } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { API_URL } from '../config';
 import { useLanguage } from '../contexts/LanguageContext';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from './ui/dialog';
 
 const PANEL_WIDTH = 360;
 const PANEL_MAX_HEIGHT = 420;
@@ -21,6 +29,7 @@ const NotificationsDropdown = () => {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [selectedNotification, setSelectedNotification] = useState(null);
   const [panelStyle, setPanelStyle] = useState({});
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
@@ -164,6 +173,27 @@ const NotificationsDropdown = () => {
     return `${Math.floor(diff / 86400)}d ago`;
   };
 
+  const formatFullTime = (dateString) => {
+    return new Date(dateString).toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  };
+
+  const handleNotificationClick = (notification) => {
+    if (!notification.is_read) markAsRead(notification.id);
+    setSelectedNotification(notification);
+    setIsOpen(false);
+  };
+
+  const isPaymentNotification = (type) =>
+    type === 'payment_success' || type === 'fulfillment_failed';
+
+  const handleViewTransaction = () => {
+    setSelectedNotification(null);
+    navigate('/history');
+  };
+
   const panel = isOpen
     ? createPortal(
         <div
@@ -202,16 +232,7 @@ const NotificationsDropdown = () => {
                   className={`px-4 py-3 border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors ${
                     !notification.is_read ? 'bg-primary/5' : ''
                   }`}
-                  onClick={() => {
-                    if (!notification.is_read) markAsRead(notification.id);
-                    if (
-                      notification.type === 'payment_success' ||
-                      notification.type === 'fulfillment_failed'
-                    ) {
-                      setIsOpen(false);
-                      navigate('/history');
-                    }
-                  }}
+                  onClick={() => handleNotificationClick(notification)}
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center shrink-0">
@@ -275,6 +296,50 @@ const NotificationsDropdown = () => {
         )}
       </button>
       {panel}
+
+      <Dialog
+        open={!!selectedNotification}
+        onOpenChange={(open) => {
+          if (!open) setSelectedNotification(null);
+        }}
+      >
+        <DialogContent className="z-[10000] max-w-md sm:max-w-lg">
+          {selectedNotification && (
+            <>
+              <DialogHeader>
+                <div className="flex items-start gap-3 pr-6">
+                  <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center shrink-0">
+                    {getNotificationIcon(selectedNotification.type)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <DialogTitle className="text-left leading-snug">
+                      {selectedNotification.title}
+                    </DialogTitle>
+                    <DialogDescription className="text-left mt-1">
+                      {formatFullTime(selectedNotification.created_at)}
+                    </DialogDescription>
+                  </div>
+                </div>
+              </DialogHeader>
+              <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">
+                {selectedNotification.message}
+              </p>
+              {isPaymentNotification(selectedNotification.type) && (
+                <DialogFooter>
+                  <button
+                    type="button"
+                    onClick={handleViewTransaction}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    {t('viewTransactionHistory')}
+                  </button>
+                </DialogFooter>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

@@ -1,240 +1,279 @@
-import React from 'react';
-import { CONTACT_EMAIL, SITE_URL } from '../config';
+import React, { useState, useEffect } from 'react';
+import { CONTACT_EMAIL, SITE_URL, API_URL } from '../config';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Zap, Droplets, Tv, Receipt, Shield, Clock, Smartphone, Bell, FileText, ChevronRight, Play, Users, TrendingUp, Check } from 'lucide-react';
+import {
+  Zap, Droplets, Tv, Receipt, Shield, Clock, Smartphone, Bell, FileText,
+  Play, Users, Phone, ChevronRight, Activity, Sparkles, Building2,
+  CreditCard, CheckCircle2, Globe, Monitor, HelpCircle, BarChart3,
+  Lightbulb, AlertCircle, Home, MapPin
+} from 'lucide-react';
+import axios from 'axios';
+import { useAuth } from '../contexts/AuthContext';
+import PhoneMockup3D from './landing/PhoneMockup3D';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from './ui/accordion';
+
+const iconForProvider = (providerCode) => {
+  if (providerCode === 'ESCOM') return Zap;
+  if (['DSTV', 'GOTV'].includes(providerCode)) return Tv;
+  return Droplets;
+};
+
+const formatTxTime = (isoString) => {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const dayDiff = Math.round((startOfDay(now) - startOfDay(date)) / 86400000);
+  if (dayDiff === 0) return `Today, ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  if (dayDiff === 1) return 'Yesterday';
+  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+};
+
+const fadeUp = {
+  initial: { opacity: 0, y: 24 },
+  whileInView: { opacity: 1, y: 0 },
+  viewport: { once: true, margin: '-40px' },
+  transition: { duration: 0.45, ease: 'easeOut' },
+};
 
 const LandingPage = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const firstName = user?.full_name ? user.full_name.split(' ')[0] : null;
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    if (!user) { setStats(null); return; }
+    let active = true;
+    const fetchStats = async () => {
+      try {
+        const token = localStorage.getItem('auth_token');
+        const response = await axios.get(`${API_URL}/dashboard/stats`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (active) setStats(response.data);
+      } catch (error) {
+        console.error('Failed to fetch dashboard stats:', error);
+      }
+    };
+    fetchStats();
+    return () => { active = false; };
+  }, [user]);
+
+  const placeholderTransactions = [
+    { icon: Zap, name: 'ESCOM', time: 'Today, 10:30 AM', amount: '-MWK 15,000' },
+    { icon: Droplets, name: 'LWB', time: 'Yesterday', amount: '-MWK 8,500' },
+    { icon: Tv, name: 'DStv', time: 'Mar 28', amount: '-MWK 45,000' },
+  ];
+
+  const mockupBalance = stats
+    ? `MWK ${(stats.total_spent || 0).toLocaleString()}`
+    : 'MWK 125,000';
+
+  const mockupTransactions = stats?.recent_transactions?.length
+    ? stats.recent_transactions.slice(0, 3).map((tx) => ({
+        icon: iconForProvider(tx.provider_code),
+        name: tx.provider_code,
+        time: formatTxTime(tx.created_at),
+        amount: `-MWK ${(tx.amount || 0).toLocaleString()}`,
+      }))
+    : placeholderTransactions;
 
   const services = [
-    {
-      icon: Zap,
-      title: "Electricity",
-      description: "Buy prepaid electricity tokens instantly. Get your meter units delivered to your phone in seconds.",
-      providers: ["ESCOM"],
-      color: "bg-yellow-100 text-yellow-600"
-    },
-    {
-      icon: Droplets,
-      title: "Water",
-      description: "Pay your water bills easily. Support for all major water boards across Malawi.",
-      providers: ["LWB", "BWB", "NRWB"],
-      color: "bg-cyan-100 text-cyan-600"
-    },
-    {
-      icon: Tv,
-      title: "TV Subscriptions",
-      description: "Renew your DStv or GOtv subscription anytime. Never miss your favorite shows.",
-      providers: ["DStv", "GOtv"],
-      color: "bg-blue-100 text-blue-600"
-    },
-    {
-      icon: Receipt,
-      title: "More Services",
-      description: "Coming soon: MRA tax payments, insurance premiums, and more utility services.",
-      providers: ["MRA", "Coming Soon"],
-      color: "bg-purple-100 text-purple-600"
-    }
+    { icon: Zap, title: 'Electricity', description: 'Buy prepaid electricity tokens instantly. Get your meter units delivered to your phone in seconds.', providers: ['ESCOM'], color: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-500/15 dark:text-yellow-500' },
+    { icon: Droplets, title: 'Water', description: 'Pay your water bills easily. Support for all major water boards across Malawi.', providers: ['LWB', 'BWB', 'NRWB'], color: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-400' },
+    { icon: Tv, title: 'TV Subscriptions', description: 'Renew your DStv or GOtv subscription anytime. Never miss your favorite shows.', providers: ['DStv', 'GOtv'], color: 'bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400' },
+    { icon: Receipt, title: 'More Services', description: 'Coming soon: MRA tax payments, insurance premiums, and more utility services.', providers: ['MRA', 'Coming Soon'], color: 'bg-purple-100 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400' },
+  ];
+
+  const malawiFeatures = [
+    { icon: CreditCard, title: 'Multi-Utility Payments in One Place', description: 'Pay ESCOM, water boards, and TV subscriptions from a single app — no switching between providers.', path: user ? '/buy' : '/register' },
+    { icon: Bell, title: 'Smart Bill Reminders', description: 'Get notified before bills are due or when your meter balance runs low. Never get disconnected unexpectedly.', path: user ? '/features?tab=reminders' : '/register' },
+    { icon: Users, title: 'Family Utility Management', description: 'Manage household meters together. Add family members, set budgets, and track shared spending.', path: user ? '/features?tab=family' : '/register' },
+    { icon: BarChart3, title: 'Usage Analytics', description: 'Track consumption trends, compare months, and understand where your utility money goes.', path: user ? '/insights' : '/register' },
+    { icon: Lightbulb, title: 'AI Cost-Saving Suggestions', description: 'Personalized tips to reduce your bills based on your usage patterns and spending history.', path: user ? '/smart' : '/register' },
+    { icon: AlertCircle, title: 'Emergency Credit', description: 'Utility advance paid from PayChangu instantly. Repay within 21 days — or automatically on your next purchase.', path: user ? '/features?tab=emergency' : '/register' },
+    { icon: Building2, title: 'Business Utility Dashboard', description: 'Corporate accounts for managing multiple meters, team access, and consolidated billing.', path: user ? '/organization' : '/register' },
+    { icon: MapPin, title: 'Community Reporting', description: 'Report outages, leaks, and meter faults in your area. See what neighbors are reporting too.', path: user ? '/features?tab=community' : '/register' },
+    { icon: Home, title: 'Landlord & Tenant Features', description: 'Property managers add units and meters, invite tenants, and send utility bills directly.', path: user ? '/features?tab=landlord' : '/register' },
   ];
 
   const features = [
-    { icon: Zap, title: "Instant Delivery", description: "Get your tokens and confirmations delivered instantly to your phone." },
-    { icon: Shield, title: "Secure Payments", description: "Bank-level encryption protects all your transactions and personal data." },
-    { icon: Clock, title: "24/7 Available", description: "Pay your bills anytime, anywhere. No queues, no waiting." },
-    { icon: Smartphone, title: "Save Meters", description: "Save your meter numbers for quick payments. One tap and done." },
-    { icon: Bell, title: "Smart Reminders", description: "Get notified before your subscriptions expire. Never get disconnected." },
-    { icon: FileText, title: "PDF Receipts", description: "Download official receipts for all your payments. Keep your records organized." }
+    { icon: Zap, title: 'Instant Delivery', description: 'Get your tokens and confirmations delivered instantly to your phone.' },
+    { icon: Shield, title: 'Secure Payments', description: 'Bank-level encryption protects all your transactions and personal data.' },
+    { icon: Clock, title: '24/7 Available', description: 'Pay your bills anytime, anywhere. No queues, no waiting.' },
+    { icon: Smartphone, title: 'Save Meters', description: 'Save your meter numbers for quick payments. One tap and done.' },
+    { icon: Bell, title: 'Smart Reminders', description: 'Get notified before your subscriptions expire. Never get disconnected.' },
+    { icon: FileText, title: 'PDF Receipts', description: 'Download official receipts for all your payments. Keep your records organized.' },
   ];
 
-  const stats = [
-    { value: "50K+", label: "Active Users" },
-    { value: "MWK 2B+", label: "Transactions" },
-    { value: "99.9%", label: "Uptime" }
+  const howItWorks = [
+    { step: '01', title: 'Create your account', description: 'Sign up with your phone or email in under a minute. Set a secure PIN to protect your account.', icon: Users },
+    { step: '02', title: 'Choose a service', description: 'Select electricity, water, TV, or subscriptions. Enter your meter or account number — or pick a saved one.', icon: CreditCard },
+    { step: '03', title: 'Pay & receive instantly', description: 'Complete payment via mobile money. Your token or receipt arrives on-screen and by SMS within seconds.', icon: CheckCircle2 },
+  ];
+
+  const platforms = [
+    { icon: Globe, title: 'Web Dashboard', description: 'Full-featured browser experience for home and office. Manage meters, history, and corporate accounts.', cta: 'Open Web App', path: '/login' },
+    { icon: Smartphone, title: 'Mobile App', description: 'Native iOS and Android apps with biometrics, push alerts, and offline-ready demo mode.', cta: 'Get the App', path: '/register' },
+    { icon: Activity, title: 'Live Monitoring', description: 'Track meter usage, set low-balance alerts, and view consumption trends in real time.', cta: user ? '/monitoring' : '/register', path: user ? '/monitoring' : '/register' },
+    { icon: Sparkles, title: 'Smart Assistant', description: 'AI-powered insights, spending forecasts, and automation rules to optimize your utility costs.', cta: user ? '/smart' : '/register', path: user ? '/smart' : '/register' },
+  ];
+
+  const testimonials = [
+    { name: 'Grace Mwale', role: 'Small Business Owner, Lilongwe', quote: 'I used to queue at ESCOM every month. SmartPay delivers my tokens in seconds — it has completely changed how I run my shop.', rating: 5 },
+    { name: 'James Phiri', role: 'Property Manager', quote: 'Managing 12 rental meters was a nightmare. Saved accounts and corporate billing saved me hours every week.', rating: 5 },
+    { name: 'Chisomo Banda', role: 'Student, Blantyre', quote: 'Renewing DStv at midnight when my package expired? Done in two taps. The app is simple and reliable.', rating: 5 },
+  ];
+
+  const faqs = [
+    { q: 'Which utility providers are supported?', a: 'We currently support ESCOM prepaid electricity, major water boards (LWB, BWB, NRWB), DStv, and GOtv. More providers including MRA are coming soon.' },
+    { q: 'How do I receive my electricity token?', a: 'After a successful payment, your token appears immediately in the app and is sent to your registered phone number via SMS. You can also download a PDF receipt.' },
+    { q: 'Is my payment information secure?', a: 'Yes. All payments are processed through PayChangu with bank-grade encryption. We never store your mobile money PIN.' },
+    { q: 'Can I use SmartPay for my business?', a: 'Absolutely. Our Corporate dashboard lets organizations manage multiple meters, team access, and consolidated billing history.' },
+    { q: 'What if a payment fails?', a: 'Failed transactions are marked in your history. Funds are not deducted. Contact support at 0994123079 or email us for assistance within 24 hours.' },
+  ];
+
+  const statHighlights = [
+    { value: '50K+', label: 'Active Users' },
+    { value: 'MWK 2B+', label: 'Transactions' },
+    { value: '99.9%', label: 'Uptime' },
+  ];
+
+  const trustItems = ['PayChangu Payments', '256-bit SSL', '24/7 Support', 'Made in Malawi'];
+
+  const handlePhoneAction = (provider) => {
+    navigate(user ? `/buy?provider=${provider}` : '/register');
+  };
+
+  const navLinks = [
+    { href: '#services', label: 'Services' },
+    { href: '#how-it-works', label: 'How It Works' },
+    { href: '#malawi-features', label: 'Features' },
+    { href: '#faq', label: 'FAQ' },
+    { href: '#about', label: 'About' },
   ];
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="landing-page">
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 bg-background/95 backdrop-blur-md border-b border-border z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center">
+            <div className="flex items-center gap-3 cursor-pointer" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+              <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center shadow-md shadow-primary/20">
                 <Zap className="w-5 h-5 text-white" />
               </div>
               <span className="font-bold text-xl">SmartPay Utilities</span>
             </div>
-            <div className="hidden md:flex items-center gap-8">
-              <a href="#services" className="text-muted-foreground hover:text-foreground transition-colors">Services</a>
-              <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">Features</a>
-              <a href="#about" className="text-muted-foreground hover:text-foreground transition-colors">About</a>
-              <button 
-                onClick={() => navigate('/login')}
-                className="px-4 py-2 border-2 border-primary text-primary rounded-xl font-semibold hover:bg-primary hover:text-white transition-all"
-              >
+            <div className="hidden md:flex items-center gap-6">
+              {navLinks.map((link) => (
+                <a key={link.href} href={link.href} className="text-muted-foreground hover:text-foreground transition-colors text-sm font-medium cursor-pointer">
+                  {link.label}
+                </a>
+              ))}
+              <button onClick={() => navigate('/login')} className="px-4 py-2 btn-outline-primary rounded-xl font-semibold text-sm">
                 Login
               </button>
-              <button 
-                onClick={() => navigate('/register')}
-                className="px-4 py-2 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all"
-              >
+              <button onClick={() => navigate('/register')} className="px-4 py-2 btn-primary rounded-xl font-semibold text-sm">
                 Get Started
               </button>
             </div>
-            {/* Mobile menu button */}
             <div className="md:hidden flex gap-2">
-              <button 
-                onClick={() => navigate('/login')}
-                className="px-3 py-1.5 text-sm border border-primary text-primary rounded-lg font-medium"
-              >
-                Login
-              </button>
-              <button 
-                onClick={() => navigate('/register')}
-                className="px-3 py-1.5 text-sm bg-primary text-white rounded-lg font-medium"
-              >
-                Sign Up
-              </button>
+              <button onClick={() => navigate('/login')} className="px-3 py-1.5 text-sm border border-primary text-primary rounded-lg font-medium">Login</button>
+              <button onClick={() => navigate('/register')} className="px-3 py-1.5 text-sm btn-primary rounded-lg font-medium">Sign Up</button>
             </div>
           </div>
         </div>
       </nav>
 
-      {/* Hero Section */}
-      <section className="pt-24 pb-16 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-purple-50 to-background dark:from-purple-950/20 dark:to-background">
+      {/* Hero */}
+      <section className="pt-24 pb-12 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-purple-50 to-background dark:from-purple-950/20 dark:to-background overflow-hidden">
         <div className="max-w-7xl mx-auto">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-            >
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
+              <span className="section-badge mb-6">Malawi&apos;s #1 Utility Platform</span>
               <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-tight mb-6">
                 <span className="bg-gradient-to-r from-foreground to-primary bg-clip-text text-transparent">
                   Pay Your Utility Bills in Seconds
                 </span>
               </h1>
               <p className="text-lg sm:text-xl text-muted-foreground mb-8 max-w-lg">
-                Buy electricity tokens, pay water bills, renew TV subscriptions - all from one app. Fast, secure, and convenient.
+                Buy electricity tokens, pay water bills, renew TV subscriptions — all from one app. Fast, secure, and convenient.
               </p>
               <div className="flex flex-wrap gap-4 mb-10">
-                <button 
-                  onClick={() => navigate('/register')}
-                  className="px-6 py-3 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all flex items-center gap-2 shadow-lg shadow-primary/30"
-                >
+                <button onClick={() => navigate('/register')} className="px-6 py-3 btn-primary rounded-xl font-semibold flex items-center gap-2">
                   <Zap className="w-5 h-5" /> Get Started Free
                 </button>
-                <a 
-                  href="#services"
-                  className="px-6 py-3 border-2 border-border text-foreground rounded-xl font-semibold hover:border-primary hover:text-primary transition-all flex items-center gap-2"
-                >
-                  <Play className="w-5 h-5" /> Learn More
+                <a href="#how-it-works" className="px-6 py-3 border-2 border-border text-foreground rounded-xl font-semibold hover:border-primary hover:text-primary transition-all flex items-center gap-2 cursor-pointer">
+                  <Play className="w-5 h-5" /> See How It Works
                 </a>
               </div>
               <div className="flex gap-8 sm:gap-12">
-                {stats.map((stat, index) => (
-                  <div key={index}>
+                {statHighlights.map((stat, i) => (
+                  <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.1 }}>
                     <div className="text-2xl sm:text-3xl font-extrabold text-primary">{stat.value}</div>
                     <div className="text-sm text-muted-foreground">{stat.label}</div>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             </motion.div>
-
-            {/* Phone Mockup */}
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.6, delay: 0.2 }}
-              className="relative flex justify-center lg:justify-end"
-            >
-              <div className="relative">
-                <div className="w-72 sm:w-80 bg-gray-900 rounded-[3rem] p-3 shadow-2xl">
-                  <div className="welcome-card-gradient rounded-[2.5rem] p-6 min-h-[500px]">
-                    {/* Phone Header */}
-                    <div className="text-center text-white mb-6">
-                      <p className="text-sm opacity-80">Welcome, Bilal</p>
-                      <p className="text-3xl font-bold mt-1">MWK 125,000</p>
-                    </div>
-                    
-                    {/* Quick Actions */}
-                    <div className="grid grid-cols-3 gap-3 mb-6">
-                      {[
-                        { icon: Zap, label: "Electricity" },
-                        { icon: Droplets, label: "Water" },
-                        { icon: Tv, label: "TV" }
-                      ].map((action, i) => (
-                        <div key={i} className="bg-white/20 backdrop-blur rounded-2xl p-3 text-center text-white">
-                          <action.icon className="w-6 h-6 mx-auto mb-1" />
-                          <span className="text-xs">{action.label}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* Recent Transactions */}
-                    <div className="bg-white/10 backdrop-blur rounded-2xl p-4">
-                      <p className="text-white/70 text-sm mb-3">Recent Transactions</p>
-                      {[
-                        { icon: Zap, name: "ESCOM", time: "Today, 10:30 AM", amount: "-MWK 15,000" },
-                        { icon: Droplets, name: "LWB", time: "Yesterday", amount: "-MWK 8,500" },
-                        { icon: Tv, name: "DStv", time: "Mar 28", amount: "-MWK 45,000" }
-                      ].map((tx, i) => (
-                        <div key={i} className="flex items-center justify-between py-2 border-b border-white/10 last:border-0">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 bg-white/20 rounded-xl flex items-center justify-center">
-                              <tx.icon className="w-4 h-4 text-white" />
-                            </div>
-                            <div className="text-white">
-                              <p className="text-sm font-medium">{tx.name}</p>
-                              <p className="text-xs opacity-70">{tx.time}</p>
-                            </div>
-                          </div>
-                          <span className="text-white font-semibold text-sm">{tx.amount}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                {/* Floating elements */}
-                <div className="absolute -top-4 -right-4 w-20 h-20 bg-yellow-400 rounded-2xl flex items-center justify-center shadow-lg animate-bounce">
-                  <Zap className="w-10 h-10 text-yellow-900" />
-                </div>
-              </div>
-            </motion.div>
+            <PhoneMockup3D
+              firstName={firstName}
+              balance={mockupBalance}
+              transactions={mockupTransactions}
+              onActionClick={handlePhoneAction}
+            />
           </div>
         </div>
       </section>
 
-      {/* Services Section */}
+      {/* Trust bar */}
+      <section className="border-y border-border/50 bg-muted/30 py-6 px-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap justify-center gap-6 sm:gap-12">
+          {trustItems.map((item) => (
+            <div key={item} className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+              <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
+              {item}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Services */}
       <section id="services" className="py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16">
+          <motion.div {...fadeUp} className="text-center mb-16">
+            <span className="section-badge mb-4">Services</span>
             <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">All Your Utilities, One Platform</h2>
             <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
               Pay for electricity, water, TV subscriptions and more with just a few taps.
             </p>
-          </div>
+          </motion.div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {services.map((service, index) => (
               <motion.div
                 key={index}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.1 }}
-                viewport={{ once: true }}
-                className="bg-card border border-border rounded-2xl p-6 hover:shadow-xl hover:border-primary/50 transition-all cursor-pointer group"
+                {...fadeUp}
+                transition={{ delay: index * 0.08, duration: 0.45 }}
+                className="card-interactive p-6 group"
+                whileHover={{ y: -4 }}
               >
-                <div className={`w-14 h-14 ${service.color} rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform`}>
+                <div className={`w-14 h-14 ${service.color} rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300`}>
                   <service.icon className="w-7 h-7" />
                 </div>
                 <h3 className="text-xl font-bold mb-2">{service.title}</h3>
                 <p className="text-muted-foreground text-sm mb-4">{service.description}</p>
                 <div className="flex flex-wrap gap-2">
-                  {service.providers.map((provider, i) => (
-                    <span key={i} className="px-3 py-1 bg-muted rounded-lg text-xs font-medium text-muted-foreground">
-                      {provider}
-                    </span>
+                  {service.providers.map((p, i) => (
+                    <span key={i} className="px-3 py-1 bg-muted rounded-lg text-xs font-medium text-muted-foreground">{p}</span>
                   ))}
                 </div>
               </motion.div>
@@ -243,26 +282,110 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* Features Section */}
-      <section id="features" className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-background to-purple-50 dark:to-purple-950/20">
+      {/* How it works */}
+      <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/20">
         <div className="max-w-7xl mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Why Choose SmartPay Utilities?</h2>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
-              Built for Malawians, designed for simplicity, powered by security.
-            </p>
-          </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
-            {features.map((feature, index) => (
+          <motion.div {...fadeUp} className="text-center mb-16">
+            <span className="section-badge mb-4">How It Works</span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Three Steps to Pay Any Bill</h2>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">No paperwork. No queues. Just tap, pay, and go.</p>
+          </motion.div>
+          <div className="grid md:grid-cols-3 gap-8 relative">
+            <div className="hidden md:block absolute top-16 left-[20%] right-[20%] h-0.5 bg-gradient-to-r from-transparent via-primary/30 to-transparent" aria-hidden />
+            {howItWorks.map((item, index) => (
               <motion.div
                 key={index}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.1 }}
-                viewport={{ once: true }}
-                className="text-center p-6"
+                {...fadeUp}
+                transition={{ delay: index * 0.12 }}
+                className="relative bg-card border border-border/50 rounded-2xl p-8 text-center shadow-sm hover:shadow-lg transition-shadow duration-300"
               >
-                <div className="w-16 h-16 bg-gradient-to-br from-primary to-purple-400 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary/30">
+                <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                  <item.icon className="w-7 h-7 text-primary" />
+                </div>
+                <span className="text-4xl font-extrabold text-primary/20 absolute top-4 right-6">{item.step}</span>
+                <h3 className="text-lg font-bold mb-2">{item.title}</h3>
+                <p className="text-muted-foreground text-sm">{item.description}</p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Platform / full application */}
+      <section id="platform" className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-16">
+            <span className="section-badge mb-4">Full Platform</span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Web, Mobile & Smart Tools</h2>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
+              One account across every device. Everything you need to manage utilities professionally.
+            </p>
+          </motion.div>
+          <div className="grid sm:grid-cols-2 gap-6">
+            {platforms.map((plat, index) => (
+              <motion.div
+                key={index}
+                {...fadeUp}
+                transition={{ delay: index * 0.08 }}
+                className="group bg-card border border-border/50 rounded-2xl p-6 flex gap-5 hover:border-primary/40 hover:shadow-lg transition-all duration-300 cursor-pointer"
+                onClick={() => navigate(plat.path)}
+              >
+                <div className="w-14 h-14 shrink-0 bg-gradient-to-br from-primary/20 to-purple-500/20 rounded-xl flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <plat.icon className="w-7 h-7 text-primary" />
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-lg font-bold mb-1">{plat.title}</h3>
+                  <p className="text-muted-foreground text-sm mb-3">{plat.description}</p>
+                  <span className="text-primary text-sm font-semibold flex items-center gap-1 group-hover:gap-2 transition-all">
+                    {plat.cta} <ChevronRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Malawi Feature Roadmap */}
+      <section id="malawi-features" className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-16">
+            <span className="section-badge mb-4">Built for Malawi</span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Utility Management Application Features</h2>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">Everything Malawian households and businesses need to manage utilities — in one platform.</p>
+          </motion.div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {malawiFeatures.map((feature, index) => (
+              <motion.button
+                key={index}
+                {...fadeUp}
+                transition={{ delay: index * 0.05 }}
+                onClick={() => navigate(feature.path)}
+                className="text-left bg-card border border-border/50 rounded-2xl p-6 shadow-sm hover:border-primary/40 hover:shadow-md transition-all group"
+              >
+                <div className="w-12 h-12 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center mb-4 shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
+                  <feature.icon className="w-6 h-6 text-white" />
+                </div>
+                <h3 className="text-base font-bold mb-2 group-hover:text-primary transition-colors">{feature.title}</h3>
+                <p className="text-muted-foreground text-sm leading-relaxed">{feature.description}</p>
+              </motion.button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Features */}
+      <section id="features" className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-background to-purple-50 dark:to-purple-950/20">
+        <div className="max-w-7xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-16">
+            <span className="section-badge mb-4">Features</span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Why Choose SmartPay Utilities?</h2>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">Built for Malawians, designed for simplicity, powered by security.</p>
+          </motion.div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
+            {features.map((feature, index) => (
+              <motion.div key={index} {...fadeUp} transition={{ delay: index * 0.06 }} className="text-center p-6">
+                <div className="w-16 h-16 bg-gradient-to-br from-primary to-purple-400 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary/20">
                   <feature.icon className="w-8 h-8 text-white" />
                 </div>
                 <h3 className="text-lg font-bold mb-2">{feature.title}</h3>
@@ -273,19 +396,84 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* CTA Section */}
+      {/* Testimonials */}
+      <section className="py-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-7xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-16">
+            <span className="section-badge mb-4">Testimonials</span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Trusted by Thousands</h2>
+          </motion.div>
+          <div className="grid md:grid-cols-3 gap-6">
+            {testimonials.map((t, index) => (
+              <motion.div
+                key={index}
+                {...fadeUp}
+                transition={{ delay: index * 0.1 }}
+                className="bg-card border border-border/50 rounded-2xl p-6 shadow-sm"
+              >
+                <div className="flex gap-1 mb-4">
+                  {Array.from({ length: t.rating }).map((_, i) => (
+                    <span key={i} className="text-yellow-400 text-lg">★</span>
+                  ))}
+                </div>
+                <p className="text-muted-foreground text-sm mb-6 leading-relaxed">&ldquo;{t.quote}&rdquo;</p>
+                <div>
+                  <p className="font-semibold">{t.name}</p>
+                  <p className="text-xs text-muted-foreground">{t.role}</p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/20">
+        <div className="max-w-3xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-12">
+            <span className="section-badge mb-4">FAQ</span>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Frequently Asked Questions</h2>
+          </motion.div>
+          <motion.div {...fadeUp}>
+            <Accordion type="single" collapsible className="space-y-3">
+              {faqs.map((faq, i) => (
+                <AccordionItem key={i} value={`faq-${i}`} className="bg-card border border-border/50 rounded-xl px-4">
+                  <AccordionTrigger className="text-left font-semibold hover:no-underline py-4">
+                    <span className="flex items-center gap-2">
+                      <HelpCircle className="w-4 h-4 text-primary shrink-0" />
+                      {faq.q}
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent className="text-muted-foreground text-sm pb-4">{faq.a}</AccordionContent>
+                </AccordionItem>
+              ))}
+            </Accordion>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* Download / CTA */}
       <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-r from-primary to-purple-600">
         <div className="max-w-4xl mx-auto text-center text-white">
-          <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Ready to Simplify Your Bills?</h2>
-          <p className="text-lg opacity-90 mb-8 max-w-2xl mx-auto">
-            Join thousands of Malawians who trust SmartPay Utilities for their everyday payments.
-          </p>
-          <button 
-            onClick={() => navigate('/register')}
-            className="px-8 py-4 bg-white text-primary rounded-xl font-bold text-lg hover:bg-gray-100 transition-all shadow-xl flex items-center gap-2 mx-auto"
-          >
-            <Users className="w-5 h-5" /> Create Free Account
-          </button>
+          <motion.div {...fadeUp}>
+            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Ready to Simplify Your Bills?</h2>
+            <p className="text-lg opacity-90 mb-8 max-w-2xl mx-auto">
+              Join thousands of Malawians who trust SmartPay Utilities for their everyday payments.
+            </p>
+            <div className="flex flex-wrap justify-center gap-4 mb-8">
+              <button onClick={() => navigate('/register')} className="px-8 py-4 bg-white text-primary rounded-xl font-bold text-lg hover:bg-gray-100 transition-all shadow-xl flex items-center gap-2">
+                <Users className="w-5 h-5" /> Create Free Account
+              </button>
+              <button onClick={() => navigate('/login')} className="px-8 py-4 border-2 border-white/80 text-white rounded-xl font-bold text-lg hover:bg-white/10 transition-all flex items-center gap-2">
+                <Monitor className="w-5 h-5" /> Sign In to Web App
+              </button>
+            </div>
+            <div className="flex flex-wrap justify-center gap-6 text-sm opacity-90">
+              <span className="flex items-center gap-2"><Smartphone className="w-4 h-4" /> iOS & Android apps</span>
+              <span className="flex items-center gap-2"><Building2 className="w-4 h-4" /> Corporate billing</span>
+              <span className="flex items-center gap-2"><Shield className="w-4 h-4" /> PayChangu secure checkout</span>
+            </div>
+          </motion.div>
         </div>
       </section>
 
@@ -303,13 +491,11 @@ const LandingPage = () => {
               <p className="text-gray-400 text-sm mb-4">
                 The easiest way to pay your utility bills in Malawi. Fast, secure, and always available.
               </p>
-              <p className="text-gray-400 text-sm">
-                <span className="mr-2">📞</span> +265 984 664 723
+              <p className="text-gray-400 text-sm flex items-center gap-2">
+                <Phone className="w-4 h-4" /> 0994123079
               </p>
               <p className="text-gray-400 text-sm mt-2">
-                <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">
-                  {CONTACT_EMAIL}
-                </a>
+                <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">{CONTACT_EMAIL}</a>
               </p>
               <p className="text-gray-400 text-sm mt-1">
                 <a href={SITE_URL} className="hover:text-white transition-colors" target="_blank" rel="noopener noreferrer">
@@ -320,43 +506,35 @@ const LandingPage = () => {
             <div>
               <h4 className="font-bold mb-4">Services</h4>
               <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#" className="hover:text-white transition-colors">Electricity (ESCOM)</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">Water Bills</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">DStv & GOtv</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">More Coming Soon</a></li>
+                <li><a href="#services" className="hover:text-white transition-colors cursor-pointer">Electricity (ESCOM)</a></li>
+                <li><a href="#services" className="hover:text-white transition-colors cursor-pointer">Water Bills</a></li>
+                <li><a href="#services" className="hover:text-white transition-colors cursor-pointer">DStv & GOtv</a></li>
+                <li><a href="#platform" className="hover:text-white transition-colors cursor-pointer">Corporate Billing</a></li>
               </ul>
             </div>
             <div>
-              <h4 className="font-bold mb-4">Company</h4>
+              <h4 className="font-bold mb-4">Platform</h4>
               <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#" className="hover:text-white transition-colors">About Us</a></li>
-                <li>
-                  <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">
-                    {CONTACT_EMAIL}
-                  </a>
-                </li>
-                <li><a href="#" className="hover:text-white transition-colors">Careers</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">Press</a></li>
+                <li><button type="button" onClick={() => navigate('/login')} className="hover:text-white transition-colors cursor-pointer">Web Dashboard</button></li>
+                <li><button type="button" onClick={() => navigate('/register')} className="hover:text-white transition-colors cursor-pointer">Mobile App</button></li>
+                <li><a href="#how-it-works" className="hover:text-white transition-colors cursor-pointer">How It Works</a></li>
+                <li><a href="#faq" className="hover:text-white transition-colors cursor-pointer">FAQ</a></li>
               </ul>
             </div>
             <div>
               <h4 className="font-bold mb-4">Legal</h4>
               <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#" className="hover:text-white transition-colors">Privacy Policy</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">Terms of Service</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">Refund Policy</a></li>
+                <li><a href="#" className="hover:text-white transition-colors cursor-pointer">Privacy Policy</a></li>
+                <li><a href="#" className="hover:text-white transition-colors cursor-pointer">Terms of Service</a></li>
+                <li><a href="#" className="hover:text-white transition-colors cursor-pointer">Refund Policy</a></li>
               </ul>
             </div>
           </div>
           <div className="border-t border-gray-800 pt-8 flex flex-col sm:flex-row justify-between items-center gap-4">
-            <p className="text-gray-400 text-sm">© 2024 SmartPay Utilities. All rights reserved. Made in Malawi 🇲🇼</p>
+            <p className="text-gray-400 text-sm">© 2024 SmartPay Utilities. All rights reserved. Made in Malawi</p>
             <div className="flex gap-4">
               {['facebook', 'twitter', 'instagram', 'whatsapp'].map((social) => (
-                <a 
-                  key={social}
-                  href="#" 
-                  className="w-10 h-10 bg-gray-800 rounded-xl flex items-center justify-center hover:bg-primary transition-colors"
-                >
+                <a key={social} href="#" className="w-10 h-10 bg-gray-800 rounded-xl flex items-center justify-center hover:bg-primary transition-colors cursor-pointer">
                   <span className="sr-only">{social}</span>
                   {social === 'facebook' && <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg>}
                   {social === 'twitter' && <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M23 3a10.9 10.9 0 01-3.14 1.53 4.48 4.48 0 00-7.86 3v1A10.66 10.66 0 013 4s-4 9 5 13a11.64 11.64 0 01-7 2c9 5 20 0 20-11.5a4.5 4.5 0 00-.08-.83A7.72 7.72 0 0023 3z"/></svg>}

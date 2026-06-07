@@ -1,11 +1,9 @@
-/* Additional App-specific styles */
 .App {
   min-height: 100vh;
   background-color: hsl(var(--background));
   transition: background-color 0.3s ease;
 }
 
-/* Provider cards */
 .provider-card {
   position: relative;
   overflow: hidden;
@@ -14,10 +12,7 @@
 .provider-card::before {
   content: '';
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: 0;
   opacity: 0;
   transition: opacity 0.3s ease;
 }
@@ -26,23 +21,14 @@
   background: radial-gradient(circle at center, rgba(250, 204, 21, 0.1) 0%, transparent 70%);
 }
 
-.dark .provider-card.electricity::before {
-  background: radial-gradient(circle at center, rgba(250, 204, 21, 0.15) 0%, transparent 70%);
-}
-
 .provider-card.water::before {
   background: radial-gradient(circle at center, rgba(6, 182, 212, 0.1) 0%, transparent 70%);
-}
-
-.dark .provider-card.water::before {
-  background: radial-gradient(circle at center, rgba(6, 182, 212, 0.15) 0%, transparent 70%);
 }
 
 .provider-card:hover::before {
   opacity: 1;
 }
 
-/* Token card */
 .token-card {
   background: linear-gradient(135deg, hsl(var(--card)) 0%, hsl(var(--secondary)) 100%);
   border: 1px solid rgba(124, 58, 237, 0.3);
@@ -56,13 +42,11 @@
   word-break: break-all;
 }
 
-/* Balance display */
 .balance-display {
   font-family: 'JetBrains Mono', monospace;
   font-weight: 600;
 }
 
-/* Status badges */
 .status-pending {
   @apply bg-yellow-500/10 text-yellow-600 dark:text-yellow-500 border border-yellow-500/20;
 }
@@ -75,7 +59,6 @@
   @apply bg-red-500/10 text-red-600 dark:text-red-500 border border-red-500/20;
 }
 
-/* Loading states */
 .loading-shimmer {
   background: linear-gradient(90deg, hsl(var(--muted)) 0%, hsl(var(--secondary)) 50%, hsl(var(--muted)) 100%);
   background-size: 200% 100%;
@@ -87,95 +70,60 @@
   100% { background-position: 200% 0; }
 }
 
-/* Navigation */
 .nav-link {
-  @apply flex items-center gap-3 px-4 py-3 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all;
+  @apply flex items-center gap-3 px-4 py-3 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all duration-200 cursor-pointer;
 }
 
 .nav-link.active {
   @apply text-primary bg-primary/10;
 }
 
-/* Quick action buttons */
 .quick-action {
-  @apply flex flex-col items-center gap-2 p-4 rounded-xl bg-card border border-border/50 hover:border-primary/50 hover:bg-card/80 transition-all cursor-pointer shadow-sm hover:shadow-md;
+  @apply flex flex-col items-center gap-2 p-4 rounded-xl bg-card border border-border/50 hover:border-primary/50 hover:shadow-md transition-all duration-200 cursor-pointer;
 }
 
 .quick-action:hover .quick-action-icon {
-  @apply scale-110;
+  @apply scale-105;
 }
 
 .quick-action-icon {
-  @apply w-12 h-12 rounded-full flex items-center justify-center transition-transform;
+  @apply w-12 h-12 rounded-full flex items-center justify-center transition-transform duration-200;
 }
 
-/* Modal backdrop */
 .modal-backdrop {
   @apply fixed inset-0 bg-black/40 dark:bg-black/60 backdrop-blur-sm z-50;
 }
 
-/* Toast notifications */
-.toast-success {
-  @apply bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-500;
-}
-
-.toast-error {
-  @apply bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-500;
-}
-
-/* Mobile bottom navigation */
 @media (max-width: 768px) {
   .mobile-nav {
     @apply fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-lg border-t border-border z-40;
   }
-  
   .main-content {
     padding-bottom: 80px;
   }
 }
 
-/* Bento grid layout */
 .bento-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 1rem;
 }
 
-.bento-grid .bento-large {
-  grid-column: span 2;
-  grid-row: span 2;
-}
-
-.bento-grid .bento-wide {
-  grid-column: span 2;
-}
-
-.bento-grid .bento-tall {
-  grid-row: span 2;
-}
+.bento-grid .bento-large { grid-column: span 2; grid-row: span 2; }
+.bento-grid .bento-wide { grid-column: span 2; }
+.bento-grid .bento-tall { grid-row: span 2; }
 
 @media (max-width: 1024px) {
-  .bento-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+  .bento-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
 @media (max-width: 640px) {
-  .bento-grid {
-    grid-template-columns: 1fr;
-  }
-  
+  .bento-grid { grid-template-columns: 1fr; }
   .bento-grid .bento-large,
-  .bento-grid .bento-wide {
-    grid-column: span 1;
-  }
-  
-  .bento-grid .bento-tall {
-    grid-row: span 1;
-  }
+  .bento-grid .bento-wide { grid-column: span 1; }
+  .bento-grid .bento-tall { grid-row: span 1; }
 }
 
-/* Light mode specific card shadows */
 .bg-card {
   @apply shadow-sm;
 }

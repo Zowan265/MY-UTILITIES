@@ -32,6 +32,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   bool _loadingLocation = false;
   
   Map<String, dynamic>? _validationResult;
+  Map<String, dynamic>? _checkoutPreview;
   List<models.TvPackage> _packages = [];
   models.TvPackage? _selectedPackage;
   Position? _currentPosition;
@@ -243,6 +244,15 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     }
   }
 
+  Future<void> _refreshCheckoutPreview(double amount) async {
+    if (amount < 100) {
+      setState(() => _checkoutPreview = null);
+      return;
+    }
+    final preview = await ApiService.getEmergencyCreditCheckoutPreview(amount);
+    if (mounted) setState(() => _checkoutPreview = preview);
+  }
+
   Future<void> _proceedToPayment() async {
     double amount;
     String? packageName;
@@ -268,6 +278,51 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     }
 
     setState(() => _loading = true);
+    final preview = await ApiService.getEmergencyCreditCheckoutPreview(amount);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _checkoutPreview = preview;
+    });
+
+    final creditRepayment = (preview['credit_repayment'] as num?)?.toDouble() ?? 0;
+    final fee = (preview['fee'] as num?)?.toDouble() ?? amount * 0.04;
+    final total = (preview['total'] as num?)?.toDouble() ?? amount * 1.04;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm payment'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _confirmRow('Utility amount', amount),
+            if (creditRepayment > 0) ...[
+              _confirmRow('Emergency credit repayment', creditRepayment, highlight: true),
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Outstanding credit is deducted first, then your utility is paid.',
+                  style: TextStyle(fontSize: 12, color: Colors.orange),
+                ),
+              ),
+            ],
+            _confirmRow('Platform fee (4%)', fee),
+            const Divider(),
+            _confirmRow('Total to pay', total, bold: true),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pay now')),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _loading = true);
 
     final holderName = ApiService.customerNameFromValidation(_validationResult);
 
@@ -285,7 +340,13 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
       if (result['success'] == true) {
         final transaction = result['transaction'] as models.Transaction;
         final timeoutSeconds = result['paymentTimeoutSeconds'] ?? ApiService.paymentTimeoutSeconds;
-        
+        final checkoutPreview = {
+          'utility_amount': amount,
+          'credit_repayment': result['creditRepayment'] ?? creditRepayment,
+          'fee': result['fee'] ?? fee,
+          'total': result['total'] ?? total,
+        };
+
         Navigator.push(
           context,
           MaterialPageRoute(
@@ -295,6 +356,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
               customerName: ApiService.customerNameFromValidation(_validationResult),
               timeoutSeconds: timeoutSeconds,
               location: _currentPosition,
+              checkoutPreview: checkoutPreview,
             ),
           ),
         );
@@ -302,6 +364,35 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         _showError(result['error'] ?? 'Failed to create transaction');
       }
     }
+  }
+
+  Widget _confirmRow(String label, double value, {bool bold = false, bool highlight = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                color: highlight ? Colors.orange : null,
+                fontSize: bold ? 16 : 14,
+              ),
+            ),
+          ),
+          Text(
+            'MWK ${NumberFormat('#,###').format(value)}',
+            style: TextStyle(
+              fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+              color: highlight ? Colors.orange : (bold ? AppColors.primary : null),
+              fontSize: bold ? 18 : 14,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showError(String message) {
@@ -652,6 +743,10 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           TextField(
             controller: _amountController,
             keyboardType: TextInputType.number,
+            onChanged: (v) {
+              final n = double.tryParse(v.trim());
+              if (n != null) _refreshCheckoutPreview(n);
+            },
             decoration: const InputDecoration(
               labelText: 'Amount (MWK)',
               hintText: 'Minimum MWK 100',
@@ -673,6 +768,30 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
               );
             }).toList(),
           ),
+          if (_checkoutPreview != null &&
+              ((_checkoutPreview!['credit_repayment'] as num?)?.toDouble() ?? 0) > 0) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.orange.withAlpha(26),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.orange.withAlpha(51)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.info_outline, color: Colors.orange, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'MWK ${NumberFormat('#,###').format((_checkoutPreview!['credit_repayment'] as num).toDouble())} emergency credit will be added to checkout and deducted first.',
+                      style: const TextStyle(fontSize: 12, color: Colors.orange),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
 
         const SizedBox(height: 24),
@@ -706,7 +825,10 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     final isSelected = _selectedPackage?.id == pkg.id;
 
     return GestureDetector(
-      onTap: () => setState(() => _selectedPackage = pkg),
+      onTap: () {
+        setState(() => _selectedPackage = pkg);
+        _refreshCheckoutPreview(pkg.price);
+      },
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.all(16),
