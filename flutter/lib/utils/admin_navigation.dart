@@ -8,7 +8,7 @@ import 'app_navigation.dart';
 Future<void> openAdminDashboard(BuildContext context) async {
   await AppUnlockService.initialize();
   if (!context.mounted) return;
-  if (!AppUnlockService.isUnlocked) {
+  if (AppUnlockService.guardEnabled && !AppUnlockService.isUnlocked) {
     final unlocked = await AppNavigation.push<bool>(
       context,
       const AppUnlockScreen(),

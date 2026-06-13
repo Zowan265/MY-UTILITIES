@@ -1,20 +1,20 @@
 import 'package:flutter/material.dart';
 import '../utils/ios_ui.dart';
-import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
 import 'services_tab.dart';
 import 'history_tab.dart';
-import 'smart_assistant_tab.dart';
+import 'requests_tab.dart';
 import 'profile_tab.dart';
-import 'buy_token_screen.dart';
-import '../services/api_service.dart';
-import '../utils/app_navigation.dart';
+import '../utils/admin_navigation.dart';
+import '../widgets/quick_pay_sheet.dart';
 
 /// Single navigation shell for iOS and Android.
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+  final bool openAdminOnLaunch;
+
+  const MainScreen({super.key, this.openAdminOnLaunch = false});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
@@ -22,28 +22,56 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
+  double _tabPosition = 0;
+  late final PageController _pageController;
 
-  void _onNavigateToTab(int index) {
-    setState(() => _currentIndex = index);
-  }
+  void _onNavigateToTab(int index) => _goToTab(index);
 
   late final List<Widget> _tabs = <Widget>[
     HomeTab(onNavigateToTab: _onNavigateToTab),
     const ServicesTab(),
     const HistoryTab(),
-    const SmartAssistantTab(),
+    const RequestsTab(),
     const ProfileTab(),
   ];
 
-  Future<void> _openQuickPay() async {
-    final providers = await ApiService.getProviders();
-    if (!mounted || providers.isEmpty) return;
-    final electricity = providers.where((p) => p.type == 'electricity');
-    final provider = electricity.isNotEmpty ? electricity.first : providers.first;
-    await AppNavigation.push(
-      context,
-      BuyTokenScreen(provider: provider),
+  void _openQuickPay() => showQuickPaySheet(context);
+
+  void _onPageScroll() {
+    final page = _pageController.page;
+    if (page == null) return;
+    setState(() => _tabPosition = page);
+  }
+
+  void _goToTab(int index) {
+    if (index == _currentIndex) return;
+    setState(() {
+      _currentIndex = index;
+      _tabPosition = index.toDouble();
+    });
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
     );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentIndex);
+    _pageController.addListener(_onPageScroll);
+    if (widget.openAdminOnLaunch) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) openAdminDashboard(context);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 
   @override
@@ -51,39 +79,26 @@ class _MainScreenState extends State<MainScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     applyIosSystemChrome(isDark: isDark);
 
-    final body = IndexedStack(index: _currentIndex, children: _tabs);
-
     return AppBackground(
       subtle: true,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBody: true,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            body,
-            Positioned(
-              right: 24,
-              bottom: 96 + MediaQuery.of(context).padding.bottom,
-              child: FloatingActionButton.extended(
-                onPressed: _openQuickPay,
-                backgroundColor: AppColors.primary,
-                elevation: 4,
-                icon: const Icon(Icons.bolt, color: Colors.white),
-                label: const Text(
-                  'Pay',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        body: PageView(
+          controller: _pageController,
+          physics: const BouncingScrollPhysics(),
+          onPageChanged: (index) => setState(() {
+            _currentIndex = index;
+            _tabPosition = index.toDouble();
+          }),
+          children: _tabs,
         ),
         bottomNavigationBar: SmartPayNavBar(
           currentIndex: _currentIndex,
-          onTap: (i) => setState(() => _currentIndex = i),
+          tabPosition: _tabPosition,
+          onTap: _goToTab,
+          onSwipeTab: _goToTab,
+          onPayTap: _openQuickPay,
         ),
       ),
     );

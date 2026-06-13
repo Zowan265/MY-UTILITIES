@@ -1,16 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart' as app_provider;
+import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
-import '../utils/ios_ui.dart';
+import '../utils/balance_estimate.dart';
+import 'monitoring_tab.dart';
 import '../utils/admin_navigation.dart';
+import '../widgets/eco_design_system.dart';
+import '../widgets/utility_design_system.dart';
+import '../widgets/smart_pay_nav_bar.dart';
+import '../widgets/smart_pay_ui.dart';
 import 'buy_token_screen.dart';
 import 'emergency_credit_screen.dart';
 
 class HomeTab extends StatefulWidget {
   final Function(int)? onNavigateToTab;
-  
+
   const HomeTab({super.key, this.onNavigateToTab});
 
   @override
@@ -20,7 +27,9 @@ class HomeTab extends StatefulWidget {
 class _HomeTabState extends State<HomeTab> {
   Map<String, dynamic> _stats = {};
   List<Transaction> _recentTransactions = [];
+  List<Transaction> _pendingTransactions = [];
   List<Provider> _providers = [];
+  Map<String, dynamic>? _meterDashboard;
   bool _loading = true;
 
   @override
@@ -31,18 +40,22 @@ class _HomeTabState extends State<HomeTab> {
 
   Future<void> _loadData() async {
     setState(() => _loading = true);
-    
+
     final results = await Future.wait([
       ApiService.getStats(),
       ApiService.getTransactions(),
       ApiService.getProviders(),
+      ApiService.getMonitoringDashboard(),
     ]);
-    
+
     if (mounted) {
       setState(() {
         _stats = results[0] as Map<String, dynamic>;
-        _recentTransactions = (results[1] as List<Transaction>).take(5).toList();
+        final allTxns = results[1] as List<Transaction>;
+        _recentTransactions = allTxns.take(6).toList();
+        _pendingTransactions = allTxns.where((t) => t.status == 'pending').toList();
         _providers = results[2] as List<Provider>;
+        _meterDashboard = results[3] as Map<String, dynamic>;
         _loading = false;
       });
     }
@@ -53,227 +66,300 @@ class _HomeTabState extends State<HomeTab> {
       (p) => p.type == type,
       orElse: () => Provider(code: '${type.toUpperCase()}_PREPAID', name: type, type: type),
     );
-    
     AppNavigation.push(context, BuyTokenScreen(provider: provider));
+  }
+
+  void _navigateToProviderCode(String code) {
+    final provider = _providers.firstWhere(
+      (p) => p.code == code,
+      orElse: () => Provider(
+        code: code,
+        name: code == 'MRA' ? 'Malawi Revenue Authority' : code,
+        type: code == 'MRA' ? 'tax' : 'electricity',
+        accountLabel: code == 'MRA' ? 'TPIN' : null,
+      ),
+    );
+    AppNavigation.push(context, BuyTokenScreen(provider: provider));
+  }
+
+  List<({String title, String amount, String due})> get _upcomingItems {
+    if (_pendingTransactions.isNotEmpty) {
+      return _pendingTransactions
+          .map(
+            (t) => (
+              title: t.providerCode.replaceAll('_', ' '),
+              amount: 'MWK ${t.amount.toStringAsFixed(0)}',
+              due: 'Pending payment',
+            ),
+          )
+          .toList();
+    }
+    // Demo upcoming bills so the section is always visible (MyAirtel-style)
+    return const [
+      (title: 'ESCOM Prepaid', amount: 'MWK 5,000', due: 'Est. in 3 days'),
+      (title: 'LWB Water', amount: 'MWK 2,500', due: 'Est. in 7 days'),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final user = ApiService.currentUser;
-    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
-    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
+    final user = app_provider.Provider.of<AuthProvider>(context).user ??
+        ApiService.currentUser;
+    final bottomPad = SmartPayNavBar.totalHeight(context);
+    final firstName = (user?.fullName ?? 'User').split(' ').first;
+    final monthSpend = (_stats['this_month'] ?? _stats['total_amount'] ?? 0) as num;
+    final lastMonth = (_stats['last_month'] ?? 0) as num;
+    final changePct = lastMonth > 0 ? ((monthSpend - lastMonth) / lastMonth * 100) : 0;
+
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: iosTabAppBar(
-        context: context,
-        title: 'SmartPay',
-        large: true,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => _showNotifications(),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _loadData,
-        color: AppColors.primary,
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : ListView(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
-                children: [
-                  // Welcome Card - Matching website gradient
-                  _buildWelcomeCard(user, isDark),
-                  if (user?.isAdmin == true) ...[
-                    const SizedBox(height: 16),
-                    _buildAdminBanner(isDark),
-                  ],
-                  const SizedBox(height: 24),
-
-                  // Quick Actions - Matching website
-                  _buildSectionHeader('Quick Actions', isDark),
-                  const SizedBox(height: 12),
-                  _buildQuickActionsGrid(isDark),
-                  const SizedBox(height: 12),
-                  _buildEmergencyCreditTile(isDark),
-                  const SizedBox(height: 24),
-
-                  // Stats Cards - Matching website
-                  _buildSectionHeader('This Month', isDark),
-                  const SizedBox(height: 12),
-                  _buildStatsCards(isDark),
-                  const SizedBox(height: 24),
-
-                  // Recent Transactions
-                  _buildSectionHeader(
-                    'Recent Transactions',
-                    isDark,
-                    trailing: TextButton(
-                      onPressed: () => widget.onNavigateToTab?.call(2),
-                      child: const Text('View All', style: TextStyle(color: AppColors.primary)),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildRecentTransactions(isDark),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _buildWelcomeCard(User? user, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF5B21B6), AppColors.primary],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(Icons.person, color: Colors.white, size: 32),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: EcoColors.canvas(isDark),
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: _loadData,
+          color: AppColors.primary,
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: EdgeInsets.only(bottom: bottomPad),
                   children: [
-                    Text(
-                      'Welcome back,',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 14,
+                    EcoPageHeader(
+                      title: '${_greeting()}, $firstName',
+                      subtitle: 'Track spending, pay bills, and manage all your utility accounts.',
+                      badges: [
+                        'Your dashboard',
+                        if (ApiService.offlineMode) 'Demo mode' else 'All services active',
+                      ],
+                      trailing: IconButton(
+                        onPressed: _showNotifications,
+                        icon: const Icon(Icons.notifications_none_rounded),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      user?.fullName ?? 'User',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
+                    const SizedBox(height: 8),
+                    EcoHeroPanel(
+                      label: 'Monthly spending',
+                      amount: 'MWK ${monthSpend.toStringAsFixed(0)}',
+                      subtitle: changePct >= 0
+                          ? '↑ ${changePct.abs().toStringAsFixed(0)}% vs last month'
+                          : '↓ ${changePct.abs().toStringAsFixed(0)}% vs last month',
+                      actions: [
+                        EcoHeroButton(
+                          label: 'Pay now',
+                          icon: Icons.bolt_rounded,
+                          onTap: () => _navigateToBuyToken('electricity'),
+                        ),
+                        EcoHeroButton(
+                          label: 'View bills',
+                          onTap: () => widget.onNavigateToTab?.call(2),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: EcoStatCard(
+                              icon: Icons.payments_outlined,
+                              value: '${_stats['completed'] ?? _stats['total_transactions'] ?? 0}',
+                              label: 'Payments made',
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: EcoStatCard(
+                              icon: Icons.speed_rounded,
+                              value: '${_stats['saved_meters'] ?? _providers.length}',
+                              label: 'Saved meters',
+                              isDark: isDark,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    const SizedBox(height: 20),
+                    _buildMeterBalancesPanel(isDark),
+                    const SizedBox(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: UtilitySectionHeader(title: 'Quick pay', isDark: isDark),
+                    ),
+                    QuickActionScroller(
+                      actions: [
+                        QuickActionItem(
+                          label: 'Electricity',
+                          icon: Icons.bolt_rounded,
+                          color: AppColors.electricity,
+                          onTap: () => _navigateToBuyToken('electricity'),
+                        ),
+                        QuickActionItem(
+                          label: 'Water',
+                          icon: Icons.water_drop_rounded,
+                          color: AppColors.water,
+                          onTap: () => _navigateToBuyToken('water'),
+                        ),
+                        QuickActionItem(
+                          label: 'TV',
+                          icon: Icons.tv_rounded,
+                          color: AppColors.tv,
+                          onTap: () => _navigateToBuyToken('tv'),
+                        ),
+                        QuickActionItem(
+                          label: 'MRA Tax',
+                          icon: Icons.receipt_long_rounded,
+                          color: AppColors.tax,
+                          onTap: () => _navigateToProviderCode('MRA'),
+                        ),
+                        QuickActionItem(
+                          label: 'Emergency',
+                          icon: Icons.emergency_rounded,
+                          color: AppColors.warning,
+                          onTap: () => openEmergencyCreditScreen(context),
+                        ),
+                        QuickActionItem(
+                          label: 'All services',
+                          icon: Icons.apps_rounded,
+                          color: AppColors.primary,
+                          onTap: () => widget.onNavigateToTab?.call(1),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    UpcomingBillsPanel(
+                      items: _upcomingItems,
+                      isDark: isDark,
+                      onPayAll: () => _navigateToBuyToken('electricity'),
+                      onViewAll: () => widget.onNavigateToTab?.call(2),
+                    ),
+                    if (user?.isAdmin == true) ...[
+                      const SizedBox(height: 16),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: _adminTile(isDark),
+                      ),
+                    ],
+                    const SizedBox(height: 28),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: UtilitySectionHeader(
+                        title: 'My utilities',
+                        isDark: isDark,
+                        trailing: TextButton(
+                          onPressed: () => widget.onNavigateToTab?.call(1),
+                          child: const Text('Manage'),
+                        ),
+                      ),
+                    ),
+                    EcoListCard(
+                      isDark: isDark,
+                      children: [
+                        _utilityRow(
+                          isDark: isDark,
+                          title: 'Electricity',
+                          subtitle: 'ESCOM · Prepaid & postpaid',
+                          icon: Icons.bolt_rounded,
+                          color: AppColors.electricity,
+                          onTap: () => _navigateToBuyToken('electricity'),
+                        ),
+                        _utilityRow(
+                          isDark: isDark,
+                          title: 'Water',
+                          subtitle: 'Pay bills & buy tokens',
+                          icon: Icons.water_drop_rounded,
+                          color: AppColors.water,
+                          onTap: () => _navigateToBuyToken('water'),
+                        ),
+                        _utilityRow(
+                          isDark: isDark,
+                          title: 'TV & Internet',
+                          subtitle: 'DStv · GOtv · StarTimes',
+                          icon: Icons.tv_rounded,
+                          color: AppColors.tv,
+                          onTap: () => _navigateToBuyToken('tv'),
+                        ),
+                        _utilityRow(
+                          isDark: isDark,
+                          title: 'MRA Tax',
+                          subtitle: 'Pay tax via TPIN',
+                          icon: Icons.receipt_long_rounded,
+                          color: AppColors.tax,
+                          onTap: () => _navigateToProviderCode('MRA'),
+                          showDivider: false,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 28),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: UtilitySectionHeader(
+                        title: 'Activity',
+                        isDark: isDark,
+                        trailing: TextButton(
+                          onPressed: () => widget.onNavigateToTab?.call(2),
+                          child: const Text('See all'),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: _activityFeed(isDark),
                     ),
                   ],
                 ),
-              ),
-              if (ApiService.offlineMode)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.wifi_off, color: Colors.white, size: 14),
-                      SizedBox(width: 4),
-                      Text('DEMO', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildWelcomeStatItem('Total Spent', 'MWK ${(_stats['this_month'] ?? _stats['total_amount'] ?? 0).toStringAsFixed(0)}', Icons.account_balance_wallet),
-                Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.3)),
-                _buildWelcomeStatItem('Transactions', '${_stats['completed'] ?? _stats['total_transactions'] ?? 0}', Icons.receipt_long),
-                Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.3)),
-                _buildWelcomeStatItem('Saved', '${_stats['saved_meters'] ?? _providers.length}', Icons.bookmark),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildWelcomeStatItem(String label, String value, IconData icon) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white.withValues(alpha: 0.8), size: 20),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        Text(
-          label,
-          style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAdminBanner(bool isDark) {
+  Widget _utilityRow({
+    required bool isDark,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+    bool showDivider = true,
+  }) {
     return Material(
-      color: AppColors.primary.withAlpha(20),
-      borderRadius: BorderRadius.circular(14),
+      color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => openAdminDashboard(context),
+        onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              const Icon(Icons.admin_panel_settings, color: AppColors.primary, size: 32),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 20),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Admin Dashboard',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-                      ),
-                    ),
-                    Text(
-                      'Manage users & complete pending payments',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                      ),
-                    ),
+                    Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight)),
+                    Text(subtitle, style: TextStyle(fontSize: 12, color: isDark ? AppColors.textSecondaryDark : EcoColors.muted)),
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: AppColors.primary),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text('Active', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.success)),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, color: isDark ? AppColors.textTertiaryDark : EcoColors.muted, size: 20),
             ],
           ),
         ),
@@ -281,353 +367,239 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
-  Widget _buildSectionHeader(String title, bool isDark, {Widget? trailing}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
-        ),
-        if (trailing != null) trailing,
-      ],
-    );
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
   }
 
-  Widget _buildQuickActionsGrid(bool isDark) {
-    return Row(
-      children: [
-        Expanded(child: _buildQuickActionCard('Electricity', Icons.bolt, AppColors.electricity, 'electricity', isDark)),
-        const SizedBox(width: 12),
-        Expanded(child: _buildQuickActionCard('Water', Icons.water_drop, AppColors.water, 'water', isDark)),
-        const SizedBox(width: 12),
-        Expanded(child: _buildQuickActionCard('TV/Internet', Icons.tv, AppColors.tv, 'tv', isDark)),
-      ],
-    );
+  bool _isUtilityMeter(String? code) {
+    final c = (code ?? '').toUpperCase();
+    return c.contains('ESCOM') ||
+        c.contains('LWB') ||
+        c.contains('BWB') ||
+        c.contains('NRWB') ||
+        c.contains('WATER');
   }
 
-  Widget _buildEmergencyCreditTile(bool isDark) {
-    return Material(
-      color: isDark ? AppColors.cardDark : Colors.white,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: () => openEmergencyCreditScreen(context),
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: Colors.orange.withAlpha(77)),
+  List<Map<String, dynamic>> get _utilityMeters {
+    final meters = List<Map<String, dynamic>>.from(_meterDashboard?['meters'] ?? []);
+    return meters.where((m) => _isUtilityMeter(m['provider_code']?.toString())).take(3).toList();
+  }
+
+  Widget _buildMeterBalancesPanel(bool isDark) {
+    final meters = _utilityMeters;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          UtilitySectionHeader(
+            title: 'Units remaining',
+            isDark: isDark,
+            trailing: TextButton(
+              onPressed: () => AppNavigation.push(context, const MonitoringTab()),
+              child: const Text('Monitor'),
+            ),
           ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.orange.withAlpha(26),
-                  borderRadius: BorderRadius.circular(12),
+          const SizedBox(height: 10),
+          if (meters.isEmpty)
+            EcoListCard(
+              isDark: isDark,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'No meters tracked yet',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Buy a token or open Monitoring to start live unit tracking.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: () => AppNavigation.push(context, const MonitoringTab()),
+                        child: const Text('Open Monitoring'),
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Icon(Icons.emergency, color: Colors.orange),
+              ],
+            )
+          else
+            ...meters.map((meter) => _buildMeterBalanceTile(meter, isDark)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMeterBalanceTile(Map<String, dynamic> meter, bool isDark) {
+    final providerCode = meter['provider_code']?.toString() ?? '';
+    final isElectricity = providerCode.toLowerCase().contains('escom');
+    final unit = unitLabelForProvider(providerCode);
+    final balance = effectiveBalanceFromMeter(meter);
+    final estimate = meter['balance_estimate'] as Map<String, dynamic>?;
+    final needsRecharge = estimate?['needs_recharge'] == true;
+    final daysLeft = estimate?['estimated_days_remaining'];
+    final balanceSource = meter['balance_source']?.toString();
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: isDark ? AppColors.cardDark : AppColors.cardLight,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: () => AppNavigation.push(context, const MonitoringTab()),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: needsRecharge
+                    ? AppColors.warning.withValues(alpha: 0.4)
+                    : (isDark ? AppColors.borderDark : AppColors.borderLight),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: (isElectricity ? AppColors.electricity : AppColors.water)
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(
+                    isElectricity ? Icons.bolt_rounded : Icons.water_drop_rounded,
+                    color: isElectricity ? AppColors.electricity : AppColors.water,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        providerCode,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      Text(
+                        meter['meter_number']?.toString() ?? '',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                      if (balanceSource == 'estimated')
+                        Text(
+                          'Estimated from usage',
+                          style: TextStyle(fontSize: 10, color: AppColors.info.withValues(alpha: 0.9)),
+                        )
+                      else if (balanceSource == 'paychangu_live')
+                        const Text(
+                          'Live via PayChangu',
+                          style: TextStyle(fontSize: 10, color: AppColors.success),
+                        ),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      'Emergency Credit',
+                      '${balance.toStringAsFixed(1)} $unit',
                       style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : Colors.black87,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: needsRecharge ? AppColors.warning : AppColors.primary,
                       ),
                     ),
-                    Text(
-                      '21-day line of credit · repaid on next purchase',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                    if (daysLeft != null)
+                      Text(
+                        '~$daysLeft days left',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
                       ),
-                    ),
+                    if (needsRecharge)
+                      const Text(
+                        'Top up soon',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.warning),
+                      ),
                   ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right,
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildQuickActionCard(String title, IconData icon, Color color, String type, bool isDark) {
-    return GestureDetector(
-      onTap: () => _navigateToBuyToken(type),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-          ),
-          boxShadow: isDark ? [] : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatsCards(bool isDark) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildStatCard(
-            'Spent',
-            'MWK ${(_stats['this_month'] ?? _stats['total_amount'] ?? 0).toStringAsFixed(0)}',
-            Icons.trending_up,
-            AppColors.primary,
-            isDark,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildStatCard(
-            'Completed',
-            '${_stats['completed'] ?? _stats['total_transactions'] ?? 0}',
-            Icons.check_circle_outline,
-            Colors.green,
-            isDark,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(String label, String value, IconData icon, Color color, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
                 ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildRecentTransactions(bool isDark) {
-    if (_recentTransactions.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : Colors.grey.shade200,
+  Widget _adminTile(bool isDark) {
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: InkWell(
+        onTap: () => openAdminDashboard(context),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              const Icon(Icons.admin_panel_settings_rounded, color: AppColors.primary, size: 28),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Admin Dashboard',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+                  ),
+                ),
+              ),
+              const Icon(Icons.arrow_forward_ios_rounded, color: AppColors.primary, size: 16),
+            ],
           ),
         ),
-        child: Column(
-          children: [
-            Icon(
-              Icons.receipt_long_outlined,
-              size: 48,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'No transactions yet',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Buy your first token to get started',
-              style: TextStyle(
-                fontSize: 14,
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () => _navigateToBuyToken('electricity'),
-              icon: const Icon(Icons.bolt, size: 18),
-              label: const Text('Buy Token'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
-          ],
+      ),
+    );
+  }
+
+  Widget _activityFeed(bool isDark) {
+    if (_recentTransactions.isEmpty) {
+      return EmptyStateCard(
+        icon: Icons.receipt_long_outlined,
+        title: 'No payments yet',
+        subtitle: 'Your bill history will show up here',
+        isDark: isDark,
+        action: ElevatedButton(
+          onPressed: () => _navigateToBuyToken('electricity'),
+          child: const Text('Pay a bill'),
         ),
       );
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-        ),
-      ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: _recentTransactions.length,
-        separatorBuilder: (_, __) => Divider(
-          height: 1,
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-        ),
-        itemBuilder: (context, index) {
-          final txn = _recentTransactions[index];
-          return _buildTransactionItem(txn, isDark);
-        },
-      ),
-    );
-  }
-
-  Widget _buildTransactionItem(Transaction txn, bool isDark) {
-    IconData icon;
-    Color color;
-    
-    if (txn.providerCode.contains('ESCOM')) {
-      icon = Icons.bolt;
-      color = AppColors.electricity;
-    } else if (txn.providerCode.contains('WATER')) {
-      icon = Icons.water_drop;
-      color = AppColors.water;
-    } else {
-      icon = Icons.tv;
-      color = AppColors.tv;
-    }
-
-    return ListTile(
-      leading: Container(
-        width: 44,
-        height: 44,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Icon(icon, color: color, size: 22),
-      ),
-      title: Text(
-        txn.providerCode.replaceAll('_', ' '),
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: isDark ? Colors.white : Colors.black87,
-        ),
-      ),
-      subtitle: Text(
-        txn.accountNumber,
-        style: TextStyle(
-          fontSize: 13,
-          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-        ),
-      ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(
-            'MWK ${txn.amount.toStringAsFixed(0)}',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: txn.status == 'completed' ? Colors.green.withValues(alpha: 0.1) : Colors.amber.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              txn.status.toUpperCase(),
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: txn.status == 'completed' ? Colors.green : Colors.amber,
-              ),
-            ),
-          ),
-        ],
+    return Column(
+      children: buildGroupedTransactionList(
+        transactions: _recentTransactions,
+        isDark: isDark,
       ),
     );
   }
@@ -636,9 +608,7 @@ class _HomeTabState extends State<HomeTab> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (sheetContext) => _NotificationsSheet(
         onNotificationTap: (notification) {
           Navigator.pop(sheetContext);
@@ -654,71 +624,17 @@ class _HomeTabState extends State<HomeTab> {
       ApiService.markNotificationRead(notification['id'] as String);
     }
 
-    final createdAt = notification['created_at'] as String?;
-    final type = notification['type'] as String? ?? '';
-    final isPayment = type == 'payment_success' || type == 'fulfillment_failed';
-
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          notification['title'] as String? ?? 'Notification',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (createdAt != null) ...[
-                Text(
-                  _formatNotificationTime(createdAt, full: true),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? AppColors.textSecondaryDark
-                        : AppColors.textSecondaryLight,
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              Text(
-                notification['message'] as String? ?? '',
-                style: const TextStyle(fontSize: 15, height: 1.5),
-              ),
-            ],
-          ),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
+        title: Text(notification['title'] as String? ?? 'Notification'),
+        content: Text(notification['message'] as String? ?? ''),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Close'),
-          ),
-          if (isPayment)
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                widget.onNavigateToTab?.call(2);
-              },
-              child: const Text('View history'),
-            ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
         ],
       ),
     );
-  }
-
-  String _formatNotificationTime(String dateString, {bool full = false}) {
-    final date = DateTime.tryParse(dateString);
-    if (date == null) return dateString;
-    if (full) {
-      return '${date.day}/${date.month}/${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-    }
-    final diff = DateTime.now().difference(date);
-    if (diff.inMinutes < 1) return 'Just now';
-    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-    if (diff.inDays < 1) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
   }
 }
 
@@ -751,184 +667,58 @@ class _NotificationsSheetState extends State<_NotificationsSheet> {
     }
   }
 
-  Future<void> _markAllRead() async {
-    await ApiService.markAllNotificationsRead();
-    await _loadNotifications();
-  }
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final unreadCount = _notifications.where((n) {
-      return !(n['is_read'] == true || n['read'] == true);
-    }).length;
 
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.55,
-      minChildSize: 0.35,
-      maxChildSize: 0.85,
-      builder: (_, scrollController) => Column(
-        children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade300,
-              borderRadius: BorderRadius.circular(2),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.raised(isDark),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.55,
+        builder: (_, controller) => Column(
+          children: [
+            const SizedBox(height: 12),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.borderLight,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-            child: Row(
-              children: [
-                const Text(
-                  'Notifications',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                if (unreadCount > 0) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '$unreadCount',
-                      style: const TextStyle(
-                        color: AppColors.primary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                if (unreadCount > 0)
-                  TextButton(
-                    onPressed: _markAllRead,
-                    child: const Text('Mark all read'),
-                  ),
-              ],
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text(
+                'Notifications',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
             ),
-          ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _notifications.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              Icons.notifications_none,
-                              size: 48,
-                              color: isDark ? AppColors.textSecondaryDark : Colors.grey,
-                            ),
-                            const SizedBox(height: 16),
-                            Text(
-                              'No notifications',
-                              style: TextStyle(
-                                fontSize: 16,
-                                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                              ),
-                            ),
-                          ],
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _notifications.isEmpty
+                      ? const Center(child: Text('No notifications'))
+                      : ListView.builder(
+                          controller: controller,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: _notifications.length,
+                          itemBuilder: (context, i) {
+                            final n = _notifications[i];
+                            return ListTile(
+                              title: Text(n['title'] as String? ?? ''),
+                              subtitle: Text(n['message'] as String? ?? ''),
+                              onTap: () => widget.onNotificationTap(n),
+                            );
+                          },
                         ),
-                      )
-                    : ListView.separated(
-                        controller: scrollController,
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
-                        itemCount: _notifications.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 4),
-                        itemBuilder: (context, index) {
-                          final notification = _notifications[index];
-                          final isRead = notification['is_read'] == true || notification['read'] == true;
-                          final createdAt = notification['created_at'] as String?;
-
-                          return Material(
-                            color: isRead
-                                ? Colors.transparent
-                                : AppColors.primary.withValues(alpha: 0.05),
-                            borderRadius: BorderRadius.circular(12),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(12),
-                              onTap: () => widget.onNotificationTap(notification),
-                              child: Padding(
-                                padding: const EdgeInsets.all(14),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            notification['title'] as String? ?? 'Notification',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 14,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            notification['message'] as String? ?? '',
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 13,
-                                              color: isDark
-                                                  ? AppColors.textSecondaryDark
-                                                  : AppColors.textSecondaryLight,
-                                            ),
-                                          ),
-                                          if (createdAt != null) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              _formatRelativeTime(createdAt),
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: isDark
-                                                    ? AppColors.textSecondaryDark
-                                                    : AppColors.textSecondaryLight,
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    if (!isRead)
-                                      Container(
-                                        width: 8,
-                                        height: 8,
-                                        margin: const EdgeInsets.only(left: 8, top: 4),
-                                        decoration: const BoxDecoration(
-                                          color: AppColors.primary,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
-  }
-
-  String _formatRelativeTime(String dateString) {
-    final date = DateTime.tryParse(dateString);
-    if (date == null) return dateString;
-    final diff = DateTime.now().difference(date);
-    if (diff.inMinutes < 1) return 'Just now';
-    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-    if (diff.inDays < 1) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
   }
 }

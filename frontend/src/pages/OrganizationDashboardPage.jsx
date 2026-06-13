@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
 import {
-  Zap, Droplets, Users, Plus, FileText, Loader2
+  Zap, Droplets, Users, Plus, FileText, Loader2, CreditCard, Wallet
 } from "lucide-react";
 
 const api = axios.create({ baseURL: API_URL });
@@ -21,6 +21,7 @@ export default function OrganizationDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [showRegister, setShowRegister] = useState(false);
   const [showAddMeter, setShowAddMeter] = useState(false);
+  const [showPaymentMethods, setShowPaymentMethods] = useState(false);
   const [showChequeRequest, setShowChequeRequest] = useState(false);
   const [registerForm, setRegisterForm] = useState({
     name: "", registration_number: "", tax_id: "", address: "", city: "",
@@ -80,27 +81,60 @@ export default function OrganizationDashboardPage() {
     }
   };
 
-  const submitChequeRequest = async () => {
+  const submitOrganizationPayment = async (paymentMethod) => {
     try {
       const metersData = selectedMetersForPayment.map(m => ({
         meter_number: m.meter_number,
         provider_code: m.provider_code,
         amount: m.paymentAmount || 0
       }));
-      await api.post(`/organizations/${selectedOrg.id}/cheque-payment`, {
+      const payload = {
         meters: metersData,
-        cheque_number: chequeForm.cheque_number,
-        cheque_date: chequeForm.cheque_date,
-        bank_name: chequeForm.bank_name,
-        notes: chequeForm.notes
-      });
-      toast.success("Cheque payment request submitted successfully");
+        payment_method: paymentMethod,
+        ...(paymentMethod === "cheque" ? {
+          cheque_number: chequeForm.cheque_number,
+          cheque_date: chequeForm.cheque_date,
+          bank_name: chequeForm.bank_name,
+          notes: chequeForm.notes
+        } : {})
+      };
+      const response = await api.post(`/organizations/${selectedOrg.id}/payments`, payload);
+
+      if (paymentMethod === "paychangu") {
+        const tx = response.data.transaction;
+        if (tx?.id) {
+          const payRes = await api.post(`/payments/initiate?transaction_id=${tx.id}`);
+          const checkoutUrl = payRes.data.payment_url;
+          if (checkoutUrl) {
+            window.location.href = checkoutUrl;
+            return;
+          }
+        }
+        toast.error("Could not start PayChangu checkout");
+        return;
+      }
+
+      if (paymentMethod === "wallet") {
+        toast.success(`Wallet payment complete — ${response.data.tokens?.length || 0} tokens issued`);
+      } else {
+        toast.success("Cheque payment request submitted successfully");
+      }
+
+      setShowPaymentMethods(false);
       setShowChequeRequest(false);
       setSelectedMetersForPayment([]);
       fetchOrgDetails(selectedOrg.id);
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to submit request");
+      const detail = error.response?.data?.detail;
+      const message = typeof detail === "string"
+        ? detail
+        : detail?.message || "Failed to submit payment";
+      toast.error(message);
     }
+  };
+
+  const submitChequeRequest = async () => {
+    await submitOrganizationPayment("cheque");
   };
 
   const toggleMeterForPayment = (meter) => {
@@ -133,7 +167,7 @@ export default function OrganizationDashboardPage() {
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold">Organization Payments</h1>
-          <p className="text-muted-foreground">Manage corporate utility payments via cheque</p>
+          <p className="text-muted-foreground">Manage corporate utility payments via mobile money, wallet, or cheque</p>
         </div>
         {organizations.length === 0 && (
           <button onClick={() => setShowRegister(true)} className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all" data-testid="register-org-btn">
@@ -146,7 +180,7 @@ export default function OrganizationDashboardPage() {
         <div className="bg-card border border-border/50 rounded-xl p-8 text-center">
           <Users className="w-16 h-16 text-muted-foreground mx-auto mb-4" />
           <h2 className="text-xl font-semibold mb-2">No Organization Registered</h2>
-          <p className="text-muted-foreground mb-4">Register your organization to enable cheque payments for bulk utility purchases.</p>
+          <p className="text-muted-foreground mb-4">Register your organization to enable bulk utility payments via mobile money, wallet, or cheque.</p>
           <button onClick={() => setShowRegister(true)} className="px-6 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all">
             Register Organization
           </button>
@@ -217,8 +251,8 @@ export default function OrganizationDashboardPage() {
                     <h2 className="font-semibold">Organization Meters</h2>
                     <div className="flex gap-2">
                       {selectedMetersForPayment.length > 0 && (
-                        <button onClick={() => setShowChequeRequest(true)} className="flex items-center gap-1 px-3 py-1 bg-blue-500 text-white rounded-lg text-sm hover:bg-blue-600 transition-all">
-                          <FileText className="w-4 h-4" /> Create Cheque Request ({selectedMetersForPayment.length})
+                        <button onClick={() => setShowPaymentMethods(true)} className="flex items-center gap-1 px-3 py-1 bg-blue-500 text-white rounded-lg text-sm hover:bg-blue-600 transition-all">
+                          <CreditCard className="w-4 h-4" /> Pay Selected ({selectedMetersForPayment.length})
                         </button>
                       )}
                       <button onClick={() => setShowAddMeter(true)} className="flex items-center gap-1 px-3 py-1 bg-emerald-500 text-white rounded-lg text-sm hover:bg-emerald-600 transition-all" data-testid="add-meter-btn">
@@ -385,6 +419,74 @@ export default function OrganizationDashboardPage() {
                 <button onClick={() => setShowAddMeter(false)} className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
                 <button onClick={addMeter} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all">Add Meter</button>
               </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Payment method modal */}
+      <AnimatePresence>
+        {showPaymentMethods && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-lg w-full my-8">
+              <h3 className="text-lg font-semibold mb-2">Choose payment method</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                {selectedMetersForPayment.length} meters · Total MWK {totalChequeAmount.toLocaleString()} (+ platform fee at checkout)
+              </p>
+
+              <div className="space-y-3 mb-4">
+                <label className="block text-sm font-medium mb-2">Amounts per meter</label>
+                {selectedMetersForPayment.map((meter) => (
+                  <div key={meter.meter_number} className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
+                    <div>
+                      <p className="text-sm font-medium">{meter.meter_number}</p>
+                      <p className="text-xs text-muted-foreground">{meter.location_name}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm">MWK</span>
+                      <input type="number" value={meter.paymentAmount || ""} onChange={(e) => updateMeterPaymentAmount(meter.meter_number, e.target.value)}
+                        className="w-32 p-1 bg-background border border-border/50 rounded text-right" placeholder="0" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  disabled={totalChequeAmount === 0 || selectedOrg?.status !== "approved"}
+                  onClick={() => submitOrganizationPayment("paychangu")}
+                  className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/50 hover:bg-muted/50 disabled:opacity-50"
+                >
+                  <CreditCard className="w-5 h-5 text-emerald-500" />
+                  <div className="text-left">
+                    <p className="font-medium">Mobile money / card</p>
+                    <p className="text-xs text-muted-foreground">Pay instantly via PayChangu</p>
+                  </div>
+                </button>
+                <button
+                  disabled={totalChequeAmount === 0 || selectedOrg?.status !== "approved"}
+                  onClick={() => submitOrganizationPayment("wallet")}
+                  className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/50 hover:bg-muted/50 disabled:opacity-50"
+                >
+                  <Wallet className="w-5 h-5 text-emerald-500" />
+                  <div className="text-left">
+                    <p className="font-medium">Wallet</p>
+                    <p className="text-xs text-muted-foreground">Pay from your SmartPay wallet balance</p>
+                  </div>
+                </button>
+                <button
+                  onClick={() => { setShowPaymentMethods(false); setShowChequeRequest(true); }}
+                  className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/50 hover:bg-muted/50"
+                >
+                  <FileText className="w-5 h-5 text-emerald-500" />
+                  <div className="text-left">
+                    <p className="font-medium">Cheque</p>
+                    <p className="text-xs text-muted-foreground">Submit for admin approval</p>
+                  </div>
+                </button>
+              </div>
+
+              <button onClick={() => setShowPaymentMethods(false)} className="w-full mt-4 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
             </motion.div>
           </motion.div>
         )}

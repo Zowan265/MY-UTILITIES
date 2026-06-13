@@ -5,8 +5,9 @@ import axios from "axios";
 import { API_URL } from '../config';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
-  Plus, TrendingUp, Loader2, ChevronDown
+  Plus, TrendingUp, Loader2, ChevronDown, RefreshCw, BatteryWarning
 } from "lucide-react";
+import { effectiveBalanceFromMeter, unitLabel } from "../utils/balanceEstimate";
 
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
@@ -60,6 +61,12 @@ export default function RealTimeMonitoringPage() {
   const [meterHistory, setMeterHistory] = useState(null);
   const [historyPeriod, setHistoryPeriod] = useState("week");
   const [showAddAlert, setShowAddAlert] = useState(false);
+  const [showCheckIn, setShowCheckIn] = useState(false);
+  const [checkInForm, setCheckInForm] = useState({ current_balance: "", check_in_date: "" });
+  const [checkInPrefill, setCheckInPrefill] = useState(null);
+  const [loadingCheckInPrefill, setLoadingCheckInPrefill] = useState(false);
+  const [useLiveBalance, setUseLiveBalance] = useState(false);
+  const [submittingCheckIn, setSubmittingCheckIn] = useState(false);
   const [alertForm, setAlertForm] = useState({ alert_type: "low_balance", threshold: 50 });
 
   const meterOptions = useMemo(
@@ -217,6 +224,95 @@ export default function RealTimeMonitoringPage() {
     }
   };
 
+  const submitPhysicalCheckIn = async () => {
+    if (!selectedMeter) {
+      toast.error("Select a meter first");
+      return;
+    }
+    const balance = parseFloat(checkInForm.current_balance);
+    if (!useLiveBalance && (Number.isNaN(balance) || balance < 0)) {
+      toast.error("Enter a valid meter balance");
+      return;
+    }
+
+    setSubmittingCheckIn(true);
+    try {
+      const response = await api.post(
+        `/monitoring/meters/${selectedMeter.meter_number}/check-in`,
+        null,
+        {
+          params: {
+            provider_code: selectedMeter.provider_code,
+            current_balance: useLiveBalance
+              ? (checkInPrefill?.paychangu_balance_units ?? balance)
+              : balance,
+            use_live_balance: useLiveBalance,
+            link_live: true,
+            ...(checkInForm.check_in_date
+              ? { check_in_date: checkInForm.check_in_date }
+              : {}),
+          },
+        }
+      );
+      const variance = response.data?.check_in?.balance_variance;
+      if (useLiveBalance) {
+        toast.success("Check-in saved using PayChangu live balance");
+      } else if (variance != null && Math.abs(variance) > 1) {
+        toast.success(
+          `Check-in saved. PayChangu shows ${Math.abs(variance).toFixed(1)} ${unitLabel(selectedMeter.provider_code)} ${variance > 0 ? "lower" : "higher"}`
+        );
+      } else {
+        toast.success("Physical check-in saved — linked with PayChangu");
+      }
+      setShowCheckIn(false);
+      setCheckInForm({ current_balance: "", check_in_date: "" });
+      setCheckInPrefill(null);
+      setUseLiveBalance(false);
+      const refreshed = await fetchDashboard(true);
+      const key = meterKey(selectedMeter.meter_number, selectedMeter.provider_code);
+      const updated = refreshed?.meters?.find(
+        (m) => meterKey(m.meter_number, m.provider_code) === key
+      );
+      if (updated) setSelectedMeter(updated);
+    } catch (error) {
+      const detail = error?.response?.data?.detail;
+      const message = typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((d) => d?.msg).filter(Boolean).join(", ")
+          : null;
+      toast.error(message || "Failed to save check-in");
+    } finally {
+      setSubmittingCheckIn(false);
+    }
+  };
+
+  const openCheckInDialog = async () => {
+    if (!selectedMeter) return;
+    setShowCheckIn(true);
+    setUseLiveBalance(false);
+    setLoadingCheckInPrefill(true);
+    setCheckInPrefill(null);
+    try {
+      const response = await api.get(
+        `/monitoring/meters/${selectedMeter.meter_number}/check-in/prefill`,
+        { params: { provider_code: selectedMeter.provider_code } }
+      );
+      const prefill = response.data;
+      setCheckInPrefill(prefill);
+      if (prefill?.paychangu_available && prefill.paychangu_balance_units != null) {
+        setCheckInForm((prev) => ({
+          ...prev,
+          current_balance: String(prefill.paychangu_balance_units),
+        }));
+      }
+    } catch (error) {
+      console.warn("PayChangu prefill unavailable:", error);
+    } finally {
+      setLoadingCheckInPrefill(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -331,13 +427,20 @@ export default function RealTimeMonitoringPage() {
                   <p className="text-sm text-muted-foreground">{selectedMeter.provider_code}</p>
                 </div>
                 <div className="ml-auto text-right text-sm">
-                  <p className="text-muted-foreground">Balance</p>
-                  <p className="font-medium">{(selectedMeter.balance_units ?? 0).toFixed(1)} units</p>
-                  {selectedMeter.live_sync?.has_live_balance && (
+                  <p className="text-muted-foreground">Live balance</p>
+                  <p className="text-xl font-bold text-emerald-500">
+                    {effectiveBalanceFromMeter(selectedMeter).toFixed(1)} {unitLabel(selectedMeter.provider_code)}
+                  </p>
+                  {selectedMeter.balance_source === "paychangu_live" && (
                     <p className="text-xs text-emerald-500">Live via PayChangu</p>
                   )}
-                  {selectedMeter.live_sync?.customer_name && !selectedMeter.live_sync?.has_live_balance && (
-                    <p className="text-xs text-blue-500">{selectedMeter.live_sync.customer_name}</p>
+                  {selectedMeter.balance_source === "estimated" && (
+                    <p className="text-xs text-blue-500">Estimated from usage</p>
+                  )}
+                  {selectedMeter.balance_estimate?.needs_recharge && (
+                    <p className="text-xs text-orange-500 flex items-center justify-end gap-1 mt-1">
+                      <BatteryWarning className="w-3 h-3" /> Top up soon
+                    </p>
                   )}
                   {selectedMeter.live_sync?.synced_at && (
                     <p className="text-xs text-muted-foreground">
@@ -345,6 +448,45 @@ export default function RealTimeMonitoringPage() {
                     </p>
                   )}
                 </div>
+              </div>
+
+              {selectedMeter.balance_estimate && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 p-3 bg-muted/20 rounded-lg">
+                  <div>
+                    <p className="text-xs text-muted-foreground">Last check-in</p>
+                    <p className="text-sm font-medium">
+                      {selectedMeter.balance_estimate.last_check_in_balance?.toFixed(1)} {unitLabel(selectedMeter.provider_code)}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {selectedMeter.balance_estimate.last_check_in_date}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Days since check-in</p>
+                    <p className="text-sm font-medium">{selectedMeter.balance_estimate.days_since_check_in}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Tokens bought since</p>
+                    <p className="text-sm font-medium">
+                      {selectedMeter.balance_estimate.tokens_bought_since_check_in?.toFixed(1)} {unitLabel(selectedMeter.provider_code)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">Est. days left</p>
+                    <p className="text-sm font-medium">
+                      {selectedMeter.balance_estimate.estimated_days_remaining ?? "—"}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end mb-4">
+                <button
+                  onClick={openCheckInDialog}
+                  className="flex items-center gap-1 text-sm text-emerald-500 hover:text-emerald-400"
+                >
+                  <RefreshCw className="w-4 h-4" /> Update physical reading
+                </button>
               </div>
 
               <div className="flex justify-between items-center mb-4">
@@ -413,6 +555,88 @@ export default function RealTimeMonitoringPage() {
       </div>
 
       <AnimatePresence>
+        {showCheckIn && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-2">Physical meter check-in</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                Enter the units shown on your meter, or use the PayChangu live balance when available.
+              </p>
+              {loadingCheckInPrefill && (
+                <p className="text-xs text-muted-foreground mb-3 flex items-center gap-2">
+                  <Loader2 className="w-3 h-3 animate-spin" /> Fetching PayChangu live balance…
+                </p>
+              )}
+              {checkInPrefill?.paychangu_available && (
+                <div className="mb-4 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                  <p className="text-sm font-medium text-emerald-600">
+                    PayChangu live: {checkInPrefill.paychangu_balance_units?.toFixed(1)} {unitLabel(selectedMeter?.provider_code)}
+                  </p>
+                  {checkInPrefill.customer_name && (
+                    <p className="text-xs text-muted-foreground mt-1">{checkInPrefill.customer_name}</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseLiveBalance(true);
+                      setCheckInForm((prev) => ({
+                        ...prev,
+                        current_balance: String(checkInPrefill.paychangu_balance_units ?? ""),
+                      }));
+                    }}
+                    className={`mt-2 text-xs font-semibold px-3 py-1.5 rounded-lg ${useLiveBalance ? "bg-emerald-500 text-white" : "bg-emerald-500/20 text-emerald-600"}`}
+                  >
+                    {useLiveBalance ? "Using PayChangu balance" : "Use PayChangu balance"}
+                  </button>
+                </div>
+              )}
+              {checkInPrefill?.supports_live_sync && !checkInPrefill?.paychangu_available && !loadingCheckInPrefill && (
+                <p className="text-xs text-muted-foreground mb-3">
+                  PayChangu live balance not available — enter your meter reading manually.
+                </p>
+              )}
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1">
+                    Current balance ({unitLabel(selectedMeter?.provider_code)})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={checkInForm.current_balance}
+                    onChange={(e) => {
+                      setUseLiveBalance(false);
+                      setCheckInForm({ ...checkInForm, current_balance: e.target.value });
+                    }}
+                    disabled={useLiveBalance}
+                    className="w-full p-2 bg-background border border-border/50 rounded-lg disabled:opacity-60"
+                    placeholder="e.g. 50"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Check-in date (optional)</label>
+                  <input
+                    type="date"
+                    value={checkInForm.check_in_date}
+                    onChange={(e) => setCheckInForm({ ...checkInForm, check_in_date: e.target.value })}
+                    className="w-full p-2 bg-background border border-border/50 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowCheckIn(false)} className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
+                <button
+                  onClick={submitPhysicalCheckIn}
+                  disabled={submittingCheckIn}
+                  className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all disabled:opacity-50"
+                >
+                  {submittingCheckIn ? "Saving…" : "Save check-in"}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
         {showAddAlert && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">

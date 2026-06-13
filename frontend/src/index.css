@@ -6,8 +6,9 @@
 
 @layer base {
   :root {
-    --background: 0 0% 100%;
+    --background: 250 20% 99%;
     --foreground: 240 10% 4%;
+    --inset: 240 5% 96%;
     --card: 0 0% 100%;
     --card-foreground: 240 10% 4%;
     --popover: 0 0% 100%;
@@ -35,6 +36,7 @@
 
   .dark {
     --background: 240 6% 4%;
+    --inset: 240 4% 16%;
     --foreground: 0 0% 98%;
     --card: 240 6% 10%;
     --card-foreground: 0 0% 98%;
@@ -89,8 +91,8 @@
   }
 
   .welcome-card-gradient {
-    background: linear-gradient(135deg, #5B21B6 0%, #7C3AED 100%);
-    box-shadow: 0 10px 20px rgba(124, 58, 237, 0.4);
+    background: linear-gradient(135deg, #3b0764 0%, #5b21b6 45%, #7c3aed 100%);
+    box-shadow: 0 14px 28px rgba(124, 58, 237, 0.32);
   }
 
   .gradient-electricity {

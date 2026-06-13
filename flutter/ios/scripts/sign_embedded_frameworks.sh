@@ -14,10 +14,12 @@ fi
 
 echo "Signing embedded frameworks in ${FRAMEWORKS_DIR}"
 
-find "${FRAMEWORKS_DIR}" -depth -type d -name '*.framework' | while read -r framework; do
+while IFS= read -r framework; do
   echo "  codesign ${framework}"
-  /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" \
+  if ! /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" \
     --preserve-metadata=identifier,entitlements,flags \
     --timestamp=none \
-    "${framework}"
-done
+    "${framework}"; then
+    echo "warning: Failed to sign ${framework}; continuing build."
+  fi
+done < <(find "${FRAMEWORKS_DIR}" -depth -type d -name '*.framework')

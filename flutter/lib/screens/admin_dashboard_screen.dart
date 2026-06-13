@@ -53,11 +53,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
   void _onTabChanged() {
-    if (!_tabController.indexIsChanging) return;
-    if (_tabController.index == 3 && _stuckPayments == null) {
+    if (_tabController.indexIsChanging) return;
+    _loadTabDataIfNeeded(_tabController.index);
+  }
+
+  void _loadTabDataIfNeeded(int index) {
+    if (index == 3 && _stuckPayments == null && !_stuckLoading) {
       _loadStuck();
     }
-    if (_tabController.index == 4 && _settlements == null) {
+    if (index == 4 && _settlements == null && !_settlementsLoading) {
       _loadSettlements();
     }
   }
@@ -361,21 +365,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null && _analytics == null
-              ? _buildErrorState()
-              : TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildOverview(isDark),
-                    _buildUsers(isDark),
-                    _buildTransactions(isDark),
-                    _buildStuck(isDark),
-                    _buildSettlements(isDark),
-                  ],
-                ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildOverviewTab(isDark),
+          _buildUsersTab(isDark),
+          _buildTransactionsTab(isDark),
+          _buildStuck(isDark),
+          _buildSettlements(isDark),
+        ],
+      ),
     );
+  }
+
+  Widget _buildOverviewTab(bool isDark) {
+    if (_loading && _analytics == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _analytics == null) {
+      return _buildErrorState();
+    }
+    return _buildOverview(isDark);
+  }
+
+  Widget _buildUsersTab(bool isDark) {
+    if (_loading && _users.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _buildUsers(isDark);
+  }
+
+  Widget _buildTransactionsTab(bool isDark) {
+    if (_loading && _transactions.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return _buildTransactions(isDark);
   }
 
   Widget _buildErrorState() {

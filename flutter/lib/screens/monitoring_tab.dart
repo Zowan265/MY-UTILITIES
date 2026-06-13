@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
+import '../utils/balance_estimate.dart';
 
 class MonitoringTab extends StatefulWidget {
   const MonitoringTab({super.key});
@@ -421,6 +422,12 @@ class _MonitoringTabState extends State<MonitoringTab> {
   Widget _buildSelectedMeterHeader(bool isDark) {
     final isElectricity =
         (_selectedMeter?['provider_code'] ?? '').toLowerCase().contains('escom');
+    final unit = unitLabelForProvider(_selectedMeter?['provider_code']?.toString());
+    final effectiveBalance = effectiveBalanceFromMeter(_selectedMeter);
+    final estimate = _selectedMeter?['balance_estimate'] as Map<String, dynamic>?;
+    final balanceSource = _selectedMeter?['balance_source']?.toString();
+    final needsRecharge = estimate?['needs_recharge'] == true;
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -428,68 +435,128 @@ class _MonitoringTabState extends State<MonitoringTab> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.primary.withAlpha(77)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: (isElectricity ? AppColors.electricity : AppColors.water).withAlpha(26),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              isElectricity ? Icons.bolt : Icons.water_drop,
-              color: isElectricity ? AppColors.electricity : AppColors.water,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _selectedMeter?['meter_number'] ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (isElectricity ? AppColors.electricity : AppColors.water).withAlpha(26),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                Text(
-                  _selectedMeter?['provider_code'] ?? '',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                child: Icon(
+                  isElectricity ? Icons.bolt : Icons.water_drop,
+                  color: isElectricity ? AppColors.electricity : AppColors.water,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _selectedMeter?['meter_number'] ?? '',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                    ),
+                    Text(
+                      _selectedMeter?['provider_code'] ?? '',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${effectiveBalance.toStringAsFixed(1)} $unit',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
                   ),
+                  if (balanceSource == 'paychangu_live')
+                    const Text(
+                      'Live via PayChangu',
+                      style: TextStyle(fontSize: 11, color: AppColors.success),
+                    )
+                  else if (balanceSource == 'estimated')
+                    const Text(
+                      'Estimated from usage',
+                      style: TextStyle(fontSize: 11, color: AppColors.info),
+                    ),
+                  if (needsRecharge)
+                    const Text(
+                      'Top up soon',
+                      style: TextStyle(fontSize: 11, color: AppColors.warning),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          if (estimate != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                _buildEstimateChip(
+                  'Last check-in',
+                  '${(estimate['last_check_in_balance'] as num?)?.toStringAsFixed(1) ?? '0'} $unit',
+                  isDark,
+                ),
+                _buildEstimateChip(
+                  'Days since',
+                  '${estimate['days_since_check_in'] ?? 0}',
+                  isDark,
+                ),
+                _buildEstimateChip(
+                  'Bought since',
+                  '${(estimate['tokens_bought_since_check_in'] as num?)?.toStringAsFixed(1) ?? '0'} $unit',
+                  isDark,
+                ),
+                _buildEstimateChip(
+                  'Est. days left',
+                  '${estimate['estimated_days_remaining'] ?? '—'}',
+                  isDark,
                 ),
               ],
             ),
+          ],
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: _showPhysicalCheckInDialog,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Update physical reading'),
+            ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${((_selectedMeter?['balance_units'] as num?) ?? 0).toStringAsFixed(1)} units',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              if ((_selectedMeter?['live_sync'] as Map?)?['has_live_balance'] == true)
-                const Text(
-                  'Live via PayChangu',
-                  style: TextStyle(fontSize: 11, color: AppColors.success),
-                )
-              else if ((_selectedMeter?['live_sync'] as Map?)?['customer_name'] != null)
-                Text(
-                  (_selectedMeter!['live_sync'] as Map)['customer_name'].toString(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
-                ),
-              if (_selectedMeter?['estimated_days_remaining'] != null)
-                Text(
-                  '~${_selectedMeter!['estimated_days_remaining']} days',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
-                ),
-            ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEstimateChip(String label, String value, bool isDark) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withAlpha(13),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10,
+              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+            ),
           ),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
         ],
       ),
     );
@@ -764,6 +831,223 @@ class _MonitoringTabState extends State<MonitoringTab> {
             );
           }),
       ],
+    );
+  }
+
+  void _showPhysicalCheckInDialog() {
+    if (_selectedMeter == null) return;
+
+    final balanceController = TextEditingController();
+    final dateController = TextEditingController();
+    var useLiveBalance = false;
+    Map<String, dynamic>? prefill;
+    var loadingPrefill = true;
+
+    Future<void> loadPrefill(StateSetter setDialogState) async {
+      setDialogState(() => loadingPrefill = true);
+      final result = await ApiService.getCheckInPrefill(
+        _selectedMeter!['meter_number'],
+        _selectedMeter!['provider_code'],
+      );
+      if (!mounted) return;
+      setDialogState(() {
+        prefill = result;
+        loadingPrefill = false;
+        if (result['paychangu_available'] == true &&
+            result['paychangu_balance_units'] != null) {
+          balanceController.text =
+              (result['paychangu_balance_units'] as num).toString();
+        }
+      });
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          if (loadingPrefill && prefill == null) {
+            loadPrefill(setDialogState);
+          }
+
+          final unit = unitLabelForProvider(_selectedMeter?['provider_code']?.toString());
+          final paychanguAvailable = prefill?['paychangu_available'] == true;
+          final paychanguBalance = (prefill?['paychangu_balance_units'] as num?)?.toDouble();
+
+          return AlertDialog(
+            title: const Text('Physical meter check-in'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Enter your meter reading or use PayChangu live balance when available.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight,
+                    ),
+                  ),
+                  if (loadingPrefill) ...[
+                    const SizedBox(height: 12),
+                    const Row(
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        SizedBox(width: 8),
+                        Text('Fetching PayChangu live balance…', style: TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ],
+                  if (paychanguAvailable && paychanguBalance != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.success.withValues(alpha: 0.25)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'PayChangu live: ${paychanguBalance.toStringAsFixed(1)} $unit',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.success,
+                            ),
+                          ),
+                          if (prefill?['customer_name'] != null)
+                            Text(
+                              prefill!['customer_name'].toString(),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Theme.of(context).brightness == Brightness.dark
+                                    ? AppColors.textSecondaryDark
+                                    : AppColors.textSecondaryLight,
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () {
+                              setDialogState(() {
+                                useLiveBalance = true;
+                                balanceController.text = paychanguBalance.toString();
+                              });
+                            },
+                            child: Text(
+                              useLiveBalance ? 'Using PayChangu balance' : 'Use PayChangu balance',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: balanceController,
+                    enabled: !useLiveBalance,
+                    decoration: InputDecoration(
+                      labelText: 'Current balance ($unit)',
+                    ),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) => setDialogState(() => useLiveBalance = false),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: dateController,
+                    decoration: const InputDecoration(
+                      labelText: 'Check-in date (YYYY-MM-DD, optional)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final balance = useLiveBalance
+                      ? paychanguBalance
+                      : double.tryParse(balanceController.text.trim());
+                  if (balance == null || balance < 0) {
+                    ScaffoldMessenger.of(this.context).showSnackBar(
+                      const SnackBar(content: Text('Enter a valid meter balance')),
+                    );
+                    return;
+                  }
+
+                  final dialogContext = context;
+                  final navigator = Navigator.of(dialogContext);
+                  final messenger = ScaffoldMessenger.of(this.context);
+
+                  final result = await ApiService.physicalMeterCheckIn(
+                    _selectedMeter!['meter_number'],
+                    _selectedMeter!['provider_code'],
+                    balance,
+                    checkInDate: dateController.text.trim().isEmpty
+                        ? null
+                        : dateController.text.trim(),
+                    useLiveBalance: useLiveBalance,
+                  );
+
+                  if (result['success'] != true) {
+                    if (!dialogContext.mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          result['message']?.toString() ?? 'Failed to save check-in',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+
+                  if (!dialogContext.mounted) return;
+                  navigator.pop();
+
+                  final dashboard = await ApiService.getMonitoringDashboard();
+                  if (!mounted) return;
+
+                  Map<String, dynamic>? updated;
+                  for (final m in List<Map<String, dynamic>>.from(dashboard['meters'] ?? [])) {
+                    if (m['meter_number'] == _selectedMeter!['meter_number'] &&
+                        m['provider_code'] == _selectedMeter!['provider_code']) {
+                      updated = m;
+                      break;
+                    }
+                  }
+
+                  setState(() {
+                    _dashboard = dashboard;
+                    if (updated != null) _selectedMeter = updated;
+                  });
+
+                  final variance =
+                      (result['check_in'] as Map?)?['balance_variance'] as num?;
+                  final message = useLiveBalance
+                      ? 'Check-in saved using PayChangu live balance'
+                      : variance != null && variance.abs() > 1
+                          ? 'Check-in saved and linked with PayChangu'
+                          : 'Physical check-in saved';
+
+                  messenger.showSnackBar(SnackBar(content: Text(message)));
+                },
+                child: const Text('Save check-in'),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 

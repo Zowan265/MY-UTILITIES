@@ -1,11 +1,10 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
+import '../services/payment_status_service.dart';
 import '../models/models.dart' as models;
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
@@ -13,12 +12,16 @@ import '../widgets/countdown_timer.dart';
 import 'main_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
+  static const routeName = '/payment';
+
   final models.Transaction transaction;
   final models.Provider provider;
   final String? customerName;
   final int timeoutSeconds;
   final Position? location;
   final Map<String, dynamic>? checkoutPreview;
+  final bool isOrgBulkPayment;
+  final int? orgBulkMeterCount;
 
   const PaymentScreen({
     super.key,
@@ -28,6 +31,8 @@ class PaymentScreen extends StatefulWidget {
     this.timeoutSeconds = 120,
     this.location,
     this.checkoutPreview,
+    this.isOrgBulkPayment = false,
+    this.orgBulkMeterCount,
   });
 
   @override
@@ -40,15 +45,20 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
   bool _paymentExpired = false;
   String? _checkoutUrl;
   String? _token;
+  List<Map<String, dynamic>> _bulkTokens = [];
   String? _status;
   String? _error;
   String? _fulfillmentError;
-  Timer? _pollTimer;
+  PaymentStatusPoller? _poller;
   bool _checkoutOpened = false;
-  int _pollAttempts = 0;
+  bool _syncing = false;
+  bool _pollExhausted = false;
 
   bool get _isPaid =>
       _status == 'success' || _status == 'completed';
+
+  bool get _hasDelivery =>
+      (_token != null && _token!.isNotEmpty) || _bulkTokens.isNotEmpty;
 
   double get _creditRepayment =>
       (widget.checkoutPreview?['credit_repayment'] as num?)?.toDouble() ??
@@ -74,26 +84,66 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _pollTimer?.cancel();
+    _poller?.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _paymentInitiated && !_isPaid) {
-      _syncPayment(silent: true);
+    if (state == AppLifecycleState.resumed &&
+        _paymentInitiated &&
+        !_isPaid &&
+        !_paymentExpired) {
+      _poller?.syncNow();
     }
   }
 
   void _startPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (_isPaid || _paymentExpired || _pollAttempts >= 20) {
-        _pollTimer?.cancel();
-        return;
+    _poller?.dispose();
+    _pollExhausted = false;
+    _poller = PaymentStatusPoller(
+      transactionId: widget.transaction.id,
+      onUpdate: _applySnapshot,
+      onTerminal: _onPollTerminal,
+    )..start();
+  }
+
+  void _applySnapshot(PaymentStatusSnapshot snapshot) {
+    if (!mounted) return;
+    setState(() {
+      _syncing = !snapshot.isTerminal &&
+          snapshot.phase != PaymentSyncPhase.stalled;
+      if (snapshot.status != null) _status = snapshot.status;
+      if (snapshot.token != null && snapshot.token!.isNotEmpty) {
+        _token = snapshot.token;
+        _status = 'success';
       }
-      _syncPayment(silent: true);
+      if (snapshot.bulkTokens != null && snapshot.bulkTokens!.isNotEmpty) {
+        _bulkTokens = snapshot.bulkTokens!
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _status = 'success';
+      }
+      _fulfillmentError = snapshot.fulfillmentError;
+      _pollExhausted = snapshot.phase == PaymentSyncPhase.stalled;
     });
+  }
+
+  void _onPollTerminal(PaymentStatusSnapshot snapshot) {
+    _applySnapshot(snapshot);
+    if (snapshot.isPaid) {
+      _showSuccessDialog();
+      return;
+    }
+    if (snapshot.phase == PaymentSyncPhase.failed && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Payment failed or expired. Please try again.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   Future<void> _initiatePayment() async {
@@ -134,13 +184,16 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     final uri = Uri.parse(_checkoutUrl!);
 
     try {
-      final launched = await launchUrl(
+      var launched = await launchUrl(
         uri,
-        mode: LaunchMode.externalApplication,
+        mode: LaunchMode.inAppBrowserView,
       );
 
       if (!launched) {
-        await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+        launched = await launchUrl(
+          uri,
+          mode: LaunchMode.externalApplication,
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -154,64 +207,15 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     }
   }
 
-  Future<void> _syncPayment({bool silent = false}) async {
-    if (!silent) setState(() => _loading = true);
-    _pollAttempts++;
-
-    var result = await ApiService.syncPaymentByTransactionId(
-      widget.transaction.id,
-    );
-
-    if (result['error'] == null &&
-        (result['status'] == 'pending' ||
-            result['status'] == 'processing' ||
-            result['status'] == 'fulfillment_failed') &&
-        _pollAttempts >= 2) {
-      final verified = await ApiService.verifyPayment(widget.transaction.id);
-      final tx = verified['transaction'] as Map<String, dynamic>?;
-      if (tx != null) result = Map<String, dynamic>.from(tx);
-    }
-
-    if (result['status'] == 'fulfillment_failed' && _pollAttempts >= 2) {
-      final retry = await ApiService.retryPaymentFulfillment(
-        widget.transaction.id,
-      );
-      final tx = retry['transaction'] as Map<String, dynamic>?;
-      if (tx != null) result = Map<String, dynamic>.from(tx);
-    }
-
+  Future<void> _checkPaymentStatus() async {
+    setState(() => _loading = true);
+    await _poller?.syncNow();
     if (!mounted) return;
-
-    final status = result['status']?.toString();
-    final token = result['token']?.toString();
-
-    setState(() {
-      if (!silent) _loading = false;
-      if (status != null) _status = status;
-      if (token != null && token.isNotEmpty) _token = token;
-      _fulfillmentError = result['fulfillment_error']?.toString();
-    });
-
-    if (_isPaid && _token != null && _token!.isNotEmpty) {
-      _pollTimer?.cancel();
+    setState(() => _loading = false);
+    if (_isPaid && _hasDelivery) {
       _showSuccessDialog();
-      return;
-    }
-
-    if (status == 'failed' || status == 'expired') {
-      _pollTimer?.cancel();
-      if (!silent) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Payment failed or expired. Please try again.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
     }
   }
-
-  Future<void> _checkPaymentStatus() => _syncPayment();
 
   void _onPaymentExpire() {
     setState(() => _paymentExpired = true);
@@ -260,7 +264,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
                 fontWeight: FontWeight.w600,
               ),
             ),
-            if (_token != null) ...[
+            if (_token != null && _token!.isNotEmpty) ...[
               const SizedBox(height: 24),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -337,6 +341,45 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
                   ],
                 ),
               ),
+            ],
+            if (_bulkTokens.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Tokens issued (${_bulkTokens.length})',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(height: 8),
+              ..._bulkTokens.map((entry) {
+                final meter = entry['meter_number']?.toString() ?? '';
+                final token = entry['token']?.toString() ?? '';
+                return Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withAlpha(26),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.success.withAlpha(51)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(meter, style: const TextStyle(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      SelectableText(
+                        token,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
             ],
           ],
         ),
@@ -637,7 +680,9 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
               child: const Text('Back to Home'),
             ),
           ]
-          else if (_status == 'processing' || _status == 'fulfillment_failed') ...[
+          else if (_status == 'processing' ||
+              _status == 'fulfillment_failed' ||
+              _pollExhausted) ...[
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -646,21 +691,33 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
               ),
               child: Column(
                 children: [
-                  const Icon(Icons.hourglass_top, color: AppColors.warning),
+                  if (_syncing)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: CircularProgressIndicator(),
+                    )
+                  else
+                    const Icon(Icons.hourglass_top, color: AppColors.warning),
                   const SizedBox(height: 8),
                   Text(
-                    _status == 'processing'
-                        ? 'Payment confirmed — issuing your token…'
-                        : 'Payment received — retrying token delivery…',
+                    _pollExhausted
+                        ? 'Token delivery in progress'
+                        : _status == 'processing'
+                            ? 'Payment confirmed — issuing your token…'
+                            : 'Payment received — retrying token delivery…',
                     textAlign: TextAlign.center,
                   ),
-                  if (_fulfillmentError != null) ...[
+                  if (_fulfillmentError != null || _pollExhausted) ...[
                     const SizedBox(height: 8),
-                    Text(_fulfillmentError!, style: const TextStyle(fontSize: 12)),
+                    Text(
+                      _fulfillmentError ?? PaymentStatusSnapshot.stalledMessage,
+                      style: const TextStyle(fontSize: 12),
+                      textAlign: TextAlign.center,
+                    ),
                   ],
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    onPressed: _loading ? null : _checkPaymentStatus,
+                    onPressed: (_loading || _syncing) ? null : _checkPaymentStatus,
                     icon: const Icon(Icons.refresh),
                     label: const Text('Refresh status'),
                   ),
@@ -685,9 +742,25 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
             ),
             const SizedBox(height: 12),
 
+            if (_syncing) ...[
+              const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: 10),
+                  Text('Checking payment status…'),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+
             // Check Status Button
             OutlinedButton.icon(
-              onPressed: _loading ? null : _checkPaymentStatus,
+              onPressed: (_loading || _syncing) ? null : _checkPaymentStatus,
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
               ),

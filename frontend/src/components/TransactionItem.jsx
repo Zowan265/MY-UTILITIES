@@ -16,7 +16,14 @@ const formatUtilityToken = (token) => {
   return String(token || "");
 };
 
-const TransactionItem = ({ transaction, compact = false, showDownload = false }) => {
+const statusPillClass = (status) => {
+  if (status === 'completed' || status === 'success') return 'eco-pill eco-pill-success';
+  if (status === 'pending') return 'eco-pill eco-pill-pending';
+  if (status === 'failed') return 'eco-pill eco-pill-failed';
+  return 'eco-pill eco-pill-pending';
+};
+
+const TransactionItem = ({ transaction, compact = false, showDownload = false, eco = false }) => {
   const [downloading, setDownloading] = useState(false);
   const statusColors = { pending: "status-pending", success: "status-success", failed: "status-failed" };
   const displayToken =
@@ -60,28 +67,30 @@ const TransactionItem = ({ transaction, compact = false, showDownload = false })
     }
   };
 
+  const wrapperClass = eco
+    ? `eco-list-item ${displayToken ? '!flex-col !items-stretch' : ''}`
+    : `${compact ? "py-3 px-4" : "p-4 bg-card border border-border/50 rounded-xl"} ${displayToken ? "space-y-3" : ""}`;
+
+  const iconWrapperClass = eco
+    ? `eco-list-icon ${getIconBg()}`
+    : `w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${getIconBg()}`;
+
   return (
-    <div
-      className={`${compact ? "py-3" : "p-4 bg-card border border-border/50 rounded-xl"} ${
-        displayToken ? "space-y-3" : ""
-      }`}
-    >
-      <div className="flex items-center gap-4">
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${getIconBg()}`}>
+    <div className={wrapperClass}>
+      <div className={`flex items-center gap-4 w-full ${eco && displayToken ? 'mb-0' : ''}`}>
+        <div className={iconWrapperClass}>
           {getIcon()}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-medium truncate">{transaction.provider_code}</p>
+          <p className="font-semibold text-sm truncate">{transaction.provider_code}</p>
           {transaction.customer_name && (
             <p className="text-sm truncate">{transaction.customer_name}</p>
           )}
-          <p className="text-sm text-muted-foreground truncate">{transaction.account_number}</p>
+          <p className="text-xs text-[var(--eco-muted)] truncate">{transaction.account_number}</p>
         </div>
         <div className="text-right shrink-0">
-          <p className="font-semibold">MWK {transaction.amount.toLocaleString()}</p>
-          <span
-            className={`inline-block px-2 py-0.5 text-xs rounded-full ${statusColors[transaction.status] || ""}`}
-          >
+          <p className="font-bold text-sm">MWK {transaction.amount.toLocaleString()}</p>
+          <span className={eco ? statusPillClass(transaction.status) : `inline-block px-2 py-0.5 text-xs rounded-full ${statusColors[transaction.status] || ""}`}>
             {transaction.status}
           </span>
         </div>

@@ -356,21 +356,33 @@ class ApiService {
   static final List<Map<String, dynamic>> _demoMeters = [
     {
       'meter_number': '04123456789',
-      'provider_code': 'ESCOM_PREPAID',
+      'provider_code': 'ESCOM',
       'nickname': 'Home Meter',
-      'current_balance': 125.5,
-      'average_daily_usage': 12.3,
-      'last_reading': DateTime.now().subtract(const Duration(hours: 1)).toIso8601String(),
-      'status': 'normal',
+      'balance_units': 54.0,
+      'effective_balance_units': 54.0,
+      'balance_source': 'estimated',
+      'balance_estimate': {
+        'estimated_balance_units': 54.0,
+        'needs_recharge': false,
+        'estimated_days_remaining': 6,
+        'days_since_check_in': 12,
+        'avg_daily_usage': 8.0,
+      },
     },
     {
       'meter_number': '12345678',
-      'provider_code': 'WATERBOARD_PREPAID',
+      'provider_code': 'LWB',
       'nickname': 'Office Water',
-      'current_balance': 45.2,
-      'average_daily_usage': 5.1,
-      'last_reading': DateTime.now().subtract(const Duration(hours: 3)).toIso8601String(),
-      'status': 'low_balance',
+      'balance_units': 1.8,
+      'effective_balance_units': 1.8,
+      'balance_source': 'estimated',
+      'balance_estimate': {
+        'estimated_balance_units': 1.8,
+        'needs_recharge': true,
+        'estimated_days_remaining': 1,
+        'days_since_check_in': 5,
+        'avg_daily_usage': 1.5,
+      },
     },
   ];
   
@@ -414,6 +426,36 @@ class ApiService {
   };
 
   // ========== AUTHENTICATION ==========
+
+  static Future<Map<String, dynamic>> _devFallbackLogin(String identifier, String pin) async {
+    if (!_useLocal || offlineMode) return {'success': false};
+    if (DemoCredentials.matchesAdmin(identifier, pin)) {
+      final user = User.fromJson(_demoAdminUser);
+      await _saveAuth('demo_admin_token_${DateTime.now().millisecondsSinceEpoch}', user);
+      return {'success': true, 'user': user, 'offline_fallback': true};
+    }
+    if (DemoCredentials.matchesTestUser(identifier, pin)) {
+      final user = User.fromJson(_demoUser);
+      await _saveAuth('demo_token_${DateTime.now().millisecondsSinceEpoch}', user);
+      return {'success': true, 'user': user, 'offline_fallback': true};
+    }
+    return {'success': false};
+  }
+
+  static Future<http.Response> _postJson(
+    Uri uri,
+    Map<String, dynamic> body, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    return http
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json', 'Connection': 'close'},
+          body: jsonEncode(body),
+        )
+        .timeout(timeout);
+  }
+
   static Future<Map<String, dynamic>> login(String identifier, String pin) async {
     // OFFLINE MODE: Accept demo credentials
     if (offlineMode) {
@@ -435,33 +477,68 @@ class ApiService {
     }
     
     try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/auth/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'identifier': identifier, 'pin': pin}),
-      ).timeout(const Duration(seconds: 30));
-      
-      final data = jsonDecode(response.body);
+      http.Response response;
+      try {
+        response = await _postJson(
+          Uri.parse('$baseUrl/auth/login'),
+          {'identifier': identifier, 'pin': pin},
+        );
+      } catch (_) {
+        // One quick retry — helps when the server drops a keep-alive connection.
+        response = await _postJson(
+          Uri.parse('$baseUrl/auth/login'),
+          {'identifier': identifier, 'pin': pin},
+          timeout: const Duration(seconds: 20),
+        );
+      }
+
+      if (response.body.isEmpty) {
+        final fallback = await _devFallbackLogin(identifier, pin);
+        if (fallback['success'] == true) return fallback;
+        return {
+          'success': false,
+          'error': 'Server returned an empty response. Check that the backend is running at $baseUrl',
+        };
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        final fallback = await _devFallbackLogin(identifier, pin);
+        if (fallback['success'] == true) return fallback;
+        return {
+          'success': false,
+          'error': 'Invalid response from server.',
+        };
+      }
+      final data = decoded;
       
       if (response.statusCode == 200 && data['access_token'] != null) {
-        final user = User.fromJson(data['user']);
-        await _saveAuth(data['access_token'], user);
+        final userJson = data['user'];
+        if (userJson is! Map<String, dynamic>) {
+          return {
+            'success': false,
+            'error': 'Login response missing user profile.',
+          };
+        }
+        final user = User.fromJson(userJson);
+        await _saveAuth(data['access_token'] as String, user);
         return {'success': true, 'user': user};
       }
       
       return {
         'success': false,
-        'error': _responseErrorDetail(data) ?? 'Login failed',
+        'error': _responseErrorDetail(data) ?? 'Login failed (${response.statusCode})',
       };
     } catch (e) {
+      final fallback = await _devFallbackLogin(identifier, pin);
+      if (fallback['success'] == true) return fallback;
       return {
         'success': false,
         'error':
-            'Cannot reach $baseUrl — is the backend running on your Mac?\n'
-            'Start: cd backend && source .venv/bin/activate && '
-            'uvicorn server:app --reload --host 0.0.0.0 --port 8001\n'
-            'Physical iPhone: run ./scripts/sync-local-ip.sh then restart the app.\n'
-            '($e)',
+            'Cannot reach $baseUrl\n'
+            '• Start backend: cd backend && uvicorn server:app --reload --host 0.0.0.0 --port 8001\n'
+            '• Physical iPhone: run flutter/scripts/sync-local-ip.sh then fully restart the app\n'
+            '• Same Wi‑Fi as your Mac (current IP: $_localPcIp)',
       };
     }
   }
@@ -977,7 +1054,7 @@ class ApiService {
       final response = await http
           .get(
             Uri.parse(
-              '$baseUrl/transactions/status/$transactionId?sync=true',
+              '$baseUrl/transactions/status/$transactionId?sync=true&quick=true',
             ),
             headers: _headers,
           )
@@ -1001,7 +1078,7 @@ class ApiService {
       final response = await http
           .get(
             Uri.parse(
-              '$baseUrl/transactions/status/ref/${Uri.encodeComponent(txRef)}?sync=true',
+              '$baseUrl/transactions/status/ref/${Uri.encodeComponent(txRef)}?sync=true&quick=true',
             ),
             headers: _headers,
           )
@@ -1275,8 +1352,132 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> physicalMeterCheckIn(
+    String meterNumber,
+    String providerCode,
+    double currentBalance, {
+    String? checkInDate,
+    bool useLiveBalance = false,
+    bool linkLive = true,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'success': true,
+        'estimate': {
+          'estimated_balance_units': currentBalance,
+          'needs_recharge': currentBalance <= 15,
+          'days_since_check_in': 0,
+        },
+      };
+    }
+
+    try {
+      final params = <String, String>{
+        'provider_code': providerCode,
+        'current_balance': currentBalance.toString(),
+        'use_live_balance': useLiveBalance.toString(),
+        'link_live': linkLive.toString(),
+      };
+      if (checkInDate != null && checkInDate.isNotEmpty) {
+        params['check_in_date'] = checkInDate;
+      }
+      final uri = Uri.parse('$baseUrl/monitoring/meters/$meterNumber/check-in')
+          .replace(queryParameters: params);
+      final response = await http.post(
+        uri,
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic>) {
+        return {
+          'success': false,
+          'message': _responseErrorDetail(body) ?? response.body,
+        };
+      }
+      return {'success': false, 'message': response.body};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getMeterBalanceEstimate(
+    String meterNumber,
+    String providerCode, {
+    double? avgDailyUsage,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {
+        'success': true,
+        'estimate': {
+          'estimated_balance_units': 54.0,
+          'days_since_check_in': 12,
+          'needs_recharge': false,
+          'avg_daily_usage': 8.0,
+        },
+      };
+    }
+
+    try {
+      final params = <String, String>{'provider_code': providerCode};
+      if (avgDailyUsage != null) {
+        params['avg_daily_usage'] = avgDailyUsage.toString();
+      }
+      final uri = Uri.parse('$baseUrl/monitoring/meters/$meterNumber/estimate')
+          .replace(queryParameters: params);
+      final response = await http.get(
+        uri,
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {'success': false};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getCheckInPrefill(
+    String meterNumber,
+    String providerCode,
+  ) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {
+        'success': true,
+        'supports_live_sync': true,
+        'paychangu_available': true,
+        'paychangu_balance_units': 54.0,
+        'customer_name': 'Demo Customer',
+      };
+    }
+
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/monitoring/meters/$meterNumber/check-in/prefill',
+      ).replace(queryParameters: {'provider_code': providerCode});
+      final response = await http.get(
+        uri,
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 60));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      return {'success': false, 'paychangu_available': false};
+    } catch (e) {
+      return {'success': false, 'paychangu_available': false, 'error': e.toString()};
+    }
+  }
+
   static Future<Map<String, dynamic>> createMeterAlert(String meterNumber, String alertType, double threshold) async {
-    // OFFLINE MODE: Simulate alert creation
     if (offlineMode) {
       await Future.delayed(const Duration(milliseconds: 300));
       return {'success': true, 'message': 'Alert created successfully'};
@@ -1386,14 +1587,221 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> createChequeRequest(String orgId, Map<String, dynamic> data) async {
+    return createOrganizationPayment(orgId, data, paymentMethod: 'cheque');
+  }
+
+  static Future<Map<String, dynamic>> createOrganizationPayment(
+    String orgId,
+    Map<String, dynamic> data, {
+    required String paymentMethod,
+  }) async {
     try {
+      final body = Map<String, dynamic>.from(data);
+      body['payment_method'] = paymentMethod;
+
       final response = await http.post(
-        Uri.parse('$baseUrl/organizations/$orgId/cheque-request'),
+        Uri.parse('$baseUrl/organizations/$orgId/payments'),
         headers: await _authHeaders,
-        body: jsonEncode(data),
-      ).timeout(const Duration(seconds: 30));
-      
-      return jsonDecode(response.body);
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 60));
+
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map && decoded['transaction'] is Map) {
+          return {
+            ...Map<String, dynamic>.from(decoded),
+            'success': decoded['success'] ?? true,
+            'transaction': Transaction.fromJson(
+              Map<String, dynamic>.from(decoded['transaction'] as Map),
+            ),
+          };
+        }
+        return {
+          ...Map<String, dynamic>.from(decoded as Map),
+          'success': (decoded as Map)['success'] ?? true,
+        };
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(decoded),
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  // ========== LANDLORD & TENANT ==========
+
+  static Future<Map<String, dynamic>> getLandlordProperties() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'owned': [
+          {
+            'id': 'prop_demo_1',
+            'name': 'Airbnb Block A',
+            'address': 'Area 47, Lilongwe',
+            'district': 'Lilongwe',
+            'units': [
+              {
+                'id': 'unit_demo_1',
+                'unit_name': 'Unit 1',
+                'meter_number': '12345678901',
+                'provider_code': 'ESCOM',
+                'tenant': null,
+              },
+              {
+                'id': 'unit_demo_2',
+                'unit_name': 'Unit 2',
+                'meter_number': '12345678902',
+                'provider_code': 'ESCOM',
+                'tenant': {'name': 'Guest Tenant'},
+              },
+            ],
+          },
+        ],
+        'rented': [],
+        'tenant_assignments': [],
+      };
+    }
+
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/landlord/properties'),
+            headers: await _authHeaders,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {'owned': [], 'rented': [], 'tenant_assignments': []};
+    } catch (e) {
+      return {'owned': [], 'rented': [], 'tenant_assignments': []};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getLandlordPayableUnits() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return [
+        {
+          'unit_id': 'unit_demo_1',
+          'unit_name': 'Unit 1',
+          'meter_number': '12345678901',
+          'provider_code': 'ESCOM',
+          'property_id': 'prop_demo_1',
+          'property_name': 'Airbnb Block A',
+        },
+        {
+          'unit_id': 'unit_demo_2',
+          'unit_name': 'Unit 2',
+          'meter_number': '12345678902',
+          'provider_code': 'ESCOM',
+          'property_id': 'prop_demo_1',
+          'property_name': 'Airbnb Block A',
+        },
+      ];
+    }
+
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/landlord/units'),
+            headers: await _authHeaders,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+        return List<Map<String, dynamic>>.from(data['units'] ?? []);
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> createLandlordProperty(
+    Map<String, dynamic> data,
+  ) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {'success': true, 'property': {'id': 'prop_demo_new', ...data}};
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/landlord/properties'),
+            headers: await _authHeaders,
+            body: jsonEncode(data),
+          )
+          .timeout(const Duration(seconds: 30));
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> addLandlordUnit(
+    String propertyId,
+    Map<String, dynamic> data,
+  ) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {'success': true};
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/landlord/properties/$propertyId/units'),
+            headers: await _authHeaders,
+            body: jsonEncode(data),
+          )
+          .timeout(const Duration(seconds: 30));
+      return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createLandlordPayment(
+    Map<String, dynamic> data, {
+    required String paymentMethod,
+  }) async {
+    try {
+      final body = Map<String, dynamic>.from(data);
+      body['payment_method'] = paymentMethod;
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/landlord/payments'),
+            headers: await _authHeaders,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 60));
+
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (decoded is Map && decoded['transaction'] is Map) {
+          return {
+            ...Map<String, dynamic>.from(decoded),
+            'success': decoded['success'] ?? true,
+            'transaction': Transaction.fromJson(
+              Map<String, dynamic>.from(decoded['transaction'] as Map),
+            ),
+          };
+        }
+        return {
+          ...Map<String, dynamic>.from(decoded as Map),
+          'success': (decoded as Map)['success'] ?? true,
+        };
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(decoded),
+      };
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }
@@ -1517,6 +1925,78 @@ class ApiService {
       return {
         'success': false,
         'error': _responseErrorDetail(data) ?? 'Credit request failed',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: $e'};
+    }
+  }
+
+  // ========== COMMUNITY / SERVICE REQUESTS ==========
+  static Future<List<Map<String, dynamic>>> getMyCommunityReports() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {
+          'id': 'demo_report_1',
+          'report_type': 'outage',
+          'provider_code': 'ESCOM',
+          'title': 'Power outage in Area 47',
+          'area': 'Area 47, Lilongwe',
+          'status': 'submitted',
+          'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+        },
+      ];
+    }
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/community/reports/mine'),
+            headers: await _authHeaders,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(jsonDecode(response.body) as List);
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> createCommunityReport({
+    required String reportType,
+    required String providerCode,
+    required String title,
+    String description = '',
+    String area = '',
+    String district = '',
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {'success': true};
+    }
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/community/reports'),
+            headers: await _authHeaders,
+            body: jsonEncode({
+              'report_type': reportType,
+              'provider_code': providerCode,
+              'title': title,
+              'description': description,
+              'area': area,
+              'district': district,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 200) {
+        return {'success': true, ...data};
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Failed to submit request',
       };
     } catch (e) {
       return {'success': false, 'error': 'Connection error: $e'};

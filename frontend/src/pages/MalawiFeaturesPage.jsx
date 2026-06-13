@@ -6,7 +6,7 @@ import axios from "axios";
 import { API_URL } from "../config";
 import {
   Bell, Users, AlertCircle, MapPin, Home, Plus, X, Loader2,
-  Calendar, Droplets, Zap, CheckCircle, ThumbsUp, Building2
+  Calendar, Droplets, Zap, CheckCircle, ThumbsUp, Building2, CreditCard, Wallet
 } from "lucide-react";
 
 const api = axios.create({ baseURL: API_URL });
@@ -81,6 +81,9 @@ export default function MalawiFeaturesPage() {
   const [showAddUnit, setShowAddUnit] = useState(false);
   const [showInviteTenant, setShowInviteTenant] = useState(false);
   const [showAddBill, setShowAddBill] = useState(false);
+  const [payableUnits, setPayableUnits] = useState([]);
+  const [selectedUnitsForPayment, setSelectedUnitsForPayment] = useState([]);
+  const [showLandlordPayment, setShowLandlordPayment] = useState(false);
 
   useEffect(() => {
     const tab = searchParams.get("tab");
@@ -118,12 +121,14 @@ export default function MalawiFeaturesPage() {
         const res = await api.get("/community/reports").catch(() => ({ data: [] }));
         setReports(res.data || []);
       } else if (tab === "landlord") {
-        const [p, b] = await Promise.all([
+        const [p, b, u] = await Promise.all([
           api.get("/landlord/properties").catch(() => ({ data: { owned: [], rented: [] } })),
           api.get("/landlord/bills").catch(() => ({ data: { as_landlord: [], as_tenant: [] } })),
+          api.get("/landlord/units").catch(() => ({ data: { units: [] } })),
         ]);
         setProperties(p.data || { owned: [], rented: [] });
         setBills(b.data || { as_landlord: [], as_tenant: [] });
+        setPayableUnits(u.data?.units || []);
       }
     } finally {
       setLoading(false);
@@ -274,6 +279,66 @@ export default function MalawiFeaturesPage() {
       fetchTabData("landlord");
     } catch (e) {
       toast.error(e.response?.data?.detail || "Failed to create bill");
+    }
+  };
+
+  const toggleUnitForPayment = (unit) => {
+    setSelectedUnitsForPayment((prev) => {
+      const exists = prev.find((u) => u.unit_id === unit.unit_id);
+      if (exists) return prev.filter((u) => u.unit_id !== unit.unit_id);
+      return [...prev, { ...unit, paymentAmount: 0 }];
+    });
+  };
+
+  const updateUnitPaymentAmount = (unitId, amount) => {
+    setSelectedUnitsForPayment((prev) =>
+      prev.map((u) => (u.unit_id === unitId ? { ...u, paymentAmount: parseFloat(amount) || 0 } : u))
+    );
+  };
+
+  const totalLandlordPayment = selectedUnitsForPayment.reduce(
+    (sum, u) => sum + (u.paymentAmount || 0),
+    0
+  );
+
+  const submitLandlordPayment = async (paymentMethod) => {
+    try {
+      const meters = selectedUnitsForPayment.map((u) => ({
+        unit_id: u.unit_id,
+        amount: u.paymentAmount || 0,
+      }));
+      const response = await api.post("/landlord/payments", {
+        meters,
+        payment_method: paymentMethod,
+      });
+
+      if (paymentMethod === "paychangu") {
+        const tx = response.data.transaction;
+        if (tx?.id) {
+          const payRes = await api.post(`/payments/initiate?transaction_id=${tx.id}`);
+          const checkoutUrl = payRes.data.payment_url;
+          if (checkoutUrl) {
+            window.location.href = checkoutUrl;
+            return;
+          }
+        }
+        toast.error("Could not start PayChangu checkout");
+        return;
+      }
+
+      if (paymentMethod === "wallet") {
+        toast.success(`Wallet payment complete — ${response.data.tokens?.length || 0} tokens issued`);
+      }
+
+      setShowLandlordPayment(false);
+      setSelectedUnitsForPayment([]);
+      fetchTabData("landlord");
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      const message = typeof detail === "string"
+        ? detail
+        : detail?.message || "Payment failed";
+      toast.error(message);
     }
   };
 
@@ -504,12 +569,63 @@ export default function MalawiFeaturesPage() {
       {/* Landlord */}
       {activeTab === "landlord" && (
         <div className="space-y-4">
-          <div className="flex justify-between items-center">
+          <div className="flex justify-between items-center flex-wrap gap-2">
             <h2 className="font-semibold flex items-center gap-2"><Building2 className="w-5 h-5 text-purple-500" /> Landlord & Tenant</h2>
-            <button onClick={() => setShowAddProperty(true)} className="flex items-center gap-1 px-3 py-1 bg-emerald-500 text-white rounded-lg text-sm">
-              <Plus className="w-4 h-4" /> Add Property
-            </button>
+            <div className="flex gap-2 flex-wrap">
+              {selectedUnitsForPayment.length > 0 && (
+                <button
+                  onClick={() => setShowLandlordPayment(true)}
+                  className="flex items-center gap-1 px-3 py-1 bg-blue-500 text-white rounded-lg text-sm"
+                >
+                  <CreditCard className="w-4 h-4" /> Pay Selected ({selectedUnitsForPayment.length})
+                </button>
+              )}
+              <button onClick={() => setShowAddProperty(true)} className="flex items-center gap-1 px-3 py-1 bg-emerald-500 text-white rounded-lg text-sm">
+                <Plus className="w-4 h-4" /> Add Property
+              </button>
+            </div>
           </div>
+
+          {payableUnits.length > 0 && (
+            <div className="bg-card border border-border/50 rounded-xl p-4">
+              <h3 className="font-semibold mb-1">Pay Multiple Units</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                Select Airbnb or rental units and pay all utility bills in one checkout — no more one-by-one payments.
+              </p>
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {payableUnits.map((unit) => {
+                  const isSelected = selectedUnitsForPayment.find((u) => u.unit_id === unit.unit_id);
+                  const isElectricity = unit.provider_code === "ESCOM";
+                  return (
+                    <div
+                      key={unit.unit_id}
+                      className={`flex items-center justify-between p-3 rounded-lg border transition-all ${
+                        isSelected ? "border-blue-500 bg-blue-500/10" : "border-border/50 hover:bg-muted/50"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={!!isSelected}
+                          onChange={() => toggleUnitForPayment(unit)}
+                          className="w-4 h-4 rounded shrink-0"
+                        />
+                        <div className={`p-2 rounded-lg shrink-0 ${isElectricity ? "bg-yellow-500/10" : "bg-blue-500/10"}`}>
+                          {isElectricity ? <Zap className="w-4 h-4 text-yellow-500" /> : <Droplets className="w-4 h-4 text-blue-500" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium text-sm truncate">{unit.unit_name} · {unit.meter_number}</p>
+                          <p className="text-xs text-muted-foreground truncate">{unit.property_name}{unit.tenant ? ` — ${unit.tenant.name}` : " — vacant"}</p>
+                        </div>
+                      </div>
+                      <span className="text-xs text-muted-foreground shrink-0 ml-2">{unit.provider_code}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {properties.owned?.length === 0 && properties.rented?.length === 0 ? (
             <div className="bg-card border border-border/50 rounded-xl p-8 text-center">
               <Home className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
@@ -691,6 +807,58 @@ export default function MalawiFeaturesPage() {
             </select>
             <input type="date" value={billForm.due_date} onChange={(e) => setBillForm({ ...billForm, due_date: e.target.value })} className="input-field w-full" />
             <button onClick={createBill} className="w-full py-2 bg-emerald-500 text-white rounded-lg">Send Bill</button>
+          </div>
+        </Modal>
+      )}
+
+      {showLandlordPayment && (
+        <Modal title="Pay rental utilities" onClose={() => setShowLandlordPayment(false)}>
+          <p className="text-sm text-muted-foreground mb-4">
+            {selectedUnitsForPayment.length} units · Total MWK {totalLandlordPayment.toLocaleString()} (+ 4% platform fee at checkout)
+          </p>
+          <div className="space-y-2 max-h-56 overflow-y-auto mb-4">
+            {selectedUnitsForPayment.map((unit) => (
+              <div key={unit.unit_id} className="flex items-center justify-between p-2 bg-muted/30 rounded-lg gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium truncate">{unit.unit_name}</p>
+                  <p className="text-xs text-muted-foreground truncate">{unit.property_name} · {unit.meter_number}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-sm">MWK</span>
+                  <input
+                    type="number"
+                    value={unit.paymentAmount || ""}
+                    onChange={(e) => updateUnitPaymentAmount(unit.unit_id, e.target.value)}
+                    className="w-28 p-1 bg-background border border-border/50 rounded text-right"
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-2">
+            <button
+              disabled={totalLandlordPayment === 0}
+              onClick={() => submitLandlordPayment("paychangu")}
+              className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/50 hover:bg-muted/50 disabled:opacity-50"
+            >
+              <CreditCard className="w-5 h-5 text-emerald-500" />
+              <div className="text-left">
+                <p className="font-medium">Mobile money / card</p>
+                <p className="text-xs text-muted-foreground">One PayChangu checkout for all units</p>
+              </div>
+            </button>
+            <button
+              disabled={totalLandlordPayment === 0}
+              onClick={() => submitLandlordPayment("wallet")}
+              className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/50 hover:bg-muted/50 disabled:opacity-50"
+            >
+              <Wallet className="w-5 h-5 text-emerald-500" />
+              <div className="text-left">
+                <p className="font-medium">Wallet</p>
+                <p className="text-xs text-muted-foreground">Pay instantly from your SmartPay wallet</p>
+              </div>
+            </button>
           </div>
         </Modal>
       )}

@@ -136,6 +136,48 @@ Production API (no local backend):
 
 
 ================================================================================
+OPTIONAL — WhatsApp Business bot (Twilio sandbox)
+================================================================================
+
+Full guide: backend/docs/WHATSAPP_SETUP.md
+
+  # 1) backend/.env — sandbox mode
+  TWILIO_ACCOUNT_SID=ACxxxxxxxx
+  TWILIO_AUTH_TOKEN=your_auth_token
+  TWILIO_WHATSAPP_SANDBOX=true
+  TWILIO_WHATSAPP_SANDBOX_FROM=whatsapp:+14155238886
+
+  # 2) Join sandbox from your test phone (WhatsApp → +1 415 523 8886):
+  join <your-sandbox-code>
+
+  # 3) Terminal 1 — backend (port 8001)
+  cd backend && source .venv/bin/activate && uvicorn server:app --reload --port 8001
+
+  # 4) Terminal 2 — expose webhook
+  ngrok http 8001
+
+  # 5) Twilio Console → Sandbox → When a message comes in:
+  POST https://YOUR-NGROK.ngrok-free.app/api/webhook/whatsapp/incoming
+
+  # 6) Register app user with same phone as WhatsApp test device (+265...)
+  cd backend && python3 scripts/seed_demo_users.py
+
+  # 7) Test (message sandbox number +1 415 523 8886):
+  MENU
+  PAY ESCOM 1234567890 5000    → enter PIN → PayChangu link
+
+WhatsApp status:
+  http://localhost:8001/api/whatsapp/status
+
+Payment reminders (cron / ops):
+  curl -X POST http://localhost:8001/api/whatsapp/remind-pending
+  python3 backend/scripts/send_whatsapp_reminders.py
+
+Production business line: 0994123079 (+265994123079)
+  python3 backend/scripts/register_whatsapp_sender.py
+
+
+================================================================================
 OPTIONAL — Production-like Docker (full stack)
 ================================================================================
 
@@ -163,5 +205,6 @@ More docs:
   DEPLOYMENT.md
   PRE_LAUNCH.md
   docs/PAYCHANGU_SETUP.md
+  backend/docs/WHATSAPP_SETUP.md
 
 ================================================================================

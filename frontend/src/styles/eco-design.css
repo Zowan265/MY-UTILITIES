@@ -1,0 +1,607 @@
+/* EcoCare-inspired design system — SmartPay purple gradient preserved */
+
+:root {
+  --eco-surface: #f4f6f8;
+  --eco-card: #ffffff;
+  --eco-border: #e8ecf0;
+  --eco-muted: #6b7280;
+  --eco-footer: #1a0533;
+  --brand-gradient: linear-gradient(135deg, #3b0764 0%, #5b21b6 45%, #7c3aed 100%);
+  --brand-gradient-soft: linear-gradient(135deg, rgba(59, 7, 100, 0.08) 0%, rgba(124, 58, 237, 0.06) 100%);
+  --brand-shadow: 0 8px 24px rgba(124, 58, 237, 0.22);
+}
+
+.dark {
+  --eco-surface: hsl(var(--background));
+  --eco-card: hsl(var(--card));
+  --eco-border: hsl(var(--border));
+  --eco-muted: hsl(var(--muted-foreground));
+  --eco-footer: #0f0618;
+}
+
+/* ─── Page shells ─────────────────────────────────────────────────────────── */
+
+.eco-page {
+  background: var(--eco-surface);
+  min-height: 100vh;
+}
+
+.eco-app-content {
+  background: var(--eco-surface);
+}
+
+/* ─── Typography & headers ────────────────────────────────────────────────── */
+
+.eco-split-title {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.eco-split-title .accent {
+  background: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.eco-page-header {
+  margin-bottom: 1.5rem;
+}
+
+.eco-page-header .badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.eco-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.75rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.eco-badge-muted {
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+}
+
+.eco-badge-brand {
+  background: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+}
+
+.eco-page-title {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.eco-page-desc {
+  font-size: 0.875rem;
+  color: var(--eco-muted);
+  margin-top: 0.375rem;
+  max-width: 36rem;
+}
+
+/* ─── Cards ───────────────────────────────────────────────────────────────── */
+
+.eco-card {
+  background: var(--eco-card);
+  border: 1px solid var(--eco-border);
+  border-radius: 1rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.eco-card-padded {
+  padding: 1.25rem;
+}
+
+.eco-stat-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+  padding: 1.125rem 1.25rem;
+  background: var(--eco-card);
+  border: 1px solid var(--eco-border);
+  border-radius: 0.875rem;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.eco-stat-card:hover {
+  border-color: hsl(var(--primary) / 0.25);
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.08);
+}
+
+.eco-stat-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.625rem;
+  background: hsl(var(--primary) / 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: hsl(var(--primary));
+}
+
+.eco-stat-value {
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.eco-stat-label {
+  font-size: 0.75rem;
+  color: var(--eco-muted);
+  margin-top: 0.125rem;
+}
+
+.eco-stat-trend {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: hsl(var(--primary));
+  margin-top: 0.25rem;
+}
+
+/* ─── Buttons ─────────────────────────────────────────────────────────────── */
+
+.eco-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: 0.75rem;
+  border: none;
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: white;
+  background: var(--brand-gradient);
+  box-shadow: var(--brand-shadow);
+  cursor: pointer;
+  transition: transform 0.15s, opacity 0.15s;
+}
+
+.eco-btn-primary:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.eco-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--eco-border);
+  background: var(--eco-card);
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: hsl(var(--foreground));
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.eco-btn-outline:hover {
+  border-color: hsl(var(--primary) / 0.4);
+  background: hsl(var(--primary) / 0.04);
+}
+
+/* ─── Selection cards (payment flow) ──────────────────────────────────────── */
+
+.eco-select-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  padding: 1.125rem 1.25rem;
+  background: var(--eco-card);
+  border: 2px solid var(--eco-border);
+  border-radius: 1rem;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.eco-select-card:hover {
+  border-color: hsl(var(--primary) / 0.35);
+}
+
+.eco-select-card.selected {
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.12);
+}
+
+.eco-select-card-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+  background: hsl(var(--primary) / 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: hsl(var(--primary));
+}
+
+/* ─── Stepper ─────────────────────────────────────────────────────────────── */
+
+.eco-stepper {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 0.75rem 1rem;
+  background: var(--eco-card);
+  border: 1px solid var(--eco-border);
+  border-radius: 1rem;
+  overflow-x: auto;
+}
+
+.eco-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  flex-shrink: 0;
+  min-width: 4.5rem;
+}
+
+.eco-step-label {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--eco-muted);
+  white-space: nowrap;
+}
+
+.eco-step-label.active {
+  color: hsl(var(--primary));
+}
+
+.eco-step-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--eco-border);
+  margin-top: 0.25rem;
+}
+
+.eco-step-bar.active {
+  background: var(--brand-gradient);
+}
+
+/* ─── List items (transactions) ───────────────────────────────────────────── */
+
+.eco-list-card {
+  background: var(--eco-card);
+  border: 1px solid var(--eco-border);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.eco-list-item {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--eco-border);
+  transition: background 0.15s;
+}
+
+.eco-list-item:last-child {
+  border-bottom: none;
+}
+
+.eco-list-item:hover {
+  background: hsl(var(--muted) / 0.35);
+}
+
+.eco-list-icon {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ─── Status pills ────────────────────────────────────────────────────────── */
+
+.eco-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.eco-pill-success {
+  background: hsl(160 84% 39% / 0.12);
+  color: hsl(160 84% 30%);
+}
+
+.eco-pill-pending {
+  background: hsl(var(--primary) / 0.12);
+  color: hsl(var(--primary));
+}
+
+.eco-pill-failed {
+  background: hsl(0 84% 60% / 0.12);
+  color: hsl(0 72% 45%);
+}
+
+.dark .eco-pill-success { color: hsl(160 70% 55%); }
+.dark .eco-pill-pending { color: hsl(var(--primary)); }
+.dark .eco-pill-failed { color: hsl(0 70% 60%); }
+
+/* ─── Newsletter / footer band ────────────────────────────────────────────── */
+
+.eco-newsletter {
+  background: var(--brand-gradient);
+  padding: 2.5rem 1.5rem;
+}
+
+.eco-footer-dark {
+  background: var(--eco-footer);
+  color: white;
+  padding: 3rem 1.5rem 2rem;
+}
+
+/* ─── Admin sidebar (app shell) ───────────────────────────────────────────── */
+
+.eco-sidebar {
+  background: var(--eco-card);
+  border-right: 1px solid var(--eco-border);
+}
+
+.eco-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.eco-sidebar-logo {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.75rem;
+  background: var(--brand-gradient);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  box-shadow: var(--brand-shadow);
+}
+
+.eco-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.75rem;
+  border: none;
+  background: transparent;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--eco-muted);
+  cursor: pointer;
+  transition: all 0.18s;
+  text-align: left;
+}
+
+.eco-nav-item:hover {
+  background: hsl(var(--muted) / 0.5);
+  color: hsl(var(--foreground));
+}
+
+.eco-nav-item.active {
+  background: var(--brand-gradient);
+  color: white;
+  font-weight: 600;
+  box-shadow: var(--brand-shadow);
+}
+
+.eco-nav-item.active svg {
+  color: white;
+}
+
+.eco-topbar {
+  background: var(--eco-card);
+  border-bottom: 1px solid var(--eco-border);
+}
+
+.eco-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: hsl(var(--muted) / 0.5);
+  border: 1px solid var(--eco-border);
+  border-radius: 9999px;
+  max-width: 28rem;
+  flex: 1;
+}
+
+.eco-search input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  font-size: 0.875rem;
+  outline: none;
+  color: hsl(var(--foreground));
+}
+
+.eco-search input::placeholder {
+  color: var(--eco-muted);
+}
+
+/* ─── Settings tiles ──────────────────────────────────────────────────────── */
+
+.eco-settings-section {
+  margin-bottom: 1.5rem;
+}
+
+.eco-settings-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--eco-muted);
+  padding: 0 0.25rem 0.5rem;
+}
+
+.eco-settings-tile {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem 1.125rem;
+  width: 100%;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--eco-border);
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  transition: background 0.15s;
+}
+
+.eco-settings-tile:last-child {
+  border-bottom: none;
+}
+
+.eco-settings-tile:hover {
+  background: hsl(var(--muted) / 0.35);
+}
+
+.eco-settings-icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.5rem;
+  background: hsl(var(--primary) / 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+
+/* ─── Hero gradient panel ─────────────────────────────────────────────────── */
+
+.eco-hero-panel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  padding: 1.5rem;
+  color: white;
+  background: var(--brand-gradient);
+  box-shadow: var(--brand-shadow);
+}
+
+.eco-hero-panel::before {
+  content: '';
+  position: absolute;
+  width: 160px;
+  height: 160px;
+  top: -50px;
+  right: -40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.eco-glass-stat {
+  padding: 0.875rem 1rem;
+  border-radius: 0.875rem;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(8px);
+}
+
+/* ─── Mini stat row (impact bar) ──────────────────────────────────────────── */
+
+.eco-impact-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+}
+
+.eco-impact-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.75rem 1rem;
+  background: var(--eco-card);
+  border: 1px solid var(--eco-border);
+  border-radius: 0.875rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--eco-muted);
+}
+
+.eco-impact-chip svg {
+  color: hsl(var(--primary));
+  flex-shrink: 0;
+}
+
+/* ─── Input fields ────────────────────────────────────────────────────────── */
+
+.eco-input {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  background: var(--eco-card);
+  border: 1px solid var(--eco-border);
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  color: hsl(var(--foreground));
+}
+
+.eco-input:focus {
+  outline: none;
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.12);
+}
+
+/* ─── Segment tabs ────────────────────────────────────────────────────────── */
+
+.eco-segments {
+  display: flex;
+  gap: 0;
+  padding: 0.25rem;
+  background: hsl(var(--muted) / 0.6);
+  border-radius: 0.75rem;
+  border: 1px solid var(--eco-border);
+}
+
+.eco-segment-btn {
+  flex: 1;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  border: none;
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--eco-muted);
+  cursor: pointer;
+  transition: all 0.18s;
+  white-space: nowrap;
+}
+
+.eco-segment-btn.active {
+  background: var(--eco-card);
+  color: hsl(var(--primary));
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}

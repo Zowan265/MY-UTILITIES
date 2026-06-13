@@ -8,7 +8,12 @@ from fastapi import APIRouter, HTTPException, Depends
 
 from models.schemas import (
     LandlordPropertyCreate, LandlordUnitCreate,
-    TenantInviteCreate, TenantBillCreate
+    TenantInviteCreate, TenantBillCreate, CreateLandlordPayment,
+)
+from services.landlord_payment_service import (
+    LANDLORD_PAYMENT_METHODS,
+    create_paychangu_bulk_payment,
+    create_wallet_bulk_payment,
 )
 from utils.database import db
 from utils.auth import get_current_user
@@ -203,3 +208,62 @@ async def list_bills(current_user: dict = Depends(get_current_user)):
     ).sort("created_at", -1).to_list(50)
 
     return {"as_landlord": as_landlord, "as_tenant": as_tenant}
+
+
+@router.get("/units")
+async def list_payable_units(current_user: dict = Depends(get_current_user)):
+    """All rental units with meters, flattened for bulk payment selection."""
+    props = await db.landlord_properties.find(
+        {"landlord_id": current_user["id"], "is_active": True},
+        {"_id": 0},
+    ).to_list(100)
+
+    units = []
+    for prop in props:
+        for unit in prop.get("units", []):
+            meter_number = (unit.get("meter_number") or "").strip()
+            if not meter_number:
+                continue
+            units.append(
+                {
+                    "unit_id": unit["id"],
+                    "unit_name": unit.get("unit_name", ""),
+                    "meter_number": meter_number,
+                    "provider_code": unit.get("provider_code", "ESCOM"),
+                    "property_id": prop["id"],
+                    "property_name": prop["name"],
+                    "property_address": prop.get("address"),
+                    "tenant": unit.get("tenant"),
+                }
+            )
+    return {"units": units, "count": len(units)}
+
+
+@router.post("/payments")
+async def create_landlord_payment(
+    request: CreateLandlordPayment,
+    current_user: dict = Depends(get_current_user),
+):
+    """Pay utilities for multiple rental units in one checkout."""
+    method = (request.payment_method or "paychangu").lower()
+    if method not in LANDLORD_PAYMENT_METHODS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid payment method. Choose one of: {', '.join(sorted(LANDLORD_PAYMENT_METHODS))}",
+        )
+
+    items = [m.model_dump() for m in request.meters]
+
+    if method == "wallet":
+        return await create_wallet_bulk_payment(
+            current_user["id"],
+            items,
+            current_user["id"],
+            customer_name=current_user.get("full_name"),
+        )
+
+    return await create_paychangu_bulk_payment(
+        current_user["id"],
+        items,
+        current_user["id"],
+    )

@@ -25,17 +25,31 @@ class AppUnlockService {
       _unlockToken = null;
     }
     try {
-      final res = await http.get(Uri.parse('${ApiService.baseUrl}/app/status'));
+      final headers = <String, String>{};
+      final stored = await _storage.read(key: _tokenKey);
+      if (stored != null && stored.isNotEmpty) {
+        headers['X-App-Unlock-Token'] = stored;
+      }
+      final res = await http
+          .get(
+            Uri.parse('${ApiService.baseUrl}/app/status'),
+            headers: headers,
+          )
+          .timeout(const Duration(seconds: 8));
       if (res.statusCode == 200) {
         final data = json.decode(res.body) as Map<String, dynamic>;
         _guardEnabled = data['requires_unlock'] == true;
         if (!_guardEnabled) {
           _unlockToken = 'disabled';
+        } else if (data['admin_unlocked'] == true && _unlockToken == null) {
+          // Valid token was sent with the status request.
+          _unlockToken = await _storage.read(key: _tokenKey);
         }
       }
     } catch (_) {
+      // Backend unreachable — do not block the unlock UI locally.
+      // Admin APIs will still enforce guard on the server when enabled.
       _guardEnabled = false;
-      _unlockToken ??= 'offline';
     }
   }
 

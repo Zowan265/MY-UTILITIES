@@ -3,8 +3,8 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../utils/theme.dart';
 import '../widgets/app_brand_logo.dart';
-import 'login_screen.dart';
 import 'main_screen.dart';
+import 'welcome_landing_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -58,7 +58,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       context,
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) =>
-            authProvider.isLoggedIn ? const MainScreen() : const LoginScreen(),
+            authProvider.isLoggedIn ? const MainScreen() : const WelcomeLandingScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },

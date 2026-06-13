@@ -5,7 +5,7 @@ class ApiConfig {
   static const bool useLocalBackend = true;
 
   /// Mac Wi‑Fi IP for physical iPhone (run: ./scripts/sync-local-ip.sh)
-  static const String localPcIp = '10.239.19.54';
+  static const String localPcIp = '192.168.1.188';
 
   /// Optional Cloudflare tunnel base URL (e.g. https://xyz.trycloudflare.com).
   /// When set (and [useLocalBackend] is true) the app reaches the local backend

@@ -15,6 +15,9 @@ from utils.meter_monitoring import (
     sync_live_meter_reading,
     sync_all_live_meters_for_user,
     enrich_meters_with_live_sync,
+    compute_meter_balance_estimate,
+    record_physical_check_in,
+    get_check_in_live_prefill,
 )
 
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
@@ -227,8 +230,12 @@ async def get_monitoring_dashboard(
         current_user["id"],
         list(unique_meters.values()),
     )
-    total_balance = sum(m.get("balance_units", 0) or 0 for m in meter_list)
-    low_balance_count = len([m for m in meter_list if (m.get("balance_units", 0) or 0) < 50])
+    total_balance = sum(m.get("effective_balance_units", 0) or 0 for m in meter_list)
+    low_balance_count = len([
+        m for m in meter_list
+        if (m.get("balance_estimate") or {}).get("needs_recharge")
+        or (m.get("effective_balance_units", 0) or 0) < 50
+    ])
     live_meter_count = sum(
         1 for m in meter_list if (m.get("live_sync") or {}).get("has_live_balance")
     )
@@ -244,3 +251,68 @@ async def get_monitoring_dashboard(
             "live_sync_meters": live_meter_count,
         }
     }
+
+
+@router.get("/meters/{meter_number}/estimate")
+async def get_meter_balance_estimate(
+    meter_number: str,
+    provider_code: str,
+    avg_daily_usage: Optional[float] = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """Live estimated prepaid balance between physical meter check-ins."""
+    estimate = await compute_meter_balance_estimate(
+        current_user["id"],
+        meter_number,
+        provider_code,
+        avg_daily_usage=avg_daily_usage,
+    )
+    return {"success": True, "estimate": estimate}
+
+
+@router.get("/meters/{meter_number}/check-in/prefill")
+async def get_meter_check_in_prefill(
+    meter_number: str,
+    provider_code: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Fetch PayChangu live balance to prefill the physical check-in form."""
+    prefill = await get_check_in_live_prefill(
+        current_user["id"],
+        meter_number,
+        provider_code,
+    )
+    return {"success": True, **prefill}
+
+
+@router.post("/meters/{meter_number}/check-in")
+async def physical_meter_check_in(
+    meter_number: str,
+    provider_code: str,
+    current_balance: float,
+    check_in_date: Optional[str] = None,
+    use_live_balance: bool = False,
+    link_live: bool = True,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Record a verified on-meter balance (physical check-in).
+    Resets the estimation baseline and links with PayChangu live data when available.
+    """
+    if current_balance < 0:
+        raise HTTPException(status_code=400, detail="Balance cannot be negative")
+
+    try:
+        result = await record_physical_check_in(
+            current_user["id"],
+            meter_number,
+            provider_code,
+            current_balance,
+            check_in_date=check_in_date,
+            use_live_balance=use_live_balance,
+            link_live=link_live,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {"success": True, **result}

@@ -108,6 +108,40 @@ PAYCHANGU_WEBHOOK_URL = f"{BACKEND_URL}/api/webhook/paychangu"
 # Demo Mode — explicit only
 DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
 
+# Twilio / WhatsApp Business
+TWILIO_ACCOUNT_SID = os.environ.get('TWILIO_ACCOUNT_SID', '').strip() or None
+TWILIO_AUTH_TOKEN = os.environ.get('TWILIO_AUTH_TOKEN', '').strip() or None
+_whatsapp_number_raw = os.environ.get(
+    'WHATSAPP_BUSINESS_NUMBER',
+    os.environ.get('TWILIO_WHATSAPP_NUMBER', '0994123079'),
+).strip()
+if _whatsapp_number_raw.lower().startswith('whatsapp:'):
+    _whatsapp_number_raw = _whatsapp_number_raw.split(':', 1)[1]
+_whatsapp_e164 = _whatsapp_number_raw.replace(' ', '').replace('-', '')
+if _whatsapp_e164 and not _whatsapp_e164.startswith('+'):
+    _whatsapp_e164 = '+265' + _whatsapp_e164.lstrip('0')
+TWILIO_WHATSAPP_FROM = (
+    os.environ.get('TWILIO_WHATSAPP_FROM', '').strip()
+    or (f'whatsapp:{_whatsapp_e164}' if _whatsapp_e164 else None)
+)
+WHATSAPP_BUSINESS_NUMBER = _whatsapp_e164
+TWILIO_WHATSAPP_WABA_ID = os.environ.get('TWILIO_WHATSAPP_WABA_ID', '').strip() or None
+TWILIO_WHATSAPP_SANDBOX = os.environ.get('TWILIO_WHATSAPP_SANDBOX', 'false').lower() == 'true'
+TWILIO_WHATSAPP_SANDBOX_FROM = os.environ.get(
+    'TWILIO_WHATSAPP_SANDBOX_FROM', 'whatsapp:+14155238886'
+).strip()
+if TWILIO_WHATSAPP_SANDBOX:
+    TWILIO_WHATSAPP_FROM = TWILIO_WHATSAPP_SANDBOX_FROM
+
+# Approved WhatsApp Content templates (ContentSid from Twilio Console)
+TWILIO_WHATSAPP_TEMPLATE_TOKEN = os.environ.get('TWILIO_WHATSAPP_TEMPLATE_TOKEN', '').strip() or None
+TWILIO_WHATSAPP_TEMPLATE_REMINDER = os.environ.get('TWILIO_WHATSAPP_TEMPLATE_REMINDER', '').strip() or None
+TWILIO_WHATSAPP_TEMPLATE_FAILED = os.environ.get('TWILIO_WHATSAPP_TEMPLATE_FAILED', '').strip() or None
+
+WHATSAPP_PIN_REQUIRED = os.environ.get('WHATSAPP_PIN_REQUIRED', 'true').lower() == 'true'
+WHATSAPP_PIN_MAX_ATTEMPTS = int(os.environ.get('WHATSAPP_PIN_MAX_ATTEMPTS', '3'))
+WHATSAPP_SERVICE_WINDOW_HOURS = int(os.environ.get('WHATSAPP_SERVICE_WINDOW_HOURS', '24'))
+
 # Email Configuration
 SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
 SMTP_PORT = int(os.environ.get('SMTP_PORT', '587'))
@@ -144,6 +178,10 @@ def is_smtp_configured() -> bool:
     return bool(SMTP_USER and SMTP_PASSWORD)
 
 
+def is_twilio_configured() -> bool:
+    return bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN)
+
+
 def integration_status() -> dict:
     return {
         "paychangu": is_paychangu_configured(),
@@ -152,6 +190,16 @@ def integration_status() -> dict:
         "paychangu_webhook_secret_set": bool(PAYCHANGU_WEBHOOK_SECRET),
         "paychangu_webhook_url": PAYCHANGU_WEBHOOK_URL,
         "smtp": is_smtp_configured(),
+        "twilio": is_twilio_configured(),
+        "whatsapp_number": WHATSAPP_BUSINESS_NUMBER,
+        "whatsapp_sandbox": TWILIO_WHATSAPP_SANDBOX,
+        "whatsapp_templates": {
+            "token": bool(TWILIO_WHATSAPP_TEMPLATE_TOKEN),
+            "reminder": bool(TWILIO_WHATSAPP_TEMPLATE_REMINDER),
+            "failed": bool(TWILIO_WHATSAPP_TEMPLATE_FAILED),
+        },
+        "whatsapp_pin_required": WHATSAPP_PIN_REQUIRED,
+        "whatsapp_webhook_url": f"{BACKEND_URL}/api/webhook/whatsapp/incoming",
         "demo_mode": DEMO_MODE,
         "frontend_url": FRONTEND_URL,
         "backend_url": BACKEND_URL,
@@ -208,4 +256,9 @@ def log_integration_warnings(logger) -> None:
         logger.warning(
             "SMTP not configured — OTP emails will not send until SMTP_USER/SMTP_PASSWORD are set. "
             "Set ALLOW_DEV_OTP=true only for local development."
+        )
+    if not status["twilio"]:
+        logger.warning(
+            "Twilio not configured — WhatsApp bot disabled until TWILIO_ACCOUNT_SID and "
+            "TWILIO_AUTH_TOKEN are set."
         )

@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,81 +6,97 @@ import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
 import '../utils/app_navigation.dart';
-import '../utils/ios_ui.dart';
 import '../utils/theme.dart';
-import '../widgets/app_background.dart';
-import '../widgets/app_brand_logo.dart';
-import 'register_screen.dart';
+import '../widgets/countdown_timer.dart';
+import '../widgets/eco_design_system.dart';
 import 'forgot_pin_screen.dart';
 import 'main_screen.dart';
+import 'welcome_landing_screen.dart';
 
+/// Stokk-style unified Login / Register screen.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.startInRegisterMode = false});
+
+  final bool startInRegisterMode;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  bool _isLoginMode = true;
+  bool _otpPhase = false;
+
   final _identifierController = TextEditingController();
   final _pinController = TextEditingController();
+  final _nameController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _confirmPinController = TextEditingController();
+
   bool _obscurePin = true;
+  bool _obscureConfirmPin = true;
   bool _loading = false;
   bool _biometricAvailable = false;
   bool _biometricEnabled = false;
   String _biometricLabel = 'Biometrics';
 
+  String? _registerIdentifier;
+  String? _devOtp;
+  int _otpTimeoutSeconds = ApiService.otpTimeoutSeconds;
+  bool _otpExpired = false;
+
+  static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
   @override
   void initState() {
     super.initState();
-    // Defer biometrics until after first frame so login UI is visible on device.
+    _isLoginMode = !widget.startInRegisterMode;
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkBiometrics());
+  }
+
+  void _returnToLanding() {
+    if (Navigator.canPop(context)) {
+      Navigator.pop(context);
+      return;
+    }
+    AppNavigation.pushReplacement(context, const WelcomeLandingScreen());
   }
 
   Future<void> _checkBiometrics() async {
     final available = await BiometricService.isAvailable();
     final enabled = await ApiService.isBiometricEnabled();
     final label = await BiometricService.getBiometricLabel();
-    
+
     if (mounted) {
       setState(() {
         _biometricAvailable = available;
         _biometricEnabled = enabled;
         _biometricLabel = label;
       });
-      
-      // Auto-trigger biometric if available and enabled
-      if (available && enabled) {
-        _loginWithBiometric();
-      }
     }
   }
 
-  Future<void> _loginWithBiometric() async {
+  Future<void> _loginWithBiometric({bool silent = false}) async {
     final authenticated = await BiometricService.authenticate(
-      reason: 'Authenticate to login to My Utilities',
+      reason: 'Authenticate to login to SmartPay Utilities',
     );
-    
-    if (authenticated) {
-      final credentials = await ApiService.getBiometricCredentials();
-      if (!mounted || credentials == null) return;
+    if (!authenticated) return;
 
-      setState(() => _loading = true);
+    final credentials = await ApiService.getBiometricCredentials();
+    if (!mounted || credentials == null) return;
 
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final success = await authProvider.login(
-          credentials['identifier']!,
-          credentials['pin']!,
-        );
-        
-      if (!mounted) return;
-      setState(() => _loading = false);
+    setState(() => _loading = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final success = await authProvider.login(credentials['identifier']!, credentials['pin']!);
 
-      if (success) {
-        AppNavigation.pushReplacement(context, const MainScreen());
-      } else {
-        _showError(authProvider.error ?? 'Biometric login failed');
-      }
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (success) {
+      AppNavigation.pushReplacement(context, MainScreen(openAdminOnLaunch: authProvider.isAdmin));
+    } else if (!silent) {
+      _showError(authProvider.error ?? 'Biometric login failed');
     }
   }
 
@@ -96,49 +111,105 @@ class _LoginScreenState extends State<LoginScreen> {
     }
 
     setState(() => _loading = true);
-
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final success = await authProvider.login(
       _identifierController.text.trim(),
       _pinController.text,
     );
 
-    if (mounted) {
-      setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() => _loading = false);
 
-      if (success) {
-        // Save credentials for biometric login if enabled
-        if (_biometricEnabled) {
-          await ApiService.saveCredentialsForBiometric(
-            _identifierController.text.trim(),
-            _pinController.text,
-          );
-          if (!mounted) return;
-        }
-
-        AppNavigation.pushReplacement(context, const MainScreen());
-      } else {
-        _showError(authProvider.error ?? 'Login failed');
+    if (success) {
+      if (_biometricEnabled) {
+        await ApiService.saveCredentialsForBiometric(
+          _identifierController.text.trim(),
+          _pinController.text,
+        );
+        if (!mounted) return;
       }
+      AppNavigation.pushReplacement(context, MainScreen(openAdminOnLaunch: authProvider.isAdmin));
+    } else {
+      _showError(authProvider.error ?? 'Login failed');
     }
   }
 
-  void _fillAdminCredentials() {
-    _identifierController.text = DemoCredentials.adminPhone;
-    _pinController.text = DemoCredentials.adminPin;
-    _showMessage('Admin credentials filled', isError: false);
+  Future<void> _register() async {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim().toLowerCase();
+    final phone = _phoneController.text.trim();
+    final pin = _pinController.text;
+    final confirmPin = _confirmPinController.text;
+
+    if (name.length < 2) {
+      _showError('Please enter your full name');
+      return;
+    }
+    if (!_emailPattern.hasMatch(email)) {
+      _showError('Please enter a valid email address');
+      return;
+    }
+    if (phone.isEmpty) {
+      _showError('Please enter your phone number');
+      return;
+    }
+    if (pin.length < 4 || pin.length > 6) {
+      _showError('PIN must be 4-6 digits');
+      return;
+    }
+    if (pin != confirmPin) {
+      _showError('PINs do not match');
+      return;
+    }
+
+    setState(() => _loading = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final result = await authProvider.register(
+      fullName: name,
+      pin: pin,
+      phone: phone,
+      email: email,
+    );
+
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (result['success'] == true) {
+      setState(() {
+        _otpPhase = true;
+        _registerIdentifier = result['identifier'];
+        _devOtp = result['devOtp'];
+        _otpTimeoutSeconds = result['expiresInSeconds'] ?? ApiService.otpTimeoutSeconds;
+        _otpExpired = false;
+      });
+      _showSuccess('Verification code sent!');
+    } else {
+      _showError(result['error'] ?? 'Registration failed');
+    }
   }
 
-  void _fillTestUserCredentials() {
-    _identifierController.text = DemoCredentials.testUserPhone;
-    _pinController.text = DemoCredentials.testUserPin;
-    _showMessage('Test user credentials filled', isError: false);
-  }
+  Future<void> _verifyOtp(String code) async {
+    if (code.length != 6) {
+      _showError('Please enter the complete 6-digit code');
+      return;
+    }
+    if (_otpExpired) {
+      _showError('Code expired. Please request a new one.');
+      return;
+    }
 
-  Future<void> _quickLogin(String identifier, String pin) async {
-    _identifierController.text = identifier;
-    _pinController.text = pin;
-    await _login();
+    setState(() => _loading = true);
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final success = await authProvider.verifyRegistration(_registerIdentifier!, code);
+
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (success) {
+      AppNavigation.pushReplacement(context, const MainScreen());
+    } else {
+      _showError(authProvider.error ?? 'Verification failed');
+    }
   }
 
   void _showMessage(String message, {required bool isError}) {
@@ -152,374 +223,299 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   void _showError(String message) => _showMessage(message, isError: true);
+  void _showSuccess(String message) => _showMessage(message, isError: false);
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    
-    final body = SingleChildScrollView(
+    final fg = isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight;
+
+    return Scaffold(
+      backgroundColor: EcoColors.canvas(isDark),
+      body: SafeArea(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 40),
-              
-              const AppBrandLogo(banner: true),
-              const SizedBox(height: 32),
-              
-              // Title
-              Text(
-                'Welcome back!',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Sign in to manage your utilities',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 40),
-              
-              // Phone/Email field
-              TextField(
-                controller: _identifierController,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: 'Phone or Email',
-                  hintText: '0994123079 or email@example.com',
-                  prefixIcon: const Icon(Icons.person_outline),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              
-              // PIN field
-              TextField(
-                controller: _pinController,
-                obscureText: _obscurePin,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _login(),
-                decoration: InputDecoration(
-                  labelText: 'PIN',
-                  hintText: 'Enter your PIN',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  counterText: '',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  suffixIcon: IconButton(
-                    icon: Icon(_obscurePin ? Icons.visibility_off : Icons.visibility),
-                    onPressed: () => setState(() => _obscurePin = !_obscurePin),
-                  ),
-                ),
-              ),
-              
-              // Forgot PIN link
               Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const ForgotPinScreen()),
-                    );
-                  },
-                  child: const Text('Forgot PIN?'),
-                ),
-              ),
-              const SizedBox(height: 16),
-              
-              // Login button
-              ElevatedButton(
-                onPressed: _loading ? null : _login,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        height: 24,
-                        width: 24,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Text('Sign In', style: TextStyle(fontSize: 16)),
-              ),
-              
-              // Biometric button
-              if (_biometricAvailable && _biometricEnabled) ...[
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _loginWithBiometric,
-                  icon: Icon(
-                    _biometricLabel == 'Face ID' ? Icons.face : Icons.fingerprint,
-                  ),
-                  label: Text('Login with $_biometricLabel'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  onPressed: _returnToLanding,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  tooltip: 'Back to landing',
+                  style: IconButton.styleFrom(
+                    backgroundColor: isDark ? AppColors.insetDark : Colors.white,
+                    foregroundColor: fg,
                   ),
                 ),
-              ],
-              
-              const SizedBox(height: 32),
-              
-              // Divider
-              Row(
-                children: [
-                  Expanded(child: Divider(color: isDark ? AppColors.borderDark : AppColors.borderLight)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      'New to My Utilities?',
-                      style: TextStyle(
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                      ),
-                    ),
+              ),
+              const SizedBox(height: 4),
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: isDark ? AppColors.cardDark : Colors.black,
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                  Expanded(child: Divider(color: isDark ? AppColors.borderDark : AppColors.borderLight)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              
-              // Register button
-              OutlinedButton(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                  );
-                },
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: const Icon(Icons.bolt_rounded, color: AppColors.electricity, size: 30),
                 ),
-                child: const Text('Create Account'),
               ),
-              
+              const SizedBox(height: 20),
+              Text(
+                'Get Started With SmartPay',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: fg),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _otpPhase ? 'Verify your email' : 'Sign in to your account',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: isDark ? AppColors.textSecondaryDark : EcoColors.muted,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 28),
+
+              if (!_otpPhase) ...[
+                AuthModeToggle(
+                  isLogin: _isLoginMode,
+                  onChanged: (login) => setState(() => _isLoginMode = login),
+                ),
+                const SizedBox(height: 28),
+                if (_isLoginMode) _buildLoginForm(isDark) else _buildRegisterForm(isDark),
+              ] else
+                _buildOtpForm(isDark),
+
               if (kDebugMode) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 _buildApiTargetBanner(isDark),
               ],
               if (kDebugMode && (ApiService.offlineMode || ApiService.useLocalBackend)) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 _buildDemoCredentialsCard(isDark),
               ],
             ],
           ),
-        );
+        ),
+      ),
+    );
+  }
 
-    return AuthScreenShell(
-      child: SafeArea(child: body),
+  Widget _buildLoginForm(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EcoAuthField(
+          label: 'Email or Phone',
+          controller: _identifierController,
+          hint: 'name@example.com or 0991234567',
+          keyboardType: TextInputType.emailAddress,
+        ),
+        const SizedBox(height: 16),
+        EcoAuthField(
+          label: 'PIN',
+          controller: _pinController,
+          hint: 'Enter your PIN',
+          obscure: _obscurePin,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          suffix: IconButton(
+            icon: Icon(_obscurePin ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            onPressed: () => setState(() => _obscurePin = !_obscurePin),
+          ),
+          onSubmitted: _login,
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ForgotPinScreen()),
+            ),
+            child: const Text('Forgot PIN?'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        EcoPrimaryButton(
+          label: 'Login',
+          loading: _loading,
+          icon: Icons.arrow_forward_rounded,
+          onPressed: _login,
+        ),
+        if (_biometricAvailable && _biometricEnabled) ...[
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: _loading ? null : _loginWithBiometric,
+            icon: Icon(_biometricLabel == 'Face ID' ? Icons.face : Icons.fingerprint),
+            label: Text('Login with $_biometricLabel'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
+        ],
+        const SizedBox(height: 24),
+        Text(
+          "By signing in, you agree to our Terms of Service and Privacy Policy",
+          style: TextStyle(
+            fontSize: 11,
+            color: isDark ? AppColors.textSecondaryDark : EcoColors.muted,
+          ),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRegisterForm(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EcoAuthField(label: 'Full Name', controller: _nameController, hint: 'John Doe'),
+        const SizedBox(height: 14),
+        EcoAuthField(
+          label: 'Email',
+          controller: _emailController,
+          hint: 'you@example.com',
+          keyboardType: TextInputType.emailAddress,
+        ),
+        const SizedBox(height: 14),
+        EcoAuthField(
+          label: 'Phone',
+          controller: _phoneController,
+          hint: '0994123079',
+          keyboardType: TextInputType.phone,
+        ),
+        const SizedBox(height: 14),
+        EcoAuthField(
+          label: 'Create PIN',
+          controller: _pinController,
+          hint: '4-6 digits',
+          obscure: _obscurePin,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          suffix: IconButton(
+            icon: Icon(_obscurePin ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            onPressed: () => setState(() => _obscurePin = !_obscurePin),
+          ),
+        ),
+        const SizedBox(height: 14),
+        EcoAuthField(
+          label: 'Confirm PIN',
+          controller: _confirmPinController,
+          hint: 'Repeat PIN',
+          obscure: _obscureConfirmPin,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          suffix: IconButton(
+            icon: Icon(_obscureConfirmPin ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            onPressed: () => setState(() => _obscureConfirmPin = !_obscureConfirmPin),
+          ),
+          onSubmitted: _register,
+        ),
+        const SizedBox(height: 20),
+        EcoPrimaryButton(
+          label: 'Create Account',
+          loading: _loading,
+          onPressed: _register,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOtpForm(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'We sent a 6-digit code to\n$_registerIdentifier',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: isDark ? AppColors.textSecondaryDark : EcoColors.muted),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.inset(isDark),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: CountdownTimer(
+            key: ValueKey(_otpTimeoutSeconds),
+            seconds: _otpTimeoutSeconds,
+            onExpire: () => setState(() => _otpExpired = true),
+            label: 'Code expires in',
+          ),
+        ),
+        if (_devOtp != null && !_otpExpired) ...[
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.2)),
+            ),
+            child: Column(
+              children: [
+                const Text('Demo verification code', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 8),
+                Text(
+                  _devOtp!,
+                  style: const TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    fontFamily: 'monospace',
+                    color: AppColors.primary,
+                    letterSpacing: 8,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+        _OtpInput(onCompleted: _verifyOtp, loading: _loading),
+        TextButton(
+          onPressed: () => setState(() {
+            _otpPhase = false;
+            _isLoginMode = false;
+          }),
+          child: const Text('Back to registration'),
+        ),
+      ],
     );
   }
 
   Widget _buildApiTargetBanner(bool isDark) {
-    final label = ApiService.apiTargetLabel;
-    final isLocalDevice = ApiService.useLocalBackend &&
-        !ApiService.offlineMode &&
-        defaultTargetPlatform == TargetPlatform.iOS;
-
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: isDark ? Colors.blue.withValues(alpha: 0.12) : Colors.blue.withValues(alpha: 0.08),
+        color: Colors.blue.withValues(alpha: isDark ? 0.12 : 0.08),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.blue.withValues(alpha: 0.35)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'API: ${ApiService.baseUrl}',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              color: isDark ? Colors.white70 : Colors.black54,
-            ),
-          ),
-          if (isLocalDevice) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Physical iPhone → run: ./scripts/sync-local-ip.sh\n'
-              'Backend must be on: http://<mac-ip>:8001',
-              style: TextStyle(
-                fontSize: 11,
-                color: isDark ? Colors.white70 : Colors.black54,
-              ),
-            ),
-          ],
-        ],
-      ),
+      child: Text('API: ${ApiService.baseUrl}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
     );
   }
 
   Widget _buildDemoCredentialsCard(bool isDark) {
-    final card = Container(
+    return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: useIosNativeChrome
-            ? CupertinoColors.systemBackground.resolveFrom(context)
-            : Colors.amber.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(useIosNativeChrome ? 14 : 12),
-        border: Border.all(
-          color: useIosNativeChrome
-              ? CupertinoColors.separator.resolveFrom(context)
-              : Colors.amber.withValues(alpha: 0.3),
-        ),
+        color: Colors.amber.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                useIosNativeChrome ? CupertinoIcons.info_circle : Icons.info_outline,
-                color: useIosNativeChrome ? CupertinoColors.activeBlue : Colors.amber.shade700,
-                size: 20,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Demo Credentials',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: useIosNativeChrome
-                      ? CupertinoColors.label.resolveFrom(context)
-                      : Colors.amber.shade700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _demoCredentialRow(
-            label: DemoCredentials.adminLabel,
-            phone: DemoCredentials.adminPhone,
-            pin: DemoCredentials.adminPin,
-            onTap: _fillAdminCredentials,
-            isDark: isDark,
-          ),
+          const Text('Demo Credentials', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
-          _demoCredentialRow(
-            label: DemoCredentials.testUserLabel,
-            phone: DemoCredentials.testUserPhone,
-            pin: DemoCredentials.testUserPin,
-            onTap: _fillTestUserCredentials,
-            isDark: isDark,
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _loading
-                      ? null
-                      : () => _quickLogin(
-                            DemoCredentials.adminPhone,
-                            DemoCredentials.adminPin,
-                          ),
-                  child: const Text('Login as Admin'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _loading
-                      ? null
-                      : () => _quickLogin(
-                            DemoCredentials.testUserPhone,
-                            DemoCredentials.testUserPin,
-                          ),
-                  child: const Text('Login as Test'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Tap a row to autofill, or use quick login — same credentials as the web app',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? Colors.white60 : Colors.black54,
-            ),
-          ),
+          Text('Admin: ${DemoCredentials.adminPhone} / ${DemoCredentials.adminPin}'),
+          Text('User: ${DemoCredentials.testUserPhone} / ${DemoCredentials.testUserPin}'),
         ],
-      ),
-    );
-
-    return card;
-  }
-
-  Widget _demoCredentialRow({
-    required String label,
-    required String phone,
-    required String pin,
-    required VoidCallback onTap,
-    required bool isDark,
-  }) {
-    if (useIosNativeChrome) {
-      return CupertinoButton(
-        padding: EdgeInsets.zero,
-        onPressed: onTap,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    Text('Phone: $phone  •  PIN: $pin', style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-              ),
-              const Icon(CupertinoIcons.chevron_right, size: 18),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: isDark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text('Phone: $phone  •  PIN: $pin', style: const TextStyle(fontSize: 13)),
-                ],
-              ),
-            ),
-            Icon(Icons.touch_app, size: 18, color: Colors.amber.shade700),
-          ],
-        ),
       ),
     );
   }
@@ -528,6 +524,73 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _identifierController.dispose();
     _pinController.dispose();
+    _nameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    _confirmPinController.dispose();
+    super.dispose();
+  }
+}
+
+class _OtpInput extends StatefulWidget {
+  const _OtpInput({required this.onCompleted, this.loading = false});
+
+  final Function(String) onCompleted;
+  final bool loading;
+
+  @override
+  State<_OtpInput> createState() => _OtpInputState();
+}
+
+class _OtpInputState extends State<_OtpInput> {
+  final _controllers = List.generate(6, (_) => TextEditingController());
+  final _focusNodes = List.generate(6, (_) => FocusNode());
+
+  String get _otp => _controllers.map((c) => c.text).join();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: List.generate(6, (i) {
+            return SizedBox(
+              width: 46,
+              child: TextField(
+                controller: _controllers[i],
+                focusNode: _focusNodes[i],
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                maxLength: 1,
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                decoration: const InputDecoration(counterText: ''),
+                onChanged: (v) {
+                  if (v.length == 1 && i < 5) _focusNodes[i + 1].requestFocus();
+                  if (_otp.length == 6) widget.onCompleted(_otp);
+                },
+              ),
+            );
+          }),
+        ),
+        const SizedBox(height: 20),
+        EcoPrimaryButton(
+          label: 'Verify & Create Account',
+          loading: widget.loading,
+          onPressed: _otp.length == 6 ? () => widget.onCompleted(_otp) : null,
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers) {
+      c.dispose();
+    }
+    for (final f in _focusNodes) {
+      f.dispose();
+    }
     super.dispose();
   }
 }

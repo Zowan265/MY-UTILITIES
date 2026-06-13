@@ -1,5 +1,6 @@
 import React from "react";
 import "@/App.css";
+import "@/styles/eco-design.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -35,6 +36,8 @@ import {
   OrganizationDashboardPage,
   SmartAutomationPage,
   MalawiFeaturesPage,
+  ServicesPage,
+  RequestsPage,
 } from "./pages";
 
 const ProtectedRoute = ({ children }) => {
@@ -129,11 +132,32 @@ function App() {
                   }
                 />
                 <Route
-                  path="/history"
+                  path="/bills"
                   element={
                     <ProtectedRoute>
                       <Layout>
                         <HistoryPage />
+                      </Layout>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/history" element={<Navigate to="/bills" replace />} />
+                <Route
+                  path="/services"
+                  element={
+                    <ProtectedRoute>
+                      <Layout>
+                        <ServicesPage />
+                      </Layout>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/requests"
+                  element={
+                    <ProtectedRoute>
+                      <Layout>
+                        <RequestsPage />
                       </Layout>
                     </ProtectedRoute>
                   }

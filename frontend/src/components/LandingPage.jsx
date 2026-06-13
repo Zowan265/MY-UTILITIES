@@ -90,7 +90,7 @@ const LandingPage = () => {
     { icon: Zap, title: 'Electricity', description: 'Buy prepaid electricity tokens instantly. Get your meter units delivered to your phone in seconds.', providers: ['ESCOM'], color: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-500/15 dark:text-yellow-500' },
     { icon: Droplets, title: 'Water', description: 'Pay your water bills easily. Support for all major water boards across Malawi.', providers: ['LWB', 'BWB', 'NRWB'], color: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-400' },
     { icon: Tv, title: 'TV Subscriptions', description: 'Renew your DStv or GOtv subscription anytime. Never miss your favorite shows.', providers: ['DStv', 'GOtv'], color: 'bg-blue-100 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400' },
-    { icon: Receipt, title: 'More Services', description: 'Coming soon: MRA tax payments, insurance premiums, and more utility services.', providers: ['MRA', 'Coming Soon'], color: 'bg-purple-100 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400' },
+    { icon: Receipt, title: 'Tax & More', description: 'Pay MRA tax via TPIN. Insurance premiums and more utility services coming soon.', providers: ['MRA'], color: 'bg-purple-100 text-purple-600 dark:bg-purple-500/15 dark:text-purple-400' },
   ];
 
   const malawiFeatures = [
@@ -134,7 +134,7 @@ const LandingPage = () => {
   ];
 
   const faqs = [
-    { q: 'Which utility providers are supported?', a: 'We currently support ESCOM prepaid electricity, major water boards (LWB, BWB, NRWB), DStv, and GOtv. More providers including MRA are coming soon.' },
+    { q: 'Which utility providers are supported?', a: 'We support ESCOM prepaid electricity, major water boards (LWB, BWB, NRWB), DStv, GOtv, and MRA tax payments via TPIN.' },
     { q: 'How do I receive my electricity token?', a: 'After a successful payment, your token appears immediately in the app and is sent to your registered phone number via SMS. You can also download a PDF receipt.' },
     { q: 'Is my payment information secure?', a: 'Yes. All payments are processed through PayChangu with bank-grade encryption. We never store your mobile money PIN.' },
     { q: 'Can I use SmartPay for my business?', a: 'Absolutely. Our Corporate dashboard lets organizations manage multiple meters, team access, and consolidated billing history.' },
@@ -145,6 +145,15 @@ const LandingPage = () => {
     { value: '50K+', label: 'Active Users' },
     { value: 'MWK 2B+', label: 'Transactions' },
     { value: '99.9%', label: 'Uptime' },
+  ];
+
+  const impactStats = [
+    { icon: Users, value: '50K+', label: 'Active Members', trend: '+12%' },
+    { icon: CreditCard, value: '2M+', label: 'Bills Paid', trend: '+8%' },
+    { icon: Zap, value: '4', label: 'Utility Types', trend: 'ESCOM · Water · TV · Tax' },
+    { icon: Shield, value: '99.9%', label: 'Uptime', trend: 'Always on' },
+    { icon: Clock, value: '<30s', label: 'Avg. Delivery', trend: 'Instant tokens' },
+    { icon: Building2, value: '500+', label: 'Businesses', trend: 'Corporate billing' },
   ];
 
   const trustItems = ['PayChangu Payments', '256-bit SSL', '24/7 Support', 'Made in Malawi'];
@@ -162,65 +171,66 @@ const LandingPage = () => {
   ];
 
   return (
-    <div className="landing-page">
+    <div className="eco-page landing-page">
       {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 bg-background/95 backdrop-blur-md border-b border-border z-50">
+      <nav className="fixed top-0 left-0 right-0 bg-white/95 dark:bg-card/95 backdrop-blur-md border-b border-[var(--eco-border)] z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center gap-3 cursor-pointer" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-              <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center shadow-md shadow-primary/20">
-                <Zap className="w-5 h-5 text-white" />
+              <div className="eco-sidebar-logo !w-10 !h-10">
+                <Zap className="w-5 h-5" />
               </div>
-              <span className="font-bold text-xl">SmartPay Utilities</span>
+              <span className="font-bold text-lg tracking-tight">SmartPay Utilities</span>
             </div>
             <div className="hidden md:flex items-center gap-6">
               {navLinks.map((link) => (
-                <a key={link.href} href={link.href} className="text-muted-foreground hover:text-foreground transition-colors text-sm font-medium cursor-pointer">
+                <a key={link.href} href={link.href} className="text-[var(--eco-muted)] hover:text-foreground transition-colors text-sm font-medium cursor-pointer">
                   {link.label}
                 </a>
               ))}
-              <button onClick={() => navigate('/login')} className="px-4 py-2 btn-outline-primary rounded-xl font-semibold text-sm">
+              <button onClick={() => navigate('/login')} className="eco-btn-outline !py-2 !text-sm">
                 Login
               </button>
-              <button onClick={() => navigate('/register')} className="px-4 py-2 btn-primary rounded-xl font-semibold text-sm">
+              <button onClick={() => navigate('/register')} className="eco-btn-primary !py-2 !text-sm">
                 Get Started
               </button>
             </div>
             <div className="md:hidden flex gap-2">
-              <button onClick={() => navigate('/login')} className="px-3 py-1.5 text-sm border border-primary text-primary rounded-lg font-medium">Login</button>
-              <button onClick={() => navigate('/register')} className="px-3 py-1.5 text-sm btn-primary rounded-lg font-medium">Sign Up</button>
+              <button onClick={() => navigate('/login')} className="eco-btn-outline !py-1.5 !px-3 !text-sm">Login</button>
+              <button onClick={() => navigate('/register')} className="eco-btn-primary !py-1.5 !px-3 !text-sm">Sign Up</button>
             </div>
           </div>
         </div>
       </nav>
 
       {/* Hero */}
-      <section className="pt-24 pb-12 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-purple-50 to-background dark:from-purple-950/20 dark:to-background overflow-hidden">
+      <section className="pt-24 pb-16 px-4 sm:px-6 lg:px-8 overflow-hidden" style={{ background: 'var(--brand-gradient-soft)' }}>
         <div className="max-w-7xl mx-auto">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-              <span className="section-badge mb-6">Malawi&apos;s #1 Utility Platform</span>
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold leading-tight mb-6">
-                <span className="bg-gradient-to-r from-foreground to-primary bg-clip-text text-transparent">
-                  Pay Your Utility Bills in Seconds
-                </span>
+              <div className="flex flex-wrap gap-2 mb-5">
+                <span className="eco-badge eco-badge-brand">Malawi&apos;s #1 Utility Platform</span>
+                <span className="eco-badge eco-badge-muted">PayChangu secure</span>
+              </div>
+              <h1 className="eco-split-title mb-5">
+                Pay Your <span className="accent">Utility Bills</span> in Seconds
               </h1>
-              <p className="text-lg sm:text-xl text-muted-foreground mb-8 max-w-lg">
+              <p className="text-lg text-[var(--eco-muted)] mb-8 max-w-lg leading-relaxed">
                 Buy electricity tokens, pay water bills, renew TV subscriptions — all from one app. Fast, secure, and convenient.
               </p>
-              <div className="flex flex-wrap gap-4 mb-10">
-                <button onClick={() => navigate('/register')} className="px-6 py-3 btn-primary rounded-xl font-semibold flex items-center gap-2">
+              <div className="flex flex-wrap gap-3 mb-10">
+                <button onClick={() => navigate('/register')} className="eco-btn-primary !px-6 !py-3">
                   <Zap className="w-5 h-5" /> Get Started Free
                 </button>
-                <a href="#how-it-works" className="px-6 py-3 border-2 border-border text-foreground rounded-xl font-semibold hover:border-primary hover:text-primary transition-all flex items-center gap-2 cursor-pointer">
+                <a href="#how-it-works" className="eco-btn-outline !px-6 !py-3 flex items-center gap-2 cursor-pointer">
                   <Play className="w-5 h-5" /> See How It Works
                 </a>
               </div>
-              <div className="flex gap-8 sm:gap-12">
+              <div className="eco-impact-bar">
                 {statHighlights.map((stat, i) => (
-                  <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.1 }}>
-                    <div className="text-2xl sm:text-3xl font-extrabold text-primary">{stat.value}</div>
-                    <div className="text-sm text-muted-foreground">{stat.label}</div>
+                  <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.1 }} className="eco-glass-stat !bg-white/80 dark:!bg-card/80">
+                    <p className="text-xl font-extrabold text-primary">{stat.value}</p>
+                    <p className="text-xs text-[var(--eco-muted)] mt-0.5">{stat.label}</p>
                   </motion.div>
                 ))}
               </div>
@@ -236,10 +246,10 @@ const LandingPage = () => {
       </section>
 
       {/* Trust bar */}
-      <section className="border-y border-border/50 bg-muted/30 py-6 px-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap justify-center gap-6 sm:gap-12">
+      <section className="border-y border-[var(--eco-border)] bg-white dark:bg-card py-5 px-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap justify-center gap-6 sm:gap-10">
           {trustItems.map((item) => (
-            <div key={item} className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+            <div key={item} className="flex items-center gap-2 text-sm font-medium text-[var(--eco-muted)]">
               <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
               {item}
             </div>
@@ -247,33 +257,61 @@ const LandingPage = () => {
         </div>
       </section>
 
+      {/* Impact stats */}
+      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-[var(--eco-surface)]">
+        <div className="max-w-7xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-12">
+            <h2 className="eco-split-title mb-4">
+              Real <span className="accent">Platform Impact</span>
+            </h2>
+            <p className="text-[var(--eco-muted)] max-w-2xl mx-auto">
+              Trusted by households and businesses across Malawi for fast, reliable utility payments.
+            </p>
+          </motion.div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {impactStats.map((stat, index) => (
+              <motion.div key={index} {...fadeUp} transition={{ delay: index * 0.06 }} className="eco-stat-card">
+                <div className="eco-stat-icon"><stat.icon className="w-5 h-5" /></div>
+                <div>
+                  <p className="eco-stat-value">{stat.value}</p>
+                  <p className="eco-stat-label">{stat.label}</p>
+                  <p className="eco-stat-trend">{stat.trend}</p>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Services */}
       <section id="services" className="py-20 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
-          <motion.div {...fadeUp} className="text-center mb-16">
-            <span className="section-badge mb-4">Services</span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">All Your Utilities, One Platform</h2>
-            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">
+          <motion.div {...fadeUp} className="text-center mb-12">
+            <span className="eco-badge eco-badge-brand mb-4">Services</span>
+            <h2 className="eco-split-title mb-4">
+              All Your <span className="accent">Utilities</span>, One Platform
+            </h2>
+            <p className="text-[var(--eco-muted)] max-w-2xl mx-auto">
               Pay for electricity, water, TV subscriptions and more with just a few taps.
             </p>
           </motion.div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {services.map((service, index) => (
               <motion.div
                 key={index}
                 {...fadeUp}
                 transition={{ delay: index * 0.08, duration: 0.45 }}
-                className="card-interactive p-6 group"
-                whileHover={{ y: -4 }}
+                className="eco-card eco-card-padded group hover:border-primary/30 transition-all cursor-pointer"
+                whileHover={{ y: -3 }}
               >
-                <div className={`w-14 h-14 ${service.color} rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform duration-300`}>
-                  <service.icon className="w-7 h-7" />
+                <div className={`w-12 h-12 ${service.color} rounded-xl flex items-center justify-center mb-4 group-hover:scale-105 transition-transform`}>
+                  <service.icon className="w-6 h-6" />
                 </div>
-                <h3 className="text-xl font-bold mb-2">{service.title}</h3>
-                <p className="text-muted-foreground text-sm mb-4">{service.description}</p>
-                <div className="flex flex-wrap gap-2">
+                <h3 className="text-base font-bold mb-2">{service.title}</h3>
+                <p className="text-[var(--eco-muted)] text-sm mb-4 leading-relaxed">{service.description}</p>
+                <div className="flex flex-wrap gap-1.5">
                   {service.providers.map((p, i) => (
-                    <span key={i} className="px-3 py-1 bg-muted rounded-lg text-xs font-medium text-muted-foreground">{p}</span>
+                    <span key={i} className="eco-badge eco-badge-muted !text-[10px]">{p}</span>
                   ))}
                 </div>
               </motion.div>
@@ -283,7 +321,7 @@ const LandingPage = () => {
       </section>
 
       {/* How it works */}
-      <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 bg-muted/20">
+      <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 bg-[var(--eco-surface)]">
         <div className="max-w-7xl mx-auto">
           <motion.div {...fadeUp} className="text-center mb-16">
             <span className="section-badge mb-4">How It Works</span>
@@ -297,7 +335,7 @@ const LandingPage = () => {
                 key={index}
                 {...fadeUp}
                 transition={{ delay: index * 0.12 }}
-                className="relative bg-card border border-border/50 rounded-2xl p-8 text-center shadow-sm hover:shadow-lg transition-shadow duration-300"
+                className="relative eco-card eco-card-padded !p-8 text-center hover:border-primary/25 transition-all duration-300"
               >
                 <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
                   <item.icon className="w-7 h-7 text-primary" />
@@ -361,7 +399,7 @@ const LandingPage = () => {
                 {...fadeUp}
                 transition={{ delay: index * 0.05 }}
                 onClick={() => navigate(feature.path)}
-                className="text-left bg-card border border-border/50 rounded-2xl p-6 shadow-sm hover:border-primary/40 hover:shadow-md transition-all group"
+                className="text-left eco-card eco-card-padded hover:border-primary/30 transition-all group"
               >
                 <div className="w-12 h-12 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center mb-4 shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
                   <feature.icon className="w-6 h-6 text-white" />
@@ -409,7 +447,7 @@ const LandingPage = () => {
                 key={index}
                 {...fadeUp}
                 transition={{ delay: index * 0.1 }}
-                className="bg-card border border-border/50 rounded-2xl p-6 shadow-sm"
+                className="eco-card eco-card-padded"
               >
                 <div className="flex gap-1 mb-4">
                   {Array.from({ length: t.rating }).map((_, i) => (
@@ -437,7 +475,7 @@ const LandingPage = () => {
           <motion.div {...fadeUp}>
             <Accordion type="single" collapsible className="space-y-3">
               {faqs.map((faq, i) => (
-                <AccordionItem key={i} value={`faq-${i}`} className="bg-card border border-border/50 rounded-xl px-4">
+                <AccordionItem key={i} value={`faq-${i}`} className="eco-card !rounded-xl px-4 border-0">
                   <AccordionTrigger className="text-left font-semibold hover:no-underline py-4">
                     <span className="flex items-center gap-2">
                       <HelpCircle className="w-4 h-4 text-primary shrink-0" />
@@ -452,23 +490,39 @@ const LandingPage = () => {
         </div>
       </section>
 
+      {/* Newsletter */}
+      <section className="eco-newsletter">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="text-white">
+            <h2 className="text-xl font-extrabold mb-1">Join Our Utility Newsletter</h2>
+            <p className="text-white/75 text-sm">Get updates on new services, bill reminders, and platform features.</p>
+          </div>
+          <form className="flex gap-2 w-full md:w-auto" onSubmit={(e) => e.preventDefault()}>
+            <input type="email" placeholder="Enter your email" className="flex-1 md:w-64 px-4 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white placeholder:text-white/50 text-sm outline-none focus:border-white/40" />
+            <button type="submit" className="px-5 py-2.5 bg-white text-primary rounded-xl font-semibold text-sm hover:bg-white/90 transition-all shrink-0">
+              Subscribe
+            </button>
+          </form>
+        </div>
+      </section>
+
       {/* Download / CTA */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-r from-primary to-purple-600">
+      <section className="py-20 px-4 sm:px-6 lg:px-8" style={{ background: 'var(--brand-gradient)' }}>
         <div className="max-w-4xl mx-auto text-center text-white">
           <motion.div {...fadeUp}>
             <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Ready to Simplify Your Bills?</h2>
-            <p className="text-lg opacity-90 mb-8 max-w-2xl mx-auto">
+            <p className="text-lg text-white/85 mb-8 max-w-2xl mx-auto">
               Join thousands of Malawians who trust SmartPay Utilities for their everyday payments.
             </p>
             <div className="flex flex-wrap justify-center gap-4 mb-8">
-              <button onClick={() => navigate('/register')} className="px-8 py-4 bg-white text-primary rounded-xl font-bold text-lg hover:bg-gray-100 transition-all shadow-xl flex items-center gap-2">
+              <button onClick={() => navigate('/register')} className="px-8 py-4 bg-white text-primary rounded-xl font-bold text-lg hover:bg-white/90 transition-all shadow-xl flex items-center gap-2">
                 <Users className="w-5 h-5" /> Create Free Account
               </button>
-              <button onClick={() => navigate('/login')} className="px-8 py-4 border-2 border-white/80 text-white rounded-xl font-bold text-lg hover:bg-white/10 transition-all flex items-center gap-2">
+              <button onClick={() => navigate('/login')} className="px-8 py-4 border-2 border-white/60 text-white rounded-xl font-bold text-lg hover:bg-white/10 transition-all flex items-center gap-2">
                 <Monitor className="w-5 h-5" /> Sign In to Web App
               </button>
             </div>
-            <div className="flex flex-wrap justify-center gap-6 text-sm opacity-90">
+            <div className="flex flex-wrap justify-center gap-6 text-sm text-white/80">
               <span className="flex items-center gap-2"><Smartphone className="w-4 h-4" /> iOS & Android apps</span>
               <span className="flex items-center gap-2"><Building2 className="w-4 h-4" /> Corporate billing</span>
               <span className="flex items-center gap-2"><Shield className="w-4 h-4" /> PayChangu secure checkout</span>
@@ -478,26 +532,26 @@ const LandingPage = () => {
       </section>
 
       {/* Footer */}
-      <footer id="about" className="bg-gray-900 text-white py-16 px-4 sm:px-6 lg:px-8">
+      <footer id="about" className="eco-footer-dark py-16 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-12 mb-12">
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-white" />
+                <div className="eco-sidebar-logo !w-10 !h-10">
+                  <Zap className="w-5 h-5" />
                 </div>
                 <span className="font-bold text-xl">SmartPay Utilities</span>
               </div>
-              <p className="text-gray-400 text-sm mb-4">
+              <p className="text-white/60 text-sm mb-4 leading-relaxed">
                 The easiest way to pay your utility bills in Malawi. Fast, secure, and always available.
               </p>
-              <p className="text-gray-400 text-sm flex items-center gap-2">
+              <p className="text-white/60 text-sm flex items-center gap-2">
                 <Phone className="w-4 h-4" /> 0994123079
               </p>
-              <p className="text-gray-400 text-sm mt-2">
+              <p className="text-white/60 text-sm mt-2">
                 <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">{CONTACT_EMAIL}</a>
               </p>
-              <p className="text-gray-400 text-sm mt-1">
+              <p className="text-white/60 text-sm mt-1">
                 <a href={SITE_URL} className="hover:text-white transition-colors" target="_blank" rel="noopener noreferrer">
                   {SITE_URL.replace(/^https?:\/\//, '')}
                 </a>
@@ -505,7 +559,7 @@ const LandingPage = () => {
             </div>
             <div>
               <h4 className="font-bold mb-4">Services</h4>
-              <ul className="space-y-2 text-gray-400 text-sm">
+              <ul className="space-y-2 text-white/60 text-sm">
                 <li><a href="#services" className="hover:text-white transition-colors cursor-pointer">Electricity (ESCOM)</a></li>
                 <li><a href="#services" className="hover:text-white transition-colors cursor-pointer">Water Bills</a></li>
                 <li><a href="#services" className="hover:text-white transition-colors cursor-pointer">DStv & GOtv</a></li>
@@ -514,7 +568,7 @@ const LandingPage = () => {
             </div>
             <div>
               <h4 className="font-bold mb-4">Platform</h4>
-              <ul className="space-y-2 text-gray-400 text-sm">
+              <ul className="space-y-2 text-white/60 text-sm">
                 <li><button type="button" onClick={() => navigate('/login')} className="hover:text-white transition-colors cursor-pointer">Web Dashboard</button></li>
                 <li><button type="button" onClick={() => navigate('/register')} className="hover:text-white transition-colors cursor-pointer">Mobile App</button></li>
                 <li><a href="#how-it-works" className="hover:text-white transition-colors cursor-pointer">How It Works</a></li>
@@ -523,18 +577,18 @@ const LandingPage = () => {
             </div>
             <div>
               <h4 className="font-bold mb-4">Legal</h4>
-              <ul className="space-y-2 text-gray-400 text-sm">
+              <ul className="space-y-2 text-white/60 text-sm">
                 <li><a href="#" className="hover:text-white transition-colors cursor-pointer">Privacy Policy</a></li>
                 <li><a href="#" className="hover:text-white transition-colors cursor-pointer">Terms of Service</a></li>
                 <li><a href="#" className="hover:text-white transition-colors cursor-pointer">Refund Policy</a></li>
               </ul>
             </div>
           </div>
-          <div className="border-t border-gray-800 pt-8 flex flex-col sm:flex-row justify-between items-center gap-4">
-            <p className="text-gray-400 text-sm">© 2024 SmartPay Utilities. All rights reserved. Made in Malawi</p>
+          <div className="border-t border-white/10 pt-8 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <p className="text-white/50 text-sm">© 2024 SmartPay Utilities. All rights reserved. Made in Malawi</p>
             <div className="flex gap-4">
               {['facebook', 'twitter', 'instagram', 'whatsapp'].map((social) => (
-                <a key={social} href="#" className="w-10 h-10 bg-gray-800 rounded-xl flex items-center justify-center hover:bg-primary transition-colors cursor-pointer">
+                <a key={social} href="#" className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center hover:bg-primary transition-colors cursor-pointer">
                   <span className="sr-only">{social}</span>
                   {social === 'facebook' && <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg>}
                   {social === 'twitter' && <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M23 3a10.9 10.9 0 01-3.14 1.53 4.48 4.48 0 00-7.86 3v1A10.66 10.66 0 013 4s-4 9 5 13a11.64 11.64 0 01-7 2c9 5 20 0 20-11.5a4.5 4.5 0 00-.08-.83A7.72 7.72 0 0023 3z"/></svg>}

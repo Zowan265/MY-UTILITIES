@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/models.dart' as models;
 import '../services/api_service.dart';
 import '../utils/theme.dart';
+import 'payment_screen.dart';
 
 class OrganizationTab extends StatefulWidget {
   const OrganizationTab({super.key});
@@ -69,9 +71,9 @@ class _OrganizationTabState extends State<OrganizationTab> {
           : _buildOrganizationContent(isDark),
       floatingActionButton: _selectedMetersForPayment.isNotEmpty
           ? FloatingActionButton.extended(
-              onPressed: () => _showChequeRequestDialog(),
-              icon: const Icon(Icons.receipt_long),
-              label: Text('Request Cheque (${_selectedMetersForPayment.length})'),
+              onPressed: () => _showPaymentMethodSheet(),
+              icon: const Icon(Icons.payments_outlined),
+              label: Text('Pay (${_selectedMetersForPayment.length})'),
               backgroundColor: AppColors.primary,
             )
           : null,
@@ -106,7 +108,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Register your organization to enable cheque payments for bulk utility purchases.',
+              'Register your organization to enable bulk utility payments via mobile money, wallet, or cheque.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
@@ -690,6 +692,327 @@ class _OrganizationTabState extends State<OrganizationTab> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  double get _selectedTotal => _selectedMetersForPayment.fold<double>(
+        0,
+        (sum, m) => sum + (m['payment_amount'] as double? ?? 0),
+      );
+
+  List<Map<String, dynamic>> _metersPayload() {
+    return _selectedMetersForPayment
+        .map((m) => {
+              'meter_number': m['meter_number'],
+              'provider_code': m['provider_code'],
+              'amount': m['payment_amount'] ?? 0,
+            })
+        .toList();
+  }
+
+  void _showPaymentMethodSheet() async {
+    final orgStatus = _orgDetails?['organization']?['status'] ??
+        _selectedOrg?['status'] ??
+        'pending';
+    if (orgStatus != 'approved') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Organization must be approved before making payments'),
+        ),
+      );
+      return;
+    }
+
+    if (_selectedTotal <= 0) {
+      final ready = await _showAmountEntryDialog();
+      if (ready != true || !mounted) return;
+    }
+
+    if (!mounted) return;
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        final total = _selectedTotal;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Choose payment method',
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${_selectedMetersForPayment.length} meters · MWK ${NumberFormat('#,###').format(total)}',
+                  style: TextStyle(
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                ListTile(
+                  leading: const Icon(Icons.phone_android, color: AppColors.primary),
+                  title: const Text('Mobile money / card'),
+                  subtitle: const Text('Pay instantly via PayChangu'),
+                  onTap: total > 0
+                      ? () {
+                          Navigator.pop(context);
+                          _startPayChanguPayment();
+                        }
+                      : null,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined, color: AppColors.primary),
+                  title: const Text('Wallet'),
+                  subtitle: const Text('Pay from your SmartPay wallet balance'),
+                  onTap: total > 0
+                      ? () {
+                          Navigator.pop(context);
+                          _startWalletPayment();
+                        }
+                      : null,
+                ),
+                ListTile(
+                  leading: const Icon(Icons.receipt_long_outlined, color: AppColors.primary),
+                  title: const Text('Cheque'),
+                  subtitle: const Text('Submit a cheque request for admin approval'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _showChequeRequestDialog();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<bool?> _showAmountEntryDialog() {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final total = _selectedTotal;
+          return AlertDialog(
+            title: const Text('Enter payment amounts'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: _selectedMetersForPayment.map<Widget>((meter) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            meter['meter_number']?.toString() ?? '',
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 120,
+                          child: TextFormField(
+                            initialValue: '${meter['payment_amount'] ?? 0}',
+                            decoration: const InputDecoration(
+                              prefixText: 'MWK ',
+                              contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                            ),
+                            keyboardType: TextInputType.number,
+                            onChanged: (value) {
+                              setDialogState(() {
+                                meter['payment_amount'] = double.tryParse(value) ?? 0;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: total > 0 ? () => Navigator.pop(context, true) : null,
+                child: const Text('Continue'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _startPayChanguPayment() async {
+    if (_selectedOrg == null || _selectedTotal <= 0) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm payment'),
+        content: Text(
+          'Pay MWK ${NumberFormat('#,###').format(_selectedTotal)} (+ platform fee) '
+          'for ${_selectedMetersForPayment.length} meters via PayChangu?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    final result = await ApiService.createOrganizationPayment(
+      _selectedOrg!['id'],
+      {'meters': _metersPayload()},
+      paymentMethod: 'paychangu',
+    );
+
+    if (!mounted) return;
+    Navigator.pop(context);
+
+    if (result['success'] != true || result['transaction'] == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result['error']?.toString() ?? 'Could not start payment')),
+      );
+      return;
+    }
+
+    final transaction = result['transaction'] as models.Transaction;
+    final meterCount = result['meter_count'] as int? ?? _selectedMetersForPayment.length;
+    final provider = models.Provider(
+      code: 'CORP',
+      name: result['organization_name']?.toString() ?? 'Corporate Payment',
+      type: 'corporate',
+      accountLabel: 'Organization',
+    );
+
+    setState(() => _selectedMetersForPayment.clear());
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        settings: const RouteSettings(name: PaymentScreen.routeName),
+        builder: (_) => PaymentScreen(
+          transaction: transaction,
+          provider: provider,
+          timeoutSeconds: result['payment_timeout_seconds'] as int? ??
+              ApiService.paymentTimeoutSeconds,
+          checkoutPreview: {
+            'fee': (result['fee'] as num?)?.toDouble(),
+            'total': (result['total'] as num?)?.toDouble(),
+          },
+          isOrgBulkPayment: true,
+          orgBulkMeterCount: meterCount,
+        ),
+      ),
+    );
+
+    if (mounted && _selectedOrg != null) {
+      _loadOrgDetails(_selectedOrg!['id']);
+    }
+  }
+
+  Future<void> _startWalletPayment() async {
+    if (_selectedOrg == null || _selectedTotal <= 0) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pay from wallet'),
+        content: Text(
+          'Charge your wallet for MWK ${NumberFormat('#,###').format(_selectedTotal)} '
+          '(+ platform fee) across ${_selectedMetersForPayment.length} meters?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Pay')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+
+    final result = await ApiService.createOrganizationPayment(
+      _selectedOrg!['id'],
+      {'meters': _metersPayload()},
+      paymentMethod: 'wallet',
+    );
+
+    if (!mounted) return;
+    Navigator.pop(context);
+
+    if (result['success'] != true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result['error']?.toString() ?? 'Wallet payment failed')),
+      );
+      return;
+    }
+
+    final tokens = List<Map<String, dynamic>>.from(result['tokens'] ?? []);
+    setState(() => _selectedMetersForPayment.clear());
+    if (_selectedOrg != null) {
+      _loadOrgDetails(_selectedOrg!['id']);
+    }
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Payment complete'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Tokens issued for ${tokens.length} meters.'),
+              const SizedBox(height: 12),
+              ...tokens.map((entry) => Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          entry['meter_number']?.toString() ?? '',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        SelectableText(entry['token']?.toString() ?? ''),
+                      ],
+                    ),
+                  )),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+        ],
       ),
     );
   }

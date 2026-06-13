@@ -1,16 +1,14 @@
 /**
- * Login Page Component
+ * Login Page — EcoCare split-screen with purple gradient panel
  */
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { User, Shield, ChevronRight, Plus, Loader2, Eye, EyeOff } from 'lucide-react';
-import { AppBrandLogo } from '../components/AppBrandLogo';
+import { User, Shield, ChevronRight, Plus, Loader2, Eye, EyeOff, Zap } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { API_URL, BACKEND_URL } from '../config';
-
 
 const LoginPage = () => {
   const [identifier, setIdentifier] = useState("");
@@ -22,16 +20,8 @@ const LoginPage = () => {
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    
-    if (!identifier.trim()) {
-      toast.error("Please enter your email or phone number");
-      return;
-    }
-    
-    if (!pin || pin.length < 4) {
-      toast.error("Please enter your PIN (4-6 digits)");
-      return;
-    }
+    if (!identifier.trim()) { toast.error("Please enter your email or phone number"); return; }
+    if (!pin || pin.length < 4) { toast.error("Please enter your PIN (4-6 digits)"); return; }
 
     setLoading(true);
     try {
@@ -41,9 +31,7 @@ const LoginPage = () => {
       navigate(response.data.user.is_admin ? "/admin" : "/");
     } catch (error) {
       if (!error.response) {
-        toast.error(
-          `Cannot reach API at ${BACKEND_URL}. Start the backend (port 8001) and MongoDB, then try again.`
-        );
+        toast.error(`Cannot reach API at ${BACKEND_URL}. Start the backend (port 8001) and MongoDB, then try again.`);
       } else {
         const detail = error.response?.data?.detail;
         toast.error(typeof detail === "string" ? detail : detail?.[0]?.msg || "Login failed");
@@ -54,93 +42,118 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="absolute inset-0 gradient-primary opacity-30" />
-
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
-        <div className="text-center mb-8">
-          <AppBrandLogo banner className="mb-4" />
-          <p className="text-muted-foreground mt-4">Pay bills, buy tokens, manage subscriptions</p>
+    <div className="min-h-screen flex">
+      {/* Left gradient panel */}
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden items-center justify-center p-12" style={{ background: 'var(--brand-gradient)' }}>
+        <div className="absolute top-12 left-12 flex items-center gap-3 text-white">
+          <div className="eco-sidebar-logo"><Zap className="w-5 h-5" /></div>
+          <span className="font-bold text-lg">SmartPay Utilities</span>
         </div>
-
-        <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="login-card">
-          <h2 className="text-xl font-semibold mb-6 text-center">Welcome Back</h2>
-          
-          <form onSubmit={handleLogin} className="space-y-5">
-            {/* Email/Phone Input */}
-            <div>
-              <label className="block text-sm font-medium mb-2 text-muted-foreground">Email or Phone Number</label>
-              <div className="relative">
-                <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="email@example.com or 0991234567"
-                  className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-base"
-                  data-testid="identifier-input"
-                />
-              </div>
+        <div className="relative z-10 max-w-md text-white">
+          <h1 className="text-4xl font-extrabold mb-4 leading-tight">Welcome Back,<br />Utility Pro</h1>
+          <p className="text-white/75 text-lg leading-relaxed">
+            Continue managing your bills, tokens, and subscriptions. Your payments await.
+          </p>
+          <div className="flex gap-4 mt-10">
+            <div className="eco-glass-stat flex-1">
+              <p className="text-2xl font-extrabold">50K+</p>
+              <p className="text-xs text-white/65 mt-1">Active Members</p>
             </div>
-
-            {/* PIN Input */}
-            <div>
-              <label className="block text-sm font-medium mb-2 text-muted-foreground">PIN</label>
-              <div className="relative">
-                <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                <input
-                  type={showPin ? "text" : "password"}
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                  placeholder="Enter your PIN"
-                  className="w-full pl-12 pr-12 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all text-base tracking-widest"
-                  data-testid="pin-input"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPin((prev) => !prev)}
-                  className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  aria-label={showPin ? "Hide PIN" : "Show PIN"}
-                  data-testid="toggle-pin-visibility"
-                >
-                  {showPin ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
+            <div className="eco-glass-stat flex-1">
+              <p className="text-2xl font-extrabold">2M+</p>
+              <p className="text-xs text-white/65 mt-1">Bills Paid</p>
             </div>
+          </div>
+        </div>
+        <div className="absolute w-32 h-32 rounded-2xl bg-white/5 top-1/4 right-12 rotate-12" aria-hidden />
+        <div className="absolute w-20 h-20 rounded-xl bg-white/5 bottom-1/4 left-16 -rotate-6" aria-hidden />
+      </div>
 
-            {/* Forgot PIN Link */}
-            <div className="text-right">
-              <button type="button" onClick={() => navigate("/forgot-pin")} className="text-sm text-primary hover:underline" data-testid="forgot-pin-link">
-                Forgot PIN?
-              </button>
-            </div>
-
-            {/* Login Button */}
-            <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg" data-testid="login-btn">
-              {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Login <ChevronRight className="w-5 h-5" /></>}
-            </button>
-          </form>
-
-          {/* Divider */}
-          <div className="flex items-center gap-4 my-6">
-            <div className="flex-1 h-px bg-border" />
-            <span className="text-sm text-muted-foreground">or</span>
-            <div className="flex-1 h-px bg-border" />
+      {/* Right form panel */}
+      <div className="flex-1 flex items-center justify-center eco-page p-6 sm:p-10">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md">
+          <div className="lg:hidden flex items-center gap-3 mb-8">
+            <div className="eco-sidebar-logo !w-10 !h-10"><Zap className="w-5 h-5" /></div>
+            <span className="font-bold text-lg">SmartPay Utilities</span>
           </div>
 
-          {/* Create Account Button */}
-          <button onClick={() => navigate("/register")} className="w-full py-4 bg-secondary text-foreground border border-border rounded-xl font-semibold hover:bg-secondary/80 transition-all flex items-center justify-center gap-2" data-testid="create-account-btn">
-            <Plus className="w-5 h-5" /> Create Account
-          </button>
-        </div>
+          <h2 className="text-2xl font-extrabold mb-1">Sign in to your account</h2>
+          <p className="text-[var(--eco-muted)] text-sm mb-8">
+            Don&apos;t have an account?{' '}
+            <button type="button" onClick={() => navigate('/register')} className="text-primary font-semibold hover:underline">
+              Sign up
+            </button>
+          </p>
 
-        {/* Footer */}
-        <p className="text-center text-sm text-muted-foreground mt-6">
-          Secure payments powered by PayChangu
-        </p>
-      </motion.div>
+          <div className="eco-card eco-card-padded !p-8" data-testid="login-card">
+            <form onSubmit={handleLogin} className="space-y-5">
+              <div>
+                <label className="block text-sm font-medium mb-1.5">Email or Phone</label>
+                <div className="relative">
+                  <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--eco-muted)]" />
+                  <input
+                    type="text"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="name@example.com or 0991234567"
+                    className="eco-input !pl-10"
+                    data-testid="identifier-input"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <label className="block text-sm font-medium">PIN</label>
+                  <button type="button" onClick={() => navigate('/forgot-pin')} className="text-xs text-primary font-medium hover:underline" data-testid="forgot-pin-link">
+                    Forgot PIN?
+                  </button>
+                </div>
+                <div className="relative">
+                  <Shield className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--eco-muted)]" />
+                  <input
+                    type={showPin ? 'text' : 'password'}
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                    placeholder="Enter your PIN"
+                    className="eco-input !pl-10 !pr-10 tracking-widest"
+                    data-testid="pin-input"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPin((prev) => !prev)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--eco-muted)] hover:text-foreground"
+                    aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                    data-testid="toggle-pin-visibility"
+                  >
+                    {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button type="submit" disabled={loading} className="eco-btn-primary w-full !py-3.5" data-testid="login-btn">
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Sign In <ChevronRight className="w-5 h-5" /></>}
+              </button>
+            </form>
+
+            <div className="flex items-center gap-4 my-6">
+              <div className="flex-1 h-px bg-[var(--eco-border)]" />
+              <span className="text-sm text-[var(--eco-muted)]">or</span>
+              <div className="flex-1 h-px bg-[var(--eco-border)]" />
+            </div>
+
+            <button onClick={() => navigate('/register')} className="eco-btn-outline w-full !py-3.5" data-testid="create-account-btn">
+              <Plus className="w-5 h-5" /> Create Account
+            </button>
+          </div>
+
+          <p className="text-center text-xs text-[var(--eco-muted)] mt-6">
+            By signing in, you agree to our Terms of Service and Privacy Policy
+          </p>
+        </motion.div>
+      </div>
     </div>
   );
 };

@@ -1,34 +1,80 @@
 import 'package:flutter/material.dart';
 
+/// SmartPay design tokens — Mobbin structure + Refero surfaces (#7C3AED primary).
 class AppColors {
   static const Color primary = Color(0xFF7C3AED);
+  static const Color primaryDark = Color(0xFF5B21B6);
   static const Color primaryLight = Color(0xFF8B5CF6);
   static const Color secondary = Color(0xFF3B82F6);
 
   static const Color electricity = Color(0xFFFACC15);
   static const Color water = Color(0xFF06B6D4);
-  static const Color tv = Color(0xFF8B5CF6);
+  static const Color tv = Color(0xFFA78BFA);
+  static const Color tax = Color(0xFF8B5CF6);
 
   static const Color success = Color(0xFF10B981);
   static const Color warning = Color(0xFFF59E0B);
   static const Color error = Color(0xFFEF4444);
   static const Color info = Color(0xFF3B82F6);
 
-  static const Color backgroundLight = Color(0xFFFAFAFA);
+  // Surface levels (Refero: canvas → raised → inset)
+  static const Color backgroundLight = Color(0xFFF4F6F8);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color cardLight = Color(0xFFFFFFFF);
-  static const Color textPrimaryLight = Color(0xFF0A0A0B);
+  static const Color insetLight = Color(0xFFF4F4F5);
+  static const Color textPrimaryLight = Color(0xFF09090B);
   static const Color textSecondaryLight = Color(0xFF71717A);
+  static const Color textTertiaryLight = Color(0xFFA1A1AA);
   static const Color borderLight = Color(0xFFE4E4E7);
   static const Color inputLight = Color(0xFFF4F4F5);
 
-  static const Color backgroundDark = Color(0xFF0A0A0B);
+  static const Color backgroundDark = Color(0xFF09090B);
   static const Color surfaceDark = Color(0xFF18181B);
   static const Color cardDark = Color(0xFF18181B);
+  static const Color insetDark = Color(0xFF27272A);
   static const Color textPrimaryDark = Color(0xFFFAFAFA);
   static const Color textSecondaryDark = Color(0xFFA1A1AA);
+  static const Color textTertiaryDark = Color(0xFF71717A);
   static const Color borderDark = Color(0xFF27272A);
   static const Color inputDark = Color(0xFF27272A);
+
+  static Color canvas(bool isDark) => isDark ? backgroundDark : backgroundLight;
+  static Color raised(bool isDark) => isDark ? cardDark : cardLight;
+  static Color inset(bool isDark) => isDark ? insetDark : insetLight;
+}
+
+class AppSpacing {
+  static const double page = 20;
+  static const double section = 24;
+  static const double item = 12;
+}
+
+class AppRadius {
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 24;
+  static const double hero = 28;
+}
+
+class AppShadows {
+  static List<BoxShadow> card(bool isDark) => isDark
+      ? []
+      : [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ];
+
+  static List<BoxShadow> hero = [
+    BoxShadow(
+      color: AppColors.primary.withValues(alpha: 0.32),
+      blurRadius: 28,
+      offset: const Offset(0, 14),
+    ),
+  ];
 }
 
 class AppTheme {
@@ -52,7 +98,7 @@ class AppTheme {
       backgroundColor: AppColors.backgroundLight,
       foregroundColor: AppColors.textPrimaryLight,
       elevation: 0,
-      centerTitle: true,
+      centerTitle: false,
       scrolledUnderElevation: 0,
       titleTextStyle: TextStyle(
         fontFamily: 'Inter',
@@ -65,7 +111,7 @@ class AppTheme {
       color: AppColors.cardLight,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         side: const BorderSide(color: AppColors.borderLight),
       ),
     ),
@@ -75,7 +121,7 @@ class AppTheme {
         foregroundColor: Colors.white,
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
         textStyle: const TextStyle(
           fontFamily: 'Inter',
           fontSize: 16,
@@ -88,7 +134,7 @@ class AppTheme {
         foregroundColor: AppColors.primary,
         side: const BorderSide(color: AppColors.borderLight),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -99,19 +145,19 @@ class AppTheme {
       fillColor: AppColors.inputLight,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.borderLight),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.borderLight),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.primary, width: 2),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.error),
       ),
       hintStyle: const TextStyle(color: AppColors.textSecondaryLight),
@@ -126,7 +172,7 @@ class AppTheme {
     dividerTheme: const DividerThemeData(color: AppColors.borderLight, thickness: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
     ),
   );
 
@@ -150,7 +196,7 @@ class AppTheme {
       backgroundColor: AppColors.backgroundDark,
       foregroundColor: AppColors.textPrimaryDark,
       elevation: 0,
-      centerTitle: true,
+      centerTitle: false,
       scrolledUnderElevation: 0,
       titleTextStyle: TextStyle(
         fontFamily: 'Inter',
@@ -163,7 +209,7 @@ class AppTheme {
       color: AppColors.cardDark,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         side: const BorderSide(color: AppColors.borderDark),
       ),
     ),
@@ -173,7 +219,7 @@ class AppTheme {
         foregroundColor: Colors.white,
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
         textStyle: const TextStyle(
           fontFamily: 'Inter',
           fontSize: 16,
@@ -186,7 +232,7 @@ class AppTheme {
         foregroundColor: AppColors.primaryLight,
         side: const BorderSide(color: AppColors.borderDark),
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -197,19 +243,19 @@ class AppTheme {
       fillColor: AppColors.inputDark,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.borderDark),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.borderDark),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.primaryLight, width: 2),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.error),
       ),
       hintStyle: const TextStyle(color: AppColors.textSecondaryDark),
@@ -224,7 +270,7 @@ class AppTheme {
     dividerTheme: const DividerThemeData(color: AppColors.borderDark, thickness: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
     ),
   );
 }

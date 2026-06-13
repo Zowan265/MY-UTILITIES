@@ -4,6 +4,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 
 import '../screens/payment_return_screen.dart';
+import '../screens/payment_screen.dart';
 
 /// PayChangu → /api/payment/app-return → myutilities://payment/callback?tx_ref=...
 class PaymentDeepLinkService {
@@ -62,11 +63,19 @@ class PaymentDeepLinkService {
     final nav = _navigatorKey?.currentState;
     if (nav == null) return;
 
-    nav.push(
-      MaterialPageRoute<void>(
-        builder: (_) => PaymentReturnScreen(params: params),
-      ),
+    final route = MaterialPageRoute<void>(
+      settings: const RouteSettings(name: PaymentReturnScreen.routeName),
+      builder: (_) => PaymentReturnScreen(params: params),
     );
+
+    final currentName = ModalRoute.of(nav.context)?.settings.name;
+
+    if (currentName == PaymentScreen.routeName && nav.canPop()) {
+      nav.pushReplacement(route);
+      return;
+    }
+
+    nav.push(route);
   }
 }
 

@@ -105,6 +105,20 @@ async def _run_bill_fulfillment(
     wait_for_settlement: bool = True,
 ) -> dict:
     """Pay utility via PayChangu bills/pay and return real provider token."""
+    if tx.get("is_org_bulk"):
+        from services.org_payment_service import fulfill_organization_bulk_payment
+        return await fulfill_organization_bulk_payment(
+            tx,
+            wait_for_settlement=wait_for_settlement,
+        )
+
+    if tx.get("is_landlord_bulk"):
+        from services.landlord_payment_service import fulfill_landlord_bulk_payment
+        return await fulfill_landlord_bulk_payment(
+            tx,
+            wait_for_settlement=wait_for_settlement,
+        )
+
     if tx.get("bill_fulfilled") and tx.get("token"):
         return {"success": True, "token": tx["token"], "token_units": tx.get("token_units")}
 
@@ -125,6 +139,21 @@ async def _run_bill_fulfillment(
 async def _apply_fulfillment_result(tx: dict, fulfillment: dict) -> str:
     """Persist bill pay outcome (token or fulfillment error) on the transaction."""
     reference = tx.get("reference")
+
+    if tx.get("is_org_bulk") or tx.get("is_landlord_bulk"):
+        if fulfillment.get("success") and fulfillment.get("bulk_tokens"):
+            logger.info("Bulk transaction %s fulfilled", reference)
+            return "success"
+        err_msg = fulfillment.get("message", "Bulk bill fulfillment failed")
+        settling = fulfillment.get("settling", False)
+        new_status = "processing" if settling else "fulfillment_failed"
+        if not settling:
+            await db.transactions.update_one(
+                {"reference": reference},
+                {"$set": {"status": new_status, "fulfillment_error": err_msg}},
+            )
+        return new_status
+
     provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
 
     if fulfillment.get("success") and fulfillment.get("token"):
@@ -162,6 +191,8 @@ async def _apply_fulfillment_result(tx: dict, fulfillment: dict) -> str:
                 "token": token,
             },
         )
+        from services.whatsapp_service import notify_whatsapp_payment_success
+        await notify_whatsapp_payment_success({**tx, **success_update})
         logger.info("Transaction %s fulfilled with provider token", reference)
         return "success"
 
@@ -266,6 +297,8 @@ async def _apply_payment_status_update(
                 "amount": tx["amount"],
             },
         )
+        from services.whatsapp_service import notify_whatsapp_payment_failed
+        await notify_whatsapp_payment_failed(tx, reason="Payment failed")
 
     await db.transactions.update_one({"reference": reference}, {"$set": update_data})
     logger.info(
@@ -457,6 +490,9 @@ async def get_transaction_status_by_reference(
         "completed_at": plain.get("completed_at"),
         "fulfillment_error": plain.get("fulfillment_error"),
         "synced_with_paychangu": tx.get("status") not in ("pending",),
+        "is_org_bulk": tx.get("is_org_bulk", False),
+        "is_landlord_bulk": tx.get("is_landlord_bulk", False),
+        "bulk_tokens": tx.get("bulk_tokens"),
     }
 
 
@@ -499,6 +535,9 @@ async def get_transaction_status_public(
         "completed_at": plain.get("completed_at"),
         "fulfillment_error": plain.get("fulfillment_error"),
         "synced_with_paychangu": tx.get("status") not in ("pending",),
+        "is_org_bulk": tx.get("is_org_bulk", False),
+        "is_landlord_bulk": tx.get("is_landlord_bulk", False),
+        "bulk_tokens": tx.get("bulk_tokens"),
     }
 
 
@@ -661,6 +700,9 @@ async def get_payment_status(
         "remaining_seconds": remaining_seconds,
         "is_expired": is_expired,
         "payment_expires_at": payment_expires_at,
+        "is_org_bulk": tx.get("is_org_bulk", False),
+        "is_landlord_bulk": tx.get("is_landlord_bulk", False),
+        "bulk_tokens": tx.get("bulk_tokens"),
     }
 
 

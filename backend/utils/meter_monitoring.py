@@ -8,6 +8,12 @@ from typing import Optional
 from models.schemas import MeterReading
 from utils.database import db
 from utils.field_encryption import decrypt_value
+from utils.balance_estimate import (
+    DEFAULT_DAILY_USAGE,
+    RECHARGE_THRESHOLD_UNITS,
+    parse_estimate_date,
+    estimate_balance,
+)
 
 LIVE_SYNC_TTL = timedelta(minutes=15)
 
@@ -152,6 +158,284 @@ def _compute_daily_average(history: list) -> float:
     total_units = sum(r.get("units_used", 0) or 0 for r in history if r.get("units_used"))
     days = max(1, len(history))
     return round(total_units / days, 2)
+
+
+def _parse_estimate_date(value: Optional[str]) -> Optional[datetime]:
+    return parse_estimate_date(value)
+
+
+async def _sum_tokens_bought_since(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+    since_iso: str,
+) -> float:
+    since = _parse_estimate_date(since_iso)
+    if not since:
+        return 0.0
+
+    txs = await db.transactions.find(
+        {
+            "user_id": user_id,
+            "provider_code": provider_code,
+            "status": "success",
+            "created_at": {"$gte": since.isoformat()},
+        },
+        {"_id": 0, "account_number": 1, "amount": 1, "token_units": 1},
+    ).to_list(500)
+
+    total = 0.0
+    for tx in txs:
+        account = plain_account_number(tx.get("account_number", "")) or tx.get(
+            "account_number", ""
+        )
+        if account != meter_number:
+            continue
+        total += estimate_units(
+            float(tx.get("amount") or 0),
+            tx.get("token_units"),
+        )
+    return round(total, 2)
+
+
+async def _resolve_check_in_baseline(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+) -> tuple[float, str, str]:
+    """Return (last_balance, check_in_date_iso, reading_type)."""
+    reading_type = "electricity" if "escom" in provider_code.lower() else "water"
+
+    for source in ("physical_check_in", "manual", "paychangu_live"):
+        doc = await db.meter_readings.find_one(
+            {
+                "user_id": user_id,
+                "meter_number": meter_number,
+                "provider_code": provider_code,
+                "reading_source": source,
+                "balance_units": {"$ne": None},
+            },
+            sort=[("reading_date", -1)],
+        )
+        if doc and doc.get("balance_units") is not None:
+            return (
+                float(doc["balance_units"]),
+                doc.get("reading_date") or doc.get("created_at") or "",
+                reading_type,
+            )
+
+    latest = await db.meter_readings.find_one(
+        {
+            "user_id": user_id,
+            "meter_number": meter_number,
+            "provider_code": provider_code,
+        },
+        sort=[("reading_date", -1)],
+    )
+    if latest:
+        balance = latest.get("balance_units")
+        if balance is None and latest.get("current_reading") is not None:
+            balance = latest.get("current_reading")
+        return (
+            float(balance or 0),
+            latest.get("reading_date") or latest.get("created_at") or "",
+            reading_type,
+        )
+
+    return 0.0, datetime.now(timezone.utc).isoformat(), reading_type
+
+
+async def compute_meter_balance_estimate(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+    *,
+    avg_daily_usage: Optional[float] = None,
+    as_of: Optional[datetime] = None,
+) -> dict:
+    """Build a live balance estimate for one meter from stored readings and purchases."""
+    last_reading, last_reading_date, reading_type = await _resolve_check_in_baseline(
+        user_id, meter_number, provider_code
+    )
+
+    if avg_daily_usage is None or avg_daily_usage <= 0:
+        week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        history = await db.meter_readings.find(
+            {
+                "user_id": user_id,
+                "meter_number": meter_number,
+                "reading_date": {"$gte": week_ago},
+            }
+        ).to_list(100)
+        computed = _compute_daily_average(history)
+        avg_daily_usage = computed or DEFAULT_DAILY_USAGE.get(reading_type, 8.0)
+
+    tokens_bought = await _sum_tokens_bought_since(
+        user_id, meter_number, provider_code, last_reading_date
+    )
+
+    estimate = estimate_balance(
+        last_reading=last_reading,
+        last_reading_date=last_reading_date,
+        tokens_bought=tokens_bought,
+        avg_daily_usage=avg_daily_usage,
+        reading_type=reading_type,
+        as_of=as_of,
+    )
+    estimate["meter_number"] = meter_number
+    estimate["provider_code"] = provider_code
+    estimate["reading_type"] = reading_type
+    estimate["unit"] = "kWh" if reading_type == "electricity" else "m³"
+    return estimate
+
+
+async def record_physical_check_in(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+    current_balance: float,
+    *,
+    check_in_date: Optional[str] = None,
+    use_live_balance: bool = False,
+    link_live: bool = True,
+) -> dict:
+    """Store a verified on-meter balance and optionally link with PayChangu live data."""
+    from services.meter_live_provider import fetch_live_meter_status, supports_live_sync
+
+    code = (provider_code or "").upper()
+    account = (meter_number or "").strip()
+    live_link: Optional[dict] = None
+    effective_balance = float(current_balance)
+
+    if supports_live_sync(code) and (use_live_balance or link_live):
+        live = await fetch_live_meter_status(code, account)
+        if live.get("success"):
+            live_link = {
+                "balance_units": live.get("balance_units"),
+                "has_live_balance": live.get("has_live_balance", False),
+                "customer_name": live.get("customer_name"),
+                "balance_source": live.get("balance_source"),
+                "source": live.get("source", "paychangu_validate"),
+            }
+
+        if use_live_balance:
+            if not live_link or not live_link.get("has_live_balance") or live_link.get("balance_units") is None:
+                raise ValueError("PayChangu live balance is not available for this meter")
+            effective_balance = float(live_link["balance_units"])
+
+    when = _parse_estimate_date(check_in_date) or datetime.now(timezone.utc)
+    when_iso = when.isoformat()
+    reading_type = "electricity" if "escom" in code.lower() else "water"
+
+    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    history = await db.meter_readings.find(
+        {
+            "user_id": user_id,
+            "meter_number": account,
+            "reading_date": {"$gte": week_ago},
+        }
+    ).to_list(100)
+    daily_average = _compute_daily_average(history) or DEFAULT_DAILY_USAGE.get(
+        reading_type, 8.0
+    )
+
+    reading = MeterReading(
+        user_id=user_id,
+        meter_number=account,
+        provider_code=code,
+        reading_type=reading_type,
+        current_reading=effective_balance,
+        previous_reading=effective_balance,
+        units_used=0,
+        balance_units=round(effective_balance, 2),
+        daily_average=daily_average,
+        reading_source="physical_check_in",
+        reading_date=when_iso,
+        live_sync_at=datetime.now(timezone.utc).isoformat() if live_link else None,
+    )
+    doc = reading.model_dump()
+    if live_link:
+        doc["paychangu_live_balance"] = live_link.get("balance_units")
+        doc["paychangu_linked"] = bool(live_link.get("has_live_balance"))
+        if (
+            live_link.get("balance_units") is not None
+            and not use_live_balance
+        ):
+            doc["balance_variance"] = round(
+                effective_balance - float(live_link["balance_units"]), 2
+            )
+
+    await db.meter_readings.insert_one(doc)
+    doc.pop("_id", None)
+
+    estimate = await compute_meter_balance_estimate(
+        user_id, account, code, avg_daily_usage=daily_average, as_of=when
+    )
+    await check_meter_alerts(
+        user_id,
+        account,
+        estimate["estimated_balance_units"],
+        daily_average,
+    )
+
+    sync_result = None
+    if link_live and supports_live_sync(code):
+        sync_result = await sync_live_meter_reading(
+            user_id, account, code, force=True
+        )
+        if sync_result.get("live_sync"):
+            live_link = {**(live_link or {}), "live_sync": sync_result["live_sync"]}
+
+    return {
+        "check_in": doc,
+        "estimate": estimate,
+        "live_link": live_link,
+        "used_live_balance": use_live_balance,
+        "paychangu_sync": sync_result,
+    }
+
+
+async def get_check_in_live_prefill(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+) -> dict:
+    """Return PayChangu live balance to prefill the physical check-in form."""
+    from services.meter_live_provider import supports_live_sync
+
+    code = (provider_code or "").upper()
+    account = (meter_number or "").strip()
+    if not supports_live_sync(code):
+        return {
+            "supports_live_sync": False,
+            "paychangu_available": False,
+            "message": f"Live balance is not supported for {code}",
+        }
+
+    existing = await get_live_sync_status(user_id, account, code)
+    live_sync = existing if _live_sync_is_fresh(existing) else None
+    sync_result = None
+
+    if not live_sync:
+        sync_result = await sync_live_meter_reading(user_id, account, code, force=True)
+        live_sync = sync_result.get("live_sync") or existing
+
+    if not live_sync:
+        return {
+            "supports_live_sync": True,
+            "paychangu_available": False,
+            "message": sync_result.get("message") if sync_result else "No PayChangu data yet",
+        }
+
+    return {
+        "supports_live_sync": True,
+        "paychangu_available": bool(live_sync.get("has_live_balance")),
+        "paychangu_balance_units": live_sync.get("balance_units"),
+        "customer_name": live_sync.get("customer_name"),
+        "synced_at": live_sync.get("synced_at"),
+        "balance_source": live_sync.get("balance_source"),
+        "live_sync": live_sync,
+    }
 
 
 async def record_payment_for_monitoring(
@@ -420,6 +704,7 @@ async def _apply_live_status_to_reading(
     )
     doc = reading.model_dump()
     await db.meter_readings.insert_one(doc)
+    doc.pop("_id", None)
 
     if live_balance is not None:
         await check_meter_alerts(user_id, meter_number, live_balance, daily_average)
@@ -554,7 +839,7 @@ async def sync_all_live_meters_for_user(user_id: str, *, force: bool = False) ->
 
 
 async def enrich_meters_with_live_sync(user_id: str, meters: list[dict]) -> list[dict]:
-    """Attach PayChangu live_sync metadata to dashboard meter rows."""
+    """Attach PayChangu live_sync metadata and balance estimates to dashboard rows."""
     sync_docs = await db.meter_live_sync.find({"user_id": user_id}, {"_id": 0}).to_list(100)
     by_key = {
         f"{d['meter_number']}_{d['provider_code']}": d
@@ -566,6 +851,23 @@ async def enrich_meters_with_live_sync(user_id: str, meters: list[dict]) -> list
         row = dict(meter)
         if key in by_key:
             row["live_sync"] = by_key[key]
+
+        meter_number = meter.get("meter_number")
+        provider_code = meter.get("provider_code")
+        if meter_number and provider_code:
+            estimate = await compute_meter_balance_estimate(
+                user_id, meter_number, provider_code
+            )
+            row["balance_estimate"] = estimate
+
+            live = row.get("live_sync") or {}
+            if live.get("has_live_balance") and live.get("balance_units") is not None:
+                row["effective_balance_units"] = live["balance_units"]
+                row["balance_source"] = "paychangu_live"
+            else:
+                row["effective_balance_units"] = estimate["estimated_balance_units"]
+                row["balance_source"] = "estimated"
+
         enriched.append(row)
     return enriched
 

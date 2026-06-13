@@ -30,6 +30,7 @@ PROVIDER_TO_BILLER = {
     "DSTV": "dstv",
     "GOTV": "gotv",
     "STARTIMES": "startimes",
+    "MRA": "mra",
 }
 
 BILLERS_REQUIRING_AMOUNT = {"escom", "mra", "masm"}

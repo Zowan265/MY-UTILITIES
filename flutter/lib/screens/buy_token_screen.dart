@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../models/models.dart' as models;
 import '../utils/theme.dart';
+import '../widgets/eco_design_system.dart';
 import 'payment_screen.dart';
 
 class BuyTokenScreen extends StatefulWidget {
@@ -209,7 +210,26 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     );
   }
 
-  Future<void> _validateAccount() async {
+  bool get _isTaxProvider =>
+      widget.provider.type == 'tax' ||
+      const {'MRA', 'MASM'}.contains(widget.provider.code.toUpperCase());
+
+  bool get _needsAmountBeforeValidation => _isTaxProvider;
+
+  Future<void> _continueFromAccountStep() async {
+    final account = _accountController.text.trim();
+    if (account.isEmpty) {
+      _showError('Please enter your ${widget.provider.accountLabel ?? "account number"}');
+      return;
+    }
+    if (_needsAmountBeforeValidation) {
+      setState(() => _step = 2);
+      return;
+    }
+    await _validateAccount();
+  }
+
+  Future<void> _validateAccount({double? amount}) async {
     final account = _accountController.text.trim();
     if (account.isEmpty) {
       _showError('Please enter your ${widget.provider.accountLabel ?? "account number"}');
@@ -218,7 +238,11 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
 
     setState(() => _validating = true);
 
-    final result = await ApiService.validateMeter(widget.provider.code, account);
+    final result = await ApiService.validateMeter(
+      widget.provider.code,
+      account,
+      amount: amount,
+    );
 
     if (mounted) {
       setState(() => _validating = false);
@@ -275,6 +299,22 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         _showError('Minimum amount is MWK 100');
         return;
       }
+    }
+
+    if (_needsAmountBeforeValidation && _validationResult == null) {
+      setState(() => _validating = true);
+      final validation = await ApiService.validateMeter(
+        widget.provider.code,
+        _accountController.text.trim(),
+        amount: amount,
+      );
+      if (!mounted) return;
+      setState(() => _validating = false);
+      if (validation['valid'] != true && validation['success'] != true) {
+        _showError(validation['message'] ?? 'Account validation failed');
+        return;
+      }
+      setState(() => _validationResult = validation);
     }
 
     setState(() => _loading = true);
@@ -350,6 +390,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         Navigator.push(
           context,
           MaterialPageRoute(
+            settings: const RouteSettings(name: PaymentScreen.routeName),
             builder: (_) => PaymentScreen(
               transaction: transaction,
               provider: widget.provider,
@@ -414,16 +455,28 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     } else if (widget.provider.type == 'water') {
       providerIcon = Icons.water_drop;
       providerColor = AppColors.water;
+    } else if (widget.provider.type == 'tax') {
+      providerIcon = Icons.receipt_long;
+      providerColor = AppColors.tax;
     } else {
       providerIcon = Icons.tv;
       providerColor = AppColors.tv;
     }
 
     return Scaffold(
+      backgroundColor: EcoColors.canvas(isDark),
       appBar: AppBar(
-        title: Text(widget.provider.name),
+        backgroundColor: EcoColors.canvas(isDark),
+        elevation: 0,
+        title: Text(
+          'Make a Payment',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
+          ),
+        ),
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded),
           onPressed: () {
             if (_step > 1) {
               setState(() => _step--);
@@ -434,46 +487,40 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         ),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Provider Header
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [providerColor.withAlpha(204), providerColor],
-                ),
-                borderRadius: BorderRadius.circular(20),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               child: Row(
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(16),
+                    width: 44,
+                    height: 44,
                     decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(51),
-                      borderRadius: BorderRadius.circular(16),
+                      color: providerColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(providerIcon, color: Colors.white, size: 32),
+                    child: Icon(providerIcon, color: providerColor, size: 24),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           widget.provider.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                            color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
                           ),
                         ),
                         Text(
                           _getProviderTypeLabel(),
                           style: TextStyle(
-                            color: Colors.white.withAlpha(204),
+                            fontSize: 13,
+                            color: isDark ? AppColors.textSecondaryDark : EcoColors.muted,
                           ),
                         ),
                       ],
@@ -482,76 +529,24 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
-
-            // Progress Steps
-            _buildProgressIndicator(),
-            const SizedBox(height: 24),
-
-            // Step Content
-            if (_step == 1) _buildAccountStep(isDark),
-            if (_step == 2) _buildAmountStep(isDark),
+            HaloFlowStepper(
+              labels: const ['ACCOUNT', 'AMOUNT', 'CONFIRM'],
+              currentStep: _step,
+              isDark: isDark,
+            ),
+            const SizedBox(height: 20),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_step == 1) _buildAccountStep(isDark),
+                  if (_step == 2) _buildAmountStep(isDark),
+                ],
+              ),
+            ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildProgressIndicator() {
-    return Row(
-      children: [
-        _buildStepDot(1, 'Account'),
-        Expanded(child: _buildStepLine(1)),
-        _buildStepDot(2, 'Amount'),
-        Expanded(child: _buildStepLine(2)),
-        _buildStepDot(3, 'Pay'),
-      ],
-    );
-  }
-
-  Widget _buildStepDot(int step, String label) {
-    final isActive = _step >= step;
-    return Column(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: isActive ? AppColors.primary : Colors.grey.withAlpha(51),
-            shape: BoxShape.circle,
-          ),
-          child: Center(
-            child: isActive && _step > step
-                ? const Icon(Icons.check, color: Colors.white, size: 18)
-                : Text(
-                    '$step',
-                    style: TextStyle(
-                      color: isActive ? Colors.white : Colors.grey,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: isActive ? AppColors.primary : Colors.grey,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStepLine(int afterStep) {
-    final isActive = _step > afterStep;
-    return Container(
-      height: 3,
-      margin: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: isActive ? AppColors.primary : Colors.grey.withAlpha(51),
-        borderRadius: BorderRadius.circular(2),
       ),
     );
   }
@@ -572,7 +567,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           controller: _accountController,
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _validateAccount(),
+          onSubmitted: (_) => _continueFromAccountStep(),
           decoration: InputDecoration(
             labelText: widget.provider.accountLabel ?? 'Account Number',
             hintText: 'Enter your meter/account number',
@@ -648,7 +643,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         const SizedBox(height: 24),
 
         ElevatedButton(
-          onPressed: _validating ? null : _validateAccount,
+          onPressed: _validating ? null : _continueFromAccountStep,
           style: ElevatedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
           ),
@@ -658,12 +653,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                   width: 24,
                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                 )
-              : const Row(
+              : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('Validate Account'),
-                    SizedBox(width: 8),
-                    Icon(Icons.arrow_forward),
+                    Text(_needsAmountBeforeValidation ? 'Continue' : 'Validate Account'),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.arrow_forward),
                   ],
                 ),
         ),
@@ -747,27 +742,27 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
               final n = double.tryParse(v.trim());
               if (n != null) _refreshCheckoutPreview(n);
             },
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Amount (MWK)',
-              hintText: 'Minimum MWK 100',
-              prefixIcon: Icon(Icons.attach_money),
+              hintText: _isTaxProvider ? 'Enter amount' : 'Minimum MWK 100',
               prefixText: 'MWK ',
             ),
           ),
-          const SizedBox(height: 12),
-          // Quick amount buttons
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [500, 1000, 2000, 5000, 10000].map<Widget>((amount) {
-              return ActionChip(
-                label: Text('MWK ${NumberFormat('#,###').format(amount)}'),
-                onPressed: () {
-                  _amountController.text = amount.toString();
-                },
-              );
-            }).toList(),
-          ),
+          if (!_isTaxProvider) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [500, 1000, 2000, 5000, 10000].map<Widget>((amount) {
+                return ActionChip(
+                  label: Text('MWK ${NumberFormat('#,###').format(amount)}'),
+                  onPressed: () {
+                    _amountController.text = amount.toString();
+                  },
+                );
+              }).toList(),
+            ),
+          ],
           if (_checkoutPreview != null &&
               ((_checkoutPreview!['credit_repayment'] as num?)?.toDouble() ?? 0) > 0) ...[
             const SizedBox(height: 16),
@@ -797,12 +792,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         const SizedBox(height: 24),
 
         ElevatedButton(
-          onPressed: _loading ? null : _proceedToPayment,
+          onPressed: (_loading || _validating) ? null : _proceedToPayment,
           style: ElevatedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
             backgroundColor: AppColors.success,
           ),
-          child: _loading
+          child: (_loading || _validating)
               ? const SizedBox(
                   height: 24,
                   width: 24,
@@ -910,6 +905,8 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         return 'Water Payment';
       case 'tv':
         return 'TV Subscription';
+      case 'tax':
+        return 'Tax Payment';
       default:
         return 'Utility Payment';
     }

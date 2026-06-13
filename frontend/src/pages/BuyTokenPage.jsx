@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
 import {
-  Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy
+  Zap, Droplets, Tv, Receipt, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy
 } from "lucide-react";
 
 const api = axios.create({ baseURL: API_URL });
@@ -41,6 +41,7 @@ function validatedCustomerName(validation) {
 function holderLabel(provider) {
   if (provider?.type === "electricity") return "Meter holder";
   if (provider?.type === "water") return "Account holder";
+  if (provider?.type === "tax") return "Taxpayer";
   return "Account holder";
 }
 
@@ -86,6 +87,7 @@ export default function BuyTokenPage() {
   const navigate = useNavigate();
 
   const billerMapping = { "ESCOM": "escom", "LWB": "llwb", "BWB": "blwb", "NRWB": "nrwb", "MRA": "mra", "MASM": "masm" };
+  const isTaxProvider = selectedProvider?.type === "tax" || selectedProvider?.code === "MRA";
 
   useEffect(() => { fetchData(); }, []);
 
@@ -225,6 +227,7 @@ export default function BuyTokenPage() {
     if (provider.type === "electricity") return <Zap className="w-6 h-6 text-yellow-500" />;
     if (provider.type === "water") return <Droplets className="w-6 h-6 text-cyan-500" />;
     if (provider.type === "tv") return <Tv className="w-6 h-6 text-blue-500" />;
+    if (provider.type === "tax") return <Receipt className="w-6 h-6 text-purple-500" />;
     return <CreditCard className="w-6 h-6 text-gray-500" />;
   };
 
@@ -232,6 +235,7 @@ export default function BuyTokenPage() {
     if (provider.type === "electricity") return "bg-yellow-500/20";
     if (provider.type === "water") return "bg-cyan-500/20";
     if (provider.type === "tv") return "bg-blue-500/20";
+    if (provider.type === "tax") return "bg-purple-500/20";
     return "bg-gray-500/20";
   };
 
@@ -258,7 +262,7 @@ export default function BuyTokenPage() {
       {step === 1 && (
         <div className="space-y-6">
           <h2 className="text-xl font-semibold">Select Service Provider</h2>
-          {["electricity", "water", "tv"].map(type => {
+          {["electricity", "water", "tv", "tax"].map(type => {
             const typeProviders = providers.filter(p => p.type === type);
             if (typeProviders.length === 0) return null;
             return (
@@ -267,6 +271,7 @@ export default function BuyTokenPage() {
                   {type === "electricity" && <><Zap className="w-4 h-4 text-yellow-500" /> Electricity</>}
                   {type === "water" && <><Droplets className="w-4 h-4 text-cyan-500" /> Water</>}
                   {type === "tv" && <><Tv className="w-4 h-4 text-blue-500" /> TV Subscriptions</>}
+                  {type === "tax" && <><Receipt className="w-4 h-4 text-purple-500" /> Tax</>}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {typeProviders.map((provider) => (
@@ -346,15 +351,17 @@ export default function BuyTokenPage() {
               <div>
                 <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
                 <input type="number" value={formData.amount} onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
-                  placeholder="Enter amount" min="100" step="100"
+                  placeholder="Enter amount" min={isTaxProvider ? undefined : "100"} step="100"
                   className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="amount-input" />
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {[1000, 2000, 5000, 10000].map((amt) => (
-                    <button key={amt} type="button" onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))} className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all">
-                      MWK {amt.toLocaleString()}
-                    </button>
-                  ))}
-                </div>
+                {!isTaxProvider && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {[1000, 2000, 5000, 10000].map((amt) => (
+                      <button key={amt} type="button" onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))} className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all">
+                        MWK {amt.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {selectedProvider.type !== "tv" && selectedProvider.locations?.length > 0 && (

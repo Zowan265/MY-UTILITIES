@@ -3,6 +3,10 @@ import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
+import '../widgets/eco_design_system.dart';
+import '../widgets/utility_design_system.dart';
+import '../widgets/smart_pay_nav_bar.dart';
+import '../widgets/smart_pay_ui.dart';
 
 class HistoryTab extends StatefulWidget {
   const HistoryTab({super.key});
@@ -84,30 +88,56 @@ class _HistoryTabState extends State<HistoryTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasActiveFilters = _statusFilter != 'all' || _providerFilter != 'all' || _searchQuery.isNotEmpty;
     // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
-    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
+    final bottomPad = SmartPayNavBar.totalHeight(context);
+    const segmentMap = {'All': 'all', 'Paid': 'completed', 'Pending': 'pending', 'Failed': 'failed'};
+    final segmentLabel = segmentMap.entries
+        .firstWhere((e) => e.value == _statusFilter, orElse: () => const MapEntry('All', 'all'))
+        .key;
+    final totalPaid = _transactions
+        .where((t) => t.status == 'completed')
+        .fold<double>(0, (sum, t) => sum + t.amount);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: const Text('Transaction History'),
-        actions: [
-          if (hasActiveFilters)
-            TextButton(
-              onPressed: _clearFilters,
-              child: const Text('Clear'),
+      backgroundColor: EcoColors.canvas(isDark),
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            EcoPageHeader(
+              title: 'Bills & Transactions',
+              subtitle: 'Payment history and receipts',
+              badges: ['Payment history'],
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (hasActiveFilters)
+                    TextButton(onPressed: _clearFilters, child: const Text('Clear')),
+                  IconButton(
+                    icon: Icon(_showFilters ? Icons.tune_rounded : Icons.tune_outlined),
+                    onPressed: () => setState(() => _showFilters = !_showFilters),
+                  ),
+                ],
+              ),
             ),
-          IconButton(
-            icon: Icon(_showFilters ? Icons.filter_list_off : Icons.filter_list),
-            onPressed: () => setState(() => _showFilters = !_showFilters),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Search Bar
-          Container(
-            padding: const EdgeInsets.all(16),
-            color: isDark ? AppColors.surfaceDark : Colors.white,
+            EcoHeroPanel(
+              label: 'Total paid',
+              amount: 'MWK ${totalPaid.toStringAsFixed(0)}',
+              subtitle: '${_transactions.length} transaction${_transactions.length == 1 ? '' : 's'}',
+            ),
+            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            SegmentFilterBar(
+              options: segmentMap.keys.toList(),
+              selected: segmentLabel,
+              isDark: isDark,
+              onSelected: (label) {
+                setState(() => _statusFilter = segmentMap[label] ?? 'all');
+                _loadTransactions();
+              },
+            ),
+            const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: TextField(
               controller: _searchController,
               onChanged: _onSearchChanged,
@@ -124,7 +154,7 @@ class _HistoryTabState extends State<HistoryTab> {
                       )
                     : null,
                 filled: true,
-                fillColor: isDark ? AppColors.backgroundDark : Colors.grey[100],
+                fillColor: AppColors.inset(isDark),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide.none,
@@ -234,16 +264,18 @@ class _HistoryTabState extends State<HistoryTab> {
                   ? const Center(child: CircularProgressIndicator())
                   : _transactions.isEmpty
                       ? _buildEmptyState(isDark, hasActiveFilters)
-                      : ListView.builder(
-                          padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
-                          itemCount: _transactions.length,
-                          itemBuilder: (context, index) {
-                            return _buildTransactionCard(_transactions[index], isDark);
-                          },
+                      : ListView(
+                          padding: EdgeInsets.fromLTRB(20, 8, 20, bottomPad),
+                          children: buildGroupedTransactionList(
+                            transactions: _transactions,
+                            isDark: isDark,
+                            onTap: (txn) => _showTransactionDetails(txn, isDark),
+                          ),
                         ),
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -288,116 +320,6 @@ class _HistoryTabState extends State<HistoryTab> {
               ),
             ],
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildTransactionCard(Transaction transaction, bool isDark) {
-    final dateFormat = DateFormat('MMM d, yyyy • h:mm a');
-    final providerIcon = _getProviderIcon(transaction.providerCode);
-    final providerColor = _getProviderColor(transaction.providerCode);
-    final statusColor = _getStatusColor(transaction.status);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showTransactionDetails(transaction, isDark),
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                // Provider Icon
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: providerColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(providerIcon, color: providerColor, size: 24),
-                ),
-                
-                const SizedBox(width: 12),
-                
-                // Details
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        transaction.providerCode,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        transaction.accountNumber,
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        dateFormat.format(transaction.createdAt),
-                        style: TextStyle(
-                          color: Colors.grey[500],
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                
-                // Amount & Status
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'MWK ${NumberFormat('#,###').format(transaction.amount)}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        transaction.status.toUpperCase(),
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );

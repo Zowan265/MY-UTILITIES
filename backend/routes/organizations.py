@@ -8,11 +8,18 @@ from fastapi import APIRouter, HTTPException, Depends
 
 from models.schemas import (
     Organization, OrganizationMeter, ChequePaymentRequest,
-    RegisterOrganization, AddOrganizationMeter, CreateChequeRequest, ApproveChequeRequest
+    RegisterOrganization, AddOrganizationMeter, CreateChequeRequest,
+    CreateOrganizationPayment, ApproveChequeRequest,
 )
 from utils.database import db
 from utils.auth import get_current_user, get_admin_user
 from services.paychangu_service import fulfill_utility_purchase
+from services.org_payment_service import (
+    ORG_PAYMENT_METHODS,
+    create_cheque_payment,
+    create_paychangu_bulk_payment,
+    create_wallet_bulk_payment,
+)
 
 router = APIRouter(prefix="/organizations", tags=["Organizations"])
 
@@ -98,34 +105,63 @@ async def add_organization_meter(
 
 
 @router.post("/{org_id}/cheque-payment")
+@router.post("/{org_id}/cheque-request")
 async def create_cheque_payment_request(
     org_id: str,
     request: CreateChequeRequest,
     current_user: dict = Depends(get_current_user)
 ):
     """Create a cheque payment request"""
-    org = await db.organizations.find_one({"id": org_id})
-    if not org:
-        raise HTTPException(status_code=404, detail="Organization not found")
-    
-    if org["status"] != "approved":
-        raise HTTPException(status_code=400, detail="Organization must be approved for cheque payments")
-    
-    total_amount = sum(m.get("amount", 0) for m in request.meters)
-    
-    cheque_request = ChequePaymentRequest(
-        organization_id=org_id,
-        meters=request.meters,
-        total_amount=total_amount,
+    result = await create_cheque_payment(
+        org_id,
+        request.meters,
+        current_user["id"],
         cheque_number=request.cheque_number,
         cheque_date=request.cheque_date,
         bank_name=request.bank_name,
         notes=request.notes,
-        submitted_by=current_user["id"]
     )
-    
-    await db.cheque_requests.insert_one(cheque_request.model_dump())
-    return {"success": True, "cheque_request": cheque_request.model_dump()}
+    return result
+
+
+@router.post("/{org_id}/payments")
+async def create_organization_payment(
+    org_id: str,
+    request: CreateOrganizationPayment,
+    current_user: dict = Depends(get_current_user),
+):
+    """Pay for multiple organization meters via PayChangu, wallet, or cheque."""
+    method = (request.payment_method or "paychangu").lower()
+    if method not in ORG_PAYMENT_METHODS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid payment method. Choose one of: {', '.join(sorted(ORG_PAYMENT_METHODS))}",
+        )
+
+    if method == "cheque":
+        return await create_cheque_payment(
+            org_id,
+            request.meters,
+            current_user["id"],
+            cheque_number=request.cheque_number,
+            cheque_date=request.cheque_date,
+            bank_name=request.bank_name,
+            notes=request.notes,
+        )
+
+    if method == "wallet":
+        return await create_wallet_bulk_payment(
+            org_id,
+            request.meters,
+            current_user["id"],
+            customer_name=current_user.get("full_name"),
+        )
+
+    return await create_paychangu_bulk_payment(
+        org_id,
+        request.meters,
+        current_user["id"],
+    )
 
 
 @router.get("/{org_id}/cheque-requests")

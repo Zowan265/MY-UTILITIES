@@ -22,3 +22,5 @@ export { default as RealTimeMonitoringPage } from './RealTimeMonitoringPage';
 export { default as OrganizationDashboardPage } from './OrganizationDashboardPage';
 export { default as SmartAutomationPage } from './SmartAutomationPage';
 export { default as MalawiFeaturesPage } from './MalawiFeaturesPage';
+export { default as ServicesPage } from './ServicesPage';
+export { default as RequestsPage } from './RequestsPage';

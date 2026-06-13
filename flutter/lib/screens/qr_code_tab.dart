@@ -249,7 +249,7 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
                   decoration: InputDecoration(
                     labelText: 'Amount (Optional)',
                     hintText: 'Enter amount',
-                    prefixIcon: const Icon(Icons.attach_money),
+                    prefixText: 'MWK ',
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),

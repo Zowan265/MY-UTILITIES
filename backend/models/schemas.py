@@ -371,6 +371,15 @@ class CreateChequeRequest(BaseModel):
     bank_name: Optional[str] = None
     notes: Optional[str] = None
 
+class CreateOrganizationPayment(BaseModel):
+    """Pay for multiple organization meters via cheque, PayChangu, or wallet."""
+    meters: List[dict]  # [{meter_number, provider_code, amount}]
+    payment_method: str = "paychangu"  # paychangu, wallet, cheque
+    cheque_number: Optional[str] = None
+    cheque_date: Optional[str] = None
+    bank_name: Optional[str] = None
+    notes: Optional[str] = None
+
 class ApproveChequeRequest(BaseModel):
     approved: bool
     rejection_reason: Optional[str] = None
@@ -636,6 +645,15 @@ class TenantBillCreate(BaseModel):
     bill_type: str = "utilities"  # utilities, rent, combined
     due_date: Optional[str] = None
     description: Optional[str] = None
+
+class LandlordMeterPaymentItem(BaseModel):
+    unit_id: str
+    amount: float
+
+class CreateLandlordPayment(BaseModel):
+    """Pay for multiple rental units in one checkout (PayChangu or wallet)."""
+    meters: List[LandlordMeterPaymentItem]
+    payment_method: str = "paychangu"  # paychangu, wallet
 
 
 # ============== FAMILY UTILITY MANAGEMENT ==============

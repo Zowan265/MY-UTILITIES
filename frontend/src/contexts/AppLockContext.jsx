@@ -48,9 +48,10 @@ export const AppLockProvider = ({ children }) => {
       }
       setUnlocked(false);
     } catch {
-      // If status cannot be loaded, assume guard is on so admin APIs are not called without unlock.
-      setGuardEnabled(true);
-      setUnlocked(false);
+      // Backend unreachable — don't hard-block admin UI locally.
+      // Admin APIs still enforce the guard on the server when enabled.
+      setGuardEnabled(false);
+      setUnlocked(true);
     } finally {
       setLoading(false);
     }

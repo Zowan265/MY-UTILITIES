@@ -124,6 +124,7 @@ class AuthProvider extends ChangeNotifier {
     await ApiService.clearAuth();
     _user = null;
     _error = null;
+    _isLoading = false;
     notifyListeners();
   }
   

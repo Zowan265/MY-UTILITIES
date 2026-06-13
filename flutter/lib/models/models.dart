@@ -21,15 +21,25 @@ class User {
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
-      id: json['id'] ?? '',
-      phone: json['phone'] ?? '',
-      email: json['email'],
+      id: json['id']?.toString() ?? '',
+      phone: json['phone']?.toString() ?? '',
+      email: json['email']?.toString(),
       fullName: json['full_name'] ?? json['fullName'] ?? '',
-      isAdmin: json['is_admin'] ?? false,
-      isVerified: json['is_verified'] ?? false,
-      language: json['language'],
-      theme: json['theme'],
+      isAdmin: _asBool(json['is_admin']),
+      isVerified: _asBool(json['is_verified']),
+      language: json['language']?.toString(),
+      theme: json['theme']?.toString(),
     );
+  }
+
+  static bool _asBool(dynamic value) {
+    if (value is bool) return value;
+    if (value is int) return value != 0;
+    if (value is String) {
+      final normalized = value.toLowerCase();
+      return normalized == 'true' || normalized == '1';
+    }
+    return false;
   }
 
   Map<String, dynamic> toJson() {

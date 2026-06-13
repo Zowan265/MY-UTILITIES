@@ -447,7 +447,8 @@ INSERT INTO providers (id, code, name, type, icon, color, description, account_l
     (UUID(), 'CRWB', 'Central Region Water Board', 'water', 'Droplets', '#67E8F9', 'Central Region Water Board - Water bill payments', 'Account Number', 'crwb', TRUE, 6),
     (UUID(), 'DSTV', 'DStv', 'tv', 'Tv', '#3B82F6', 'Digital Satellite Television - Premium TV subscriptions', 'Smart Card Number', NULL, FALSE, 7),
     (UUID(), 'GOTV', 'GOtv', 'tv', 'Tv', '#8B5CF6', 'GOtv Malawi - Affordable TV packages', 'IUC Number', NULL, FALSE, 8),
-    (UUID(), 'STARTIMES', 'StarTimes', 'tv', 'Tv', '#F97316', 'StarTimes - Digital TV subscriptions', 'Smart Card Number', NULL, FALSE, 9)
+    (UUID(), 'STARTIMES', 'StarTimes', 'tv', 'Tv', '#F97316', 'StarTimes - Digital TV subscriptions', 'Smart Card Number', NULL, FALSE, 9),
+    (UUID(), 'MRA', 'Malawi Revenue Authority', 'tax', 'Receipt', '#8B5CF6', 'Malawi Revenue Authority - Tax payments via TPIN', 'TPIN', 'mra', TRUE, 10)
 ON DUPLICATE KEY UPDATE 
     name = VALUES(name),
     description = VALUES(description),

@@ -1,15 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../services/api_service.dart';
 import '../services/payment_deep_link_service.dart';
+import '../services/payment_status_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import 'main_screen.dart';
 
 /// Shown when PayChangu redirects back via myutilities:// deep link.
 class PaymentReturnScreen extends StatefulWidget {
+  static const routeName = '/payment-return';
+
   final PaymentReturnParams params;
 
   const PaymentReturnScreen({super.key, required this.params});
@@ -19,13 +19,14 @@ class PaymentReturnScreen extends StatefulWidget {
 }
 
 class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
-  String _phase = 'checking';
+  PaymentSyncPhase _phase = PaymentSyncPhase.checking;
   String? _token;
   String? _customerName;
   String? _errorDetail;
+  String? _fulfillmentError;
   String? _txId;
-  Timer? _pollTimer;
-  int _attempts = 0;
+  PaymentStatusPoller? _poller;
+  bool _syncing = false;
 
   @override
   void initState() {
@@ -33,124 +34,60 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
     _txId = widget.params.txId;
     if (widget.params.status == 'cancelled' ||
         widget.params.status == 'canceled') {
-      setState(() => _phase = 'failed');
+      _phase = PaymentSyncPhase.failed;
       return;
     }
-    _sync();
-    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (_phase == 'success' || _phase == 'failed' || _attempts >= 15) {
-        _pollTimer?.cancel();
-        return;
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _poller?.dispose();
+    _poller = PaymentStatusPoller(
+      transactionId: _txId,
+      txRef: widget.params.txRef,
+      onUpdate: _applySnapshot,
+      onTerminal: _applySnapshot,
+    )..start();
+  }
+
+  void _applySnapshot(PaymentStatusSnapshot snapshot) {
+    if (!mounted) return;
+    setState(() {
+      _syncing = !snapshot.isTerminal &&
+          snapshot.phase != PaymentSyncPhase.stalled;
+      if (snapshot.transactionId != null) {
+        _txId = snapshot.transactionId;
       }
-      _sync(silent: true);
+      _phase = snapshot.phase;
+      _token = snapshot.token;
+      _customerName = snapshot.customerName;
+      _errorDetail = snapshot.errorDetail;
+      _fulfillmentError = snapshot.fulfillmentError;
     });
   }
 
-  @override
-  void dispose() {
-    _pollTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _sync({bool silent = false}) async {
-    if (!silent) setState(() => _phase = 'checking');
-    _attempts++;
-
-    Map<String, dynamic> data;
-    final txRef = widget.params.txRef;
-    if (txRef != null && txRef.isNotEmpty) {
-      data = await ApiService.syncPaymentByReference(txRef);
-    } else if (_txId != null) {
-      data = await ApiService.syncPaymentByTransactionId(_txId!);
-    } else {
-      setState(() => _phase = 'error');
-      return;
-    }
-
-    if (!mounted) return;
-    if (data['error'] != null) {
-      if (_attempts >= 3) {
-        setState(() {
-          _phase = 'error';
-          _errorDetail = data['error'].toString();
-        });
-      }
-      return;
-    }
-
-    final status = data['status']?.toString();
-    final token = data['token']?.toString();
-    if (data['id'] != null) _txId = data['id'].toString();
-    _customerName = data['customer_name']?.toString();
-
-    if (status == 'success' && token != null && token.isNotEmpty) {
-      _pollTimer?.cancel();
-      setState(() {
-        _phase = 'success';
-        _token = token;
-      });
-      return;
-    }
-
-    if (status == 'fulfillment_failed') {
-      setState(() {
-        _phase = 'fulfillment_failed';
-        _errorDetail = data['fulfillment_error']?.toString();
-      });
-      await _retryFulfillment();
-      return;
-    }
-
-    if (status == 'processing') {
-      setState(() => _phase = 'processing');
-      return;
-    }
-
-    if (status == 'failed' || status == 'expired') {
-      _pollTimer?.cancel();
-      setState(() => _phase = 'failed');
-      return;
-    }
-
-    if (_txId != null &&
-        (status == 'pending' || status == 'processing') &&
-        _attempts >= 2) {
-      final verified = await ApiService.verifyPayment(_txId!);
-      final tx = verified['transaction'] as Map<String, dynamic>?;
-      if (tx != null &&
-          tx['status'] == 'success' &&
-          tx['token'] != null &&
-          '${tx['token']}'.isNotEmpty) {
-        _pollTimer?.cancel();
-        setState(() {
-          _phase = 'success';
-          _token = tx['token'].toString();
-        });
-        return;
-      }
-    }
-
-    if (!silent) {
-      setState(() => _phase = status == 'pending' ? 'pending' : 'checking');
-    }
+  Future<void> _sync() async {
+    setState(() => _syncing = true);
+    await _poller?.syncNow();
+    if (mounted) setState(() => _syncing = false);
   }
 
   Future<void> _retryFulfillment() async {
     if (_txId == null) return;
-    final res = await ApiService.retryPaymentFulfillment(_txId!);
-    final tx = res['transaction'] as Map<String, dynamic>?;
-    if (tx != null &&
-        tx['status'] == 'success' &&
-        tx['token'] != null &&
-        '${tx['token']}'.isNotEmpty) {
-      _pollTimer?.cancel();
-      if (mounted) {
-        setState(() {
-          _phase = 'success';
-          _token = tx['token'].toString();
-        });
-      }
-    }
+    setState(() => _syncing = true);
+    final res = await PaymentStatusService.sync(
+      transactionId: _txId,
+      attempt: 2,
+    );
+    if (!mounted) return;
+    _applySnapshot(res);
+    setState(() => _syncing = false);
+  }
+
+  @override
+  void dispose() {
+    _poller?.dispose();
+    super.dispose();
   }
 
   @override
@@ -158,7 +95,7 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Payment'),
-        automaticallyImplyLeading: _phase != 'checking',
+        automaticallyImplyLeading: _phase != PaymentSyncPhase.checking,
       ),
       body: Center(
         child: Padding(
@@ -171,38 +108,59 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
 
   Widget _buildBody() {
     switch (_phase) {
-      case 'checking':
-        return const Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text('Verifying payment…', style: TextStyle(fontSize: 18)),
-          ],
+      case PaymentSyncPhase.checking:
+        return _syncColumn(
+          const Text('Verifying payment…', style: TextStyle(fontSize: 18)),
         );
-      case 'processing':
+      case PaymentSyncPhase.processing:
+        return _syncColumn(
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Issuing your token…',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Payment confirmed. Utility token delivery in progress.',
+                textAlign: TextAlign.center,
+              ),
+              if (_fulfillmentError != null) ...[
+                const SizedBox(height: 8),
+                Text(_fulfillmentError!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12)),
+              ],
+              const SizedBox(height: 16),
+              OutlinedButton(
+                onPressed: _syncing ? null : _sync,
+                child: const Text('Refresh'),
+              ),
+            ],
+          ),
+        );
+      case PaymentSyncPhase.stalled:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(),
+            const Icon(Icons.hourglass_top, color: AppColors.warning, size: 56),
             const SizedBox(height: 16),
             const Text(
-              'Issuing your token…',
+              'Token delivery in progress',
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Payment confirmed. Utility token delivery in progress.',
+            Text(
+              _fulfillmentError ?? PaymentStatusSnapshot.stalledMessage,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => _sync(),
+            ElevatedButton(
+              onPressed: _syncing ? null : _sync,
               child: const Text('Refresh'),
             ),
           ],
         );
-      case 'success':
+      case PaymentSyncPhase.success:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -259,7 +217,7 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
             ),
           ],
         );
-      case 'fulfillment_failed':
+      case PaymentSyncPhase.fulfillmentFailed:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -269,30 +227,37 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
               'Token not issued yet',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            if (_errorDetail != null)
+            if (_fulfillmentError != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(_errorDetail!, textAlign: TextAlign.center),
+                child: Text(_fulfillmentError!, textAlign: TextAlign.center),
               ),
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: _retryFulfillment,
+              onPressed: _syncing ? null : _retryFulfillment,
               child: const Text('Retry token delivery'),
             ),
           ],
         );
-      case 'pending':
+      case PaymentSyncPhase.pending:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.hourglass_top, color: AppColors.warning, size: 56),
             const SizedBox(height: 16),
             const Text('Payment still pending'),
+            if (_errorDetail != null) ...[
+              const SizedBox(height: 8),
+              Text(_errorDetail!, textAlign: TextAlign.center),
+            ],
             const SizedBox(height: 16),
-            ElevatedButton(onPressed: () => _sync(), child: const Text('Check again')),
+            ElevatedButton(
+              onPressed: _syncing ? null : _sync,
+              child: const Text('Check again'),
+            ),
           ],
         );
-      case 'failed':
+      case PaymentSyncPhase.failed:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -306,7 +271,7 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
             ),
           ],
         );
-      default:
+      case PaymentSyncPhase.error:
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -314,9 +279,23 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
             const SizedBox(height: 12),
             Text(_errorDetail ?? 'Could not confirm payment'),
             const SizedBox(height: 16),
-            ElevatedButton(onPressed: () => _sync(), child: const Text('Retry')),
+            ElevatedButton(
+              onPressed: _syncing ? null : _sync,
+              child: const Text('Retry'),
+            ),
           ],
         );
     }
+  }
+
+  Widget _syncColumn(Widget message) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CircularProgressIndicator(),
+        const SizedBox(height: 16),
+        message,
+      ],
+    );
   }
 }
