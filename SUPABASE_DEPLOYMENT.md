@@ -33,6 +33,25 @@ sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 ```
 
+## Supabase Edge Functions (`@supabase/server`)
+
+Edge Functions live in `supabase/functions/` and use `withSupabase` from `@supabase/server`.
+
+```bash
+cd supabase && npm install
+supabase functions deploy
+```
+
+See **`supabase/README.md`** for auth modes, env vars, and local testing.
+
+Required SDK env vars (Dashboard → **Connect**):
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SECRET_KEY`
+- `SUPABASE_JWKS_URL`
+
+---
+
 ## Quick setup (you already have a Supabase project)
 
 On your machine (repo root), with **Supabase → Database → Connection string (URI)** in `.env`:

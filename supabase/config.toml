@@ -1,0 +1,19 @@
+# Supabase local + deploy config for SmartPay Utilities Edge Functions.
+# Replace project_id with your Supabase project ref (Dashboard → Project Settings → General).
+
+project_id = "your-project-ref"
+
+[api]
+enabled = true
+port = 54321
+
+[functions]
+# Default: platform validates user JWT before handler runs (good for auth: "user").
+
+# Public health check — no JWT on the wire
+[functions.health]
+verify_jwt = false
+
+# Service-to-service / cron — uses secret key on apikey header, not user JWT
+[functions.internal]
+verify_jwt = false
