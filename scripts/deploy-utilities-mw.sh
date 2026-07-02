@@ -21,6 +21,13 @@ if [[ "${JWT_SECRET:-}" == "REPLACE_WITH_openssl_rand_hex_32" ]] || [[ -z "${JWT
   exit 1
 fi
 
+if [[ "${DB_BACKEND:-supabase}" == "supabase" ]]; then
+  if [[ -z "${SUPABASE_DB_CONNECTION_STRING:-}" ]]; then
+    echo "Set SUPABASE_DB_CONNECTION_STRING in .env (Supabase → Database → Connection string)"
+    exit 1
+  fi
+fi
+
 export REACT_APP_BACKEND_URL="${REACT_APP_BACKEND_URL:-$BASE_URL}"
 
 echo "Building for ${BASE_URL}..."

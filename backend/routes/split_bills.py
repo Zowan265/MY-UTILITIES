@@ -9,14 +9,11 @@ from datetime import datetime, timezone
 import uuid
 import random
 import os
-from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
 
-router = APIRouter(prefix="/split-bills", tags=["Split Bills"])
+from utils.database import db
 
-mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'test_database')]
+router = APIRouter(prefix="/split-bills", tags=["Split Bills"])
 
 JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"

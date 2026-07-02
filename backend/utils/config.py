@@ -98,6 +98,18 @@ SENDER_NAME = os.environ.get('SENDER_NAME', 'Utilities MW')
 MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
 DB_NAME = os.environ.get('DB_NAME', 'test_database')
 
+# Supabase (Postgres) backend
+# Use Supabase "Connection string" (Database Settings → Connection string).
+# Example format: postgresql://postgres:<password>@<host>:5432/postgres?sslmode=require
+SUPABASE_DB_CONNECTION_STRING = os.environ.get('SUPABASE_DB_CONNECTION_STRING', '').strip() or None
+
+# Choose database backend. If empty, we auto-detect:
+# - supabase when SUPABASE_DB_CONNECTION_STRING is set
+# - otherwise mongo
+DB_BACKEND = os.environ.get('DB_BACKEND', '').strip().lower()
+if not DB_BACKEND:
+    DB_BACKEND = 'supabase' if SUPABASE_DB_CONNECTION_STRING else 'mongodb'
+
 # CORS — utilities.mw + www
 _default_cors_prod = f'https://{SITE_DOMAIN},https://www.{SITE_DOMAIN}'
 _cors_raw = os.environ.get('CORS_ORIGINS', '*' if not IS_PRODUCTION else _default_cors_prod)
@@ -157,6 +169,9 @@ def validate_production_config() -> None:
             errors.append("PAYCHANGU_SECRET_KEY is required (REQUIRE_INTEGRATIONS=true)")
         if not is_smtp_configured():
             errors.append("SMTP_USER and SMTP_PASSWORD are required (REQUIRE_INTEGRATIONS=true)")
+    if DB_BACKEND == 'supabase':
+        if not SUPABASE_DB_CONNECTION_STRING:
+            errors.append("SUPABASE_DB_CONNECTION_STRING is required when DB_BACKEND=supabase")
     if APP_GUARD_ENABLED and not APP_MASTER_PASSWORD_HASH:
         errors.append("APP_MASTER_PASSWORD_HASH is required when APP_GUARD_ENABLED=true")
     if not FIELD_ENCRYPTION_KEY:

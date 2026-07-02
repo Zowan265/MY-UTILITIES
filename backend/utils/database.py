@@ -1,9 +1,18 @@
 """
 Database connection singleton
 """
-from motor.motor_asyncio import AsyncIOMotorClient
-from .config import MONGO_URL, DB_NAME
+from __future__ import annotations
 
-# MongoDB connection
-client = AsyncIOMotorClient(MONGO_URL)
-db = client[DB_NAME]
+from .config import DB_BACKEND, MONGO_URL, DB_NAME, SUPABASE_DB_CONNECTION_STRING
+
+if DB_BACKEND == "supabase":
+    from .supabase_document_store import MongoLikeDB, SupabaseDocumentStore
+
+    _store = SupabaseDocumentStore(SUPABASE_DB_CONNECTION_STRING or "")
+    db = MongoLikeDB(_store)
+else:
+    # Legacy MongoDB backend (dev / fallback)
+    from motor.motor_asyncio import AsyncIOMotorClient
+
+    _client = AsyncIOMotorClient(MONGO_URL)
+    db = _client[DB_NAME]

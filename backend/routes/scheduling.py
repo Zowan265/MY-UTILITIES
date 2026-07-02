@@ -13,15 +13,11 @@ from datetime import datetime, timezone, timedelta
 from enum import Enum
 import uuid
 import os
-from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
 
 router = APIRouter(prefix="/scheduling", tags=["Scheduling"])
 
-# Database connection
-mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'test_database')]
+from utils.database import db
 
 # JWT Config
 JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')

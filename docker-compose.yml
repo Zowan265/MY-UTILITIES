@@ -10,6 +10,8 @@ services:
       - "80:80"
     environment:
       - ENV=${ENV:-production}
+      - DB_BACKEND=${DB_BACKEND:-supabase}
+      - SUPABASE_DB_CONNECTION_STRING=${SUPABASE_DB_CONNECTION_STRING}
       - MONGO_URL=${MONGO_URL:-mongodb://mongodb:27017}
       - DB_NAME=${DB_NAME:-myutilities}
       - JWT_SECRET=${JWT_SECRET:-change-me-before-production}
@@ -28,22 +30,9 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-https://utilities.mw,https://www.utilities.mw}
       - FRONTEND_URL=${FRONTEND_URL:-https://utilities.mw}
       - BACKEND_URL=${BACKEND_URL:-https://utilities.mw}
-    depends_on:
-      - mongodb
     restart: unless-stopped
     networks:
       - myutilities-network
-
-  mongodb:
-    image: mongo:7
-    volumes:
-      - mongodb_data:/data/db
-    restart: unless-stopped
-    networks:
-      - myutilities-network
-
-volumes:
-  mongodb_data:
 
 networks:
   myutilities-network:

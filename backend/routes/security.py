@@ -9,17 +9,13 @@ from datetime import datetime, timezone, timedelta
 import uuid
 import secrets
 import os
-from motor.motor_asyncio import AsyncIOMotorClient
 from jose import jwt, JWTError
 
 from utils.pin import hash_pin as bcrypt_hash_pin, verify_pin
 from models.schemas import UserSecuritySettings
+from utils.database import db
 
 router = APIRouter(prefix="/security", tags=["Security"])
-
-mongo_url = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'test_database')]
 
 JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
 JWT_ALGORITHM = "HS256"
