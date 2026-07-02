@@ -33,11 +33,45 @@ sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 ```
 
+## Quick setup (you already have a Supabase project)
+
+On your machine (repo root), with **Supabase → Database → Connection string (URI)** in `.env`:
+
+```bash
+chmod +x scripts/setup-supabase.sh
+./scripts/setup-supabase.sh
+```
+
+This will:
+1. Generate security credentials into `.env` (`bootstrap_env.py`)
+2. Create `public.document_store` in Supabase (`setup_supabase.py`)
+3. Verify JSONB read/write works
+
+Then deploy on Hostinger VPS:
+
+```bash
+./scripts/deploy-utilities-mw.sh
+```
+
+---
+
 ## 3) Create the Supabase project + table
 
-1. Create a Supabase project.
+1. Create a Supabase project (skip if you already have one).
 2. Go to **Project Settings → Database → Connection string**.
-3. In **Supabase Dashboard → SQL Editor**, run:
+3. Add to `.env`:
+
+```bash
+SUPABASE_DB_CONNECTION_STRING=postgresql://postgres:YOUR_PASSWORD@db.<project-ref>.supabase.co:5432/postgres?sslmode=require
+```
+
+4. Run setup (automated — preferred over manual SQL):
+
+```bash
+python3 scripts/setup_supabase.py
+```
+
+Or manually in **Supabase Dashboard → SQL Editor**, run:
 
 ```sql
 -- Use backend/supabase/document_store.sql content
