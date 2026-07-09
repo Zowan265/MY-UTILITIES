@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 
 class OrganizationTab extends StatefulWidget {
   const OrganizationTab({super.key});
@@ -15,6 +18,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
   Map<String, dynamic>? _selectedOrg;
   Map<String, dynamic>? _orgDetails;
   bool _loading = true;
+  AppError? _error;
   final List<Map<String, dynamic>> _selectedMetersForPayment = [];
 
   @override
@@ -24,9 +28,13 @@ class _OrganizationTabState extends State<OrganizationTab> {
   }
 
   Future<void> _loadOrganizations() async {
-    setState(() => _loading = true);
-    final orgs = await ApiService.getMyOrganizations();
-    if (mounted) {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final orgs = await ApiService.getMyOrganizations();
+      if (!mounted) return;
       setState(() {
         _organizations = List<Map<String, dynamic>>.from(orgs);
         _loading = false;
@@ -35,13 +43,25 @@ class _OrganizationTabState extends State<OrganizationTab> {
           _loadOrgDetails(_selectedOrg!['id']);
         }
       });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is ApiException ? e.error : AppError.fromException(e);
+        _loading = false;
+      });
     }
   }
 
   Future<void> _loadOrgDetails(String orgId) async {
-    final details = await ApiService.getOrganizationDetails(orgId);
-    if (mounted) {
-      setState(() => _orgDetails = details);
+    try {
+      final details = await ApiService.getOrganizationDetails(orgId);
+      if (mounted) {
+        setState(() => _orgDetails = details);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e is ApiException ? e.error : AppError.fromException(e));
+      }
     }
   }
 
@@ -54,6 +74,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
     }
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Corporate Payments'),
         actions: [
@@ -64,7 +85,9 @@ class _OrganizationTabState extends State<OrganizationTab> {
             ),
         ],
       ),
-      body: _organizations.isEmpty
+      body: _error != null
+          ? AppErrorView(error: _error!, onRetry: _loadOrganizations)
+          : _organizations.isEmpty
           ? _buildEmptyState(isDark)
           : _buildOrganizationContent(isDark),
       floatingActionButton: _selectedMetersForPayment.isNotEmpty
@@ -82,43 +105,16 @@ class _OrganizationTabState extends State<OrganizationTab> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.cardDark : AppColors.cardLight,
-                borderRadius: BorderRadius.circular(50),
-              ),
-              child: Icon(
-                Icons.business_outlined,
-                size: 64,
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'No Organization Registered',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
+        child: FintechEmptyState(
+          icon: Icons.business_outlined,
+          title: 'No Organization Registered',
+          subtitle:
               'Register your organization to enable cheque payments for bulk utility purchases.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: () => _showRegisterDialog(),
-              icon: const Icon(Icons.add),
-              label: const Text('Register Organization'),
-            ),
-          ],
+          action: ElevatedButton.icon(
+            onPressed: () => _showRegisterDialog(),
+            icon: const Icon(Icons.add),
+            label: const Text('Register Organization'),
+          ),
         ),
       ),
     );
@@ -134,12 +130,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
           children: [
             // Organization Selector
             if (_organizations.length > 1) ...[
-              Text(
-                'Select Organization',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              const FintechSectionLabel(title: 'Select Organization'),
               const SizedBox(height: 12),
               _buildOrgSelector(isDark),
               const SizedBox(height: 24),
@@ -154,12 +145,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Organization Meters',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  const FintechSectionLabel(title: 'Organization Meters'),
                   TextButton.icon(
                     onPressed: () => _showAddMeterDialog(),
                     icon: const Icon(Icons.add, size: 18),
@@ -173,12 +159,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
 
               // Pending Requests
               if ((_orgDetails?['pending_requests'] as List?)?.isNotEmpty ?? false) ...[
-                Text(
-                  'Pending Cheque Requests',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                const FintechSectionLabel(title: 'Pending Cheque Requests'),
                 const SizedBox(height: 12),
                 _buildPendingRequests(isDark),
               ],
@@ -232,47 +213,13 @@ class _OrganizationTabState extends State<OrganizationTab> {
   }
 
   Widget _buildStatusBadge(String status) {
-    Color color;
-    switch (status) {
-      case 'approved':
-        color = AppColors.success;
-        break;
-      case 'pending':
-        color = AppColors.warning;
-        break;
-      default:
-        color = AppColors.error;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withAlpha(26),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        status.toUpperCase(),
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
+    return FintechStatusBadge(status: status);
   }
 
   Widget _buildOrgInfoCard(bool isDark) {
     final org = _orgDetails?['organization'] ?? _selectedOrg;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
+    return FintechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -324,8 +271,9 @@ class _OrganizationTabState extends State<OrganizationTab> {
               Expanded(
                 child: _buildInfoItem(
                   'Credit Limit',
-                  'MWK ${NumberFormat('#,###').format(org?['credit_limit'] ?? 0)}',
+                  NumberFormat('#,###').format(org?['credit_limit'] ?? 0),
                   isDark,
+                  isMoney: true,
                 ),
               ),
             ],
@@ -335,22 +283,15 @@ class _OrganizationTabState extends State<OrganizationTab> {
     );
   }
 
-  Widget _buildInfoItem(String label, String value, bool isDark) {
+  Widget _buildInfoItem(String label, String value, bool isDark, {bool isMoney = false}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-          ),
-        ),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
         const SizedBox(height: 2),
-        Text(
-          value,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
+        isMoney
+            ? FintechMoneyText(amount: value, fontSize: 14)
+            : Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
       ],
     );
   }
@@ -359,25 +300,9 @@ class _OrganizationTabState extends State<OrganizationTab> {
     final meters = List<Map<String, dynamic>>.from(_orgDetails?['meters'] ?? []);
 
     if (meters.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : AppColors.cardLight,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Center(
-          child: Column(
-            children: [
-              Icon(
-                Icons.speed_outlined,
-                size: 48,
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-              const SizedBox(height: 12),
-              const Text('No meters added yet'),
-            ],
-          ),
-        ),
+      return const FintechEmptyState(
+        icon: Icons.speed_outlined,
+        title: 'No meters added yet',
       );
     }
 
@@ -386,21 +311,12 @@ class _OrganizationTabState extends State<OrganizationTab> {
         final isSelected = _selectedMetersForPayment.any((m) => m['meter_number'] == meter['meter_number']);
         final isElectricity = meter['meter_type'] == 'electricity';
 
-        return GestureDetector(
-          onTap: () => _toggleMeterSelection(meter),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? AppColors.info.withAlpha(26)
-                  : (isDark ? AppColors.cardDark : AppColors.cardLight),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isSelected ? AppColors.info : (isDark ? AppColors.borderDark : AppColors.borderLight),
-                width: isSelected ? 2 : 1,
-              ),
-            ),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FintechCard(
+            onTap: () => _toggleMeterSelection(meter),
+            accentColor: isSelected ? AppColors.info : null,
+            interactive: isSelected,
             child: Row(
               children: [
                 Checkbox(
@@ -461,17 +377,10 @@ class _OrganizationTabState extends State<OrganizationTab> {
 
     return Column(
       children: requests.map<Widget>((req) {
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.cardDark : AppColors.cardLight,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isDark ? AppColors.borderDark : AppColors.borderLight,
-            ),
-          ),
-          child: Row(
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FintechCard(
+            child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.all(10),
@@ -490,12 +399,17 @@ class _OrganizationTabState extends State<OrganizationTab> {
                       req['request_number'] ?? '',
                       style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    Text(
-                      '${(req['meters'] as List?)?.length ?? 0} meters • MWK ${NumberFormat('#,###').format(req['total_amount'] ?? 0)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                      ),
+                    Row(
+                      children: [
+                        Text(
+                          '${(req['meters'] as List?)?.length ?? 0} meters • ',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        FintechMoneyText(
+                          amount: NumberFormat('#,###').format(req['total_amount'] ?? 0),
+                          fontSize: 12,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -503,7 +417,8 @@ class _OrganizationTabState extends State<OrganizationTab> {
               _buildStatusBadge(req['status'] ?? 'pending'),
             ],
           ),
-        );
+        ),
+      );
       }).toList(),
     );
   }

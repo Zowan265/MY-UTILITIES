@@ -12,6 +12,13 @@ CREATE TABLE IF NOT EXISTS public.document_store (
   PRIMARY KEY (collection, doc_id)
 );
 
+-- The backend connects as the Postgres role over a direct connection and
+-- bypasses RLS. Enable RLS with NO policies so the PostgREST-exposed roles
+-- (anon, authenticated) can never read or write this table via the public API.
+ALTER TABLE public.document_store ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.document_store FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON public.document_store FROM anon, authenticated;
+
 -- Basic indexes
 CREATE INDEX IF NOT EXISTS idx_document_store_collection_created_at
   ON public.document_store (collection, created_at DESC);

@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../constants/demo_credentials.dart';
 import '../models/models.dart';
+import '../utils/app_error.dart';
 import 'app_unlock_service.dart';
 
 class ApiService {
@@ -75,10 +77,32 @@ class ApiService {
     }
     return null;
   }
+
+  /// Classifies a non-200 response and throws an [ApiException] — used by
+  /// read methods whose callers need to tell "failed to load" apart from
+  /// "loaded, and there's nothing here".
+  static Never _throwForResponse(http.Response response, {String? fallback}) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } catch (_) {
+      decoded = null;
+    }
+    final detail = _responseErrorDetail(decoded) ?? fallback;
+    throw ApiException(AppError.fromStatusCode(response.statusCode, detail: detail));
+  }
+
+  /// Classifies a thrown exception (network/timeout/decode failure) and
+  /// (re)throws it as an [ApiException].
+  static Never _throwForException(Object e) {
+    if (e is ApiException) throw e;
+    throw ApiException(AppError.fromException(e));
+  }
   
-  // Timeout durations (in seconds)
-  static const int otpTimeoutSeconds = 120;     // 2 minutes
-  static const int paymentTimeoutSeconds = 120; // 2 minutes
+  // Timeout durations (in seconds) — fallbacks only; the backend is the source
+  // of truth via expires_in_seconds / payment_timeout_seconds in responses.
+  static const int otpTimeoutSeconds = 120;     // global OTP timer (2 minutes)
+  static const int paymentTimeoutSeconds = 300; // 5 minutes: platform → PayChangu checkout
   
   // Secure storage for sensitive data with platform-specific options
   static FlutterSecureStorage get _storage {
@@ -128,18 +152,18 @@ class ApiService {
   }
 
   static String? _adminApiErrorMessage(http.Response response, String fallback) {
-    if (response.statusCode == 403) {
-      try {
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        final detail = body['detail']?.toString() ?? '';
-        if (detail.toLowerCase().contains('admin area locked')) {
-          return 'Admin area locked. Enter the master passphrase to continue.';
-        }
-        if (detail.isNotEmpty) return detail;
-      } catch (_) {}
-      return 'Admin access denied';
+    String? detail;
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final d = body['detail']?.toString() ?? '';
+      if (d.isNotEmpty) detail = d;
+    } catch (_) {}
+    if (response.statusCode == 403 &&
+        detail != null &&
+        detail.toLowerCase().contains('admin area locked')) {
+      return 'Admin area locked. Enter the master passphrase to continue.';
     }
-    return fallback;
+    return AppError.fromStatusCode(response.statusCode, detail: detail ?? fallback).message;
   }
 
   /// Auth headers plus admin unlock token (only for /admin/* API routes).
@@ -197,6 +221,11 @@ class ApiService {
   static Future<void> saveCredentialsForBiometric(String identifier, String pin) async {
     await _storage.write(key: 'bio_identifier', value: identifier);
     await _storage.write(key: 'bio_pin', value: pin);
+  }
+
+  static Future<void> clearBiometricCredentials() async {
+    await _storage.delete(key: 'bio_identifier');
+    await _storage.delete(key: 'bio_pin');
   }
   
   static Future<Map<String, String>?> getBiometricCredentials() async {
@@ -420,7 +449,7 @@ class ApiService {
       }
       return {
         'success': false,
-        'error': 'Invalid credentials. Admin: ${DemoCredentials.adminPhone} / ${DemoCredentials.adminPin}',
+        'error': 'Invalid credentials.',
       };
     }
     
@@ -628,6 +657,13 @@ class ApiService {
         Provider(code: 'DSTV', name: 'DStv', type: 'tv', icon: 'tv'),
         Provider(code: 'GOTV', name: 'GOtv', type: 'tv', icon: 'tv'),
         Provider(code: 'STARTIMES', name: 'StarTimes', type: 'tv', icon: 'tv'),
+        Provider(
+          code: 'MRA',
+          name: 'Malawi Revenue Authority',
+          type: 'tax',
+          icon: 'account_balance',
+          accountLabel: 'Duty Payment Reference (PRN)',
+        ),
       ];
     }
     
@@ -636,17 +672,17 @@ class ApiService {
         Uri.parse('$baseUrl/providers'),
         headers: _headers,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((p) => Provider.fromJson(p)).toList();
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load providers');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
-  
+
   static Future<List<TvPackage>> getTvPackages(String providerCode) async {
     // OFFLINE MODE: Return demo TV packages
     if (offlineMode) {
@@ -675,17 +711,17 @@ class ApiService {
         Uri.parse('$baseUrl/tv-packages/$providerCode'),
         headers: _headers,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((p) => TvPackage.fromJson(p)).toList();
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load packages');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
-  
+
   // ========== TRANSACTIONS ==========
   static Future<List<Transaction>> getTransactions() async {
     // OFFLINE MODE: Return demo transactions
@@ -699,17 +735,17 @@ class ApiService {
         Uri.parse('$baseUrl/transactions'),
         headers: _headers,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((t) => Transaction.fromJson(t)).toList();
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load transactions');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
-  
+
   static Future<Map<String, dynamic>> getStats() async {
     // OFFLINE MODE: Return demo stats
     if (offlineMode) {
@@ -730,16 +766,244 @@ class ApiService {
         Uri.parse('$baseUrl/stats'),
         headers: _headers,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      return {};
+      _throwForResponse(response, fallback: 'Failed to load stats');
     } catch (e) {
-      return {};
+      _throwForException(e);
     }
   }
-  
+
+  // ========== SMARTPAY WALLET ==========
+  static Future<Map<String, dynamic>> getWallet() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'balance': 48250.0,
+        'currency': 'MWK',
+        'fee_percent': 4.0,
+        'auto_topup_enabled': false,
+      };
+    }
+
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/wallet'), headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      _throwForResponse(response, fallback: 'Failed to load wallet');
+    } catch (e) {
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> getWalletBalance() async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {'balance': 48250.0, 'currency': 'MWK', 'fee_percent': 4.0};
+    }
+
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/wallet/balance'), headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      _throwForResponse(response, fallback: 'Failed to load wallet balance');
+    } catch (e) {
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> addWalletFunds(double amount) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      final fee = amount * 0.04;
+      return {
+        'success': true,
+        'transaction_id': 'demo_topup_${DateTime.now().millisecondsSinceEpoch}',
+        'reference': 'WAL${DateTime.now().millisecondsSinceEpoch}',
+        'amount': amount,
+        'fee': fee,
+        'fee_percent': 4.0,
+        'total': amount + fee,
+        'message': 'Demo top-up initiated',
+      };
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/wallet/add-funds'),
+            headers: await _authHeaders,
+            body: jsonEncode({'amount': amount, 'payment_method': 'paychangu'}),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(jsonDecode(response.body)) ?? 'Top-up failed',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> initiateWalletTopUp(String transactionId) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {
+        'success': true,
+        'checkout_url': null,
+        'reference': 'WAL${DateTime.now().millisecondsSinceEpoch}',
+        'transaction_id': transactionId,
+        'message': 'Demo top-up — completing automatically',
+      };
+    }
+
+    try {
+      final uri = Uri.parse('$baseUrl/wallet/add-funds/$transactionId/initiate').replace(
+        queryParameters: {'client': 'app'},
+      );
+      final response = await http
+          .post(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        final map = Map<String, dynamic>.from(data as Map);
+        map['checkout_url'] ??= map['payment_url'];
+        return map;
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Could not start PayChangu checkout',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> syncWalletTopUp(
+    String transactionId, {
+    bool sync = true,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {
+        'success': true,
+        'status': 'completed',
+        'new_balance': 48250.0,
+        'amount': 10000.0,
+        'message': 'Wallet topped up (demo)',
+      };
+    }
+
+    try {
+      final uri = Uri.parse('$baseUrl/wallet/add-funds/$transactionId/status').replace(
+        queryParameters: {'sync': sync.toString()},
+      );
+      final response = await http
+          .get(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 45));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      final data = jsonDecode(response.body);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Status check failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> syncWalletTopUpByReference(String reference) async {
+    if (offlineMode) {
+      return {
+        'success': true,
+        'status': 'completed',
+        'new_balance': 48250.0,
+        'reference': reference,
+      };
+    }
+
+    try {
+      final uri = Uri.parse(
+        '$baseUrl/wallet/add-funds/status/ref/${Uri.encodeComponent(reference)}',
+      ).replace(queryParameters: {'sync': 'true'});
+      final response = await http
+          .get(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 45));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      final data = jsonDecode(response.body);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Top-up sync failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<List<dynamic>> getWalletTransactions({int limit = 20}) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return [
+        {
+          'type': 'credit',
+          'amount': 50000.0,
+          'description': 'Wallet top-up via Airtel Money',
+          'reference': 'TOP-556621',
+          'created_at': DateTime.now().subtract(const Duration(days: 2)).toIso8601String(),
+        },
+        {
+          'type': 'debit',
+          'amount': 12000.0,
+          'description': 'Payment for ESCOM - 04123456789',
+          'reference': 'ESP-8842190',
+          'created_at': DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
+        },
+      ];
+    }
+
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/wallet/transactions').replace(
+              queryParameters: {'limit': limit.toString()},
+            ),
+            headers: await _authHeaders,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is List) return data;
+        if (data is Map && data['transactions'] is List) {
+          return data['transactions'] as List;
+        }
+        return [];
+      }
+      _throwForResponse(response, fallback: 'Failed to load wallet transactions');
+    } catch (e) {
+      _throwForException(e);
+    }
+  }
+
+  /// Monthly spending budget stored locally until backend endpoint exists.
+  static Future<double> getMonthlyBudget() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getDouble('monthly_budget') ?? 60000.0;
+  }
+
+  static Future<void> setMonthlyBudget(double amount) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('monthly_budget', amount);
+  }
+
   // ========== METER VALIDATION (PayChangu) ==========
   static String? _billerIdForProvider(String providerCode) {
     const map = {
@@ -899,7 +1163,6 @@ class ApiService {
   }
   
   static Future<Map<String, dynamic>> initiatePayment(String transactionId) async {
-    // OFFLINE MODE: Simulate payment success
     if (offlineMode) {
       await Future.delayed(const Duration(seconds: 1));
       return {
@@ -939,6 +1202,164 @@ class ApiService {
       return {
         'success': false,
         'error': data['detail']?.toString() ?? 'Payment failed',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: ${e.toString()}'};
+    }
+  }
+
+  /// Supported Airtel Money / TNM Mpamba operators for in-app direct charge.
+  static Future<Map<String, dynamic>> getMobileMoneyOperators() async {
+    if (offlineMode) {
+      return {
+        'success': true,
+        'operators': [
+          {'ref_id': 'airtel-demo', 'name': 'Airtel Money', 'short_code': 'airtel'},
+          {'ref_id': 'tnm-demo', 'name': 'TNM Mpamba', 'short_code': 'tnm'},
+        ],
+      };
+    }
+
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$baseUrl/payments/mobile-money/operators'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      final data = jsonDecode(response.body);
+      return {
+        'success': false,
+        'operators': <dynamic>[],
+        'error': _responseErrorDetail(data) ?? 'Could not load operators',
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'operators': <dynamic>[],
+        'error': 'Connection error: ${e.toString()}',
+      };
+    }
+  }
+
+  /// In-app mobile money charge — customer approves on their phone, no redirect.
+  static Future<Map<String, dynamic>> initiateDirectCharge({
+    required String transactionId,
+    required String mobile,
+    String? operatorRefId,
+    String? operator,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 800));
+      return {
+        'success': true,
+        'chargeStatus': 'pending',
+        'operator': 'Airtel Money',
+        'message': 'Approve on your phone (demo)',
+      };
+    }
+
+    try {
+      final body = <String, dynamic>{
+        'transaction_id': transactionId,
+        'mobile': mobile,
+      };
+      if (operatorRefId != null && operatorRefId.isNotEmpty) {
+        body['operator_ref_id'] = operatorRefId;
+      }
+      if (operator != null && operator.isNotEmpty) {
+        body['operator'] = operator;
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/payments/direct-charge'),
+            headers: _headers,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 200 && data['success'] == true) {
+        return {
+          'success': true,
+          'chargeStatus': data['charge_status']?.toString() ?? 'pending',
+          'operator': data['operator']?.toString(),
+          'message': data['message']?.toString(),
+          'reference': data['reference']?.toString(),
+        };
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Mobile money charge failed',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: ${e.toString()}'};
+    }
+  }
+
+  /// Normalize stored phone (+265…) to local mobile money format (0XXXXXXXXX).
+  static String normalizeMomoPhone(String? phone) {
+    if (phone == null || phone.trim().isEmpty) return '';
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.startsWith('265') && digits.length == 12) {
+      return '0${digits.substring(3)}';
+    }
+    if (digits.length == 10 && digits.startsWith('0')) return digits;
+    return phone.trim();
+  }
+
+  static bool isValidMomoPhone(String phone) {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    if (digits.length == 10 && digits.startsWith('0')) return true;
+    if (digits.length == 12 && digits.startsWith('265')) return true;
+    return false;
+  }
+
+  /// Generate unique bank account for instant transfer (MWK). Recommended for MRA.
+  static Future<Map<String, dynamic>> initiateBankTransferCharge({
+    required String transactionId,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 800));
+      return {
+        'success': true,
+        'chargeStatus': 'pending',
+        'bankAccount': {
+          'bank_name': 'Centenary Bank',
+          'account_number': '2652455380',
+          'account_name': 'PayChangu',
+          'amount': 5000,
+        },
+        'message': 'Transfer the exact amount (demo)',
+      };
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/payments/bank-transfer-charge'),
+            headers: _headers,
+            body: jsonEncode({'transaction_id': transactionId}),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode == 200 && data['success'] == true) {
+        return {
+          'success': true,
+          'chargeStatus': data['charge_status']?.toString() ?? 'pending',
+          'bankAccount': data['bank_account'],
+          'message': data['message']?.toString(),
+          'reference': data['reference']?.toString(),
+        };
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Bank transfer setup failed',
       };
     } catch (e) {
       return {'success': false, 'error': 'Connection error: ${e.toString()}'};
@@ -1045,6 +1466,26 @@ class ApiService {
       return {'error': 'Connection error: ${e.toString()}'};
     }
   }
+
+  static Future<Map<String, dynamic>> requestPaymentRefund(
+    String transactionId,
+  ) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/payments/refund/$transactionId'),
+            headers: _headers,
+          )
+          .timeout(const Duration(seconds: 45));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      final data = jsonDecode(response.body);
+      return {'error': data['detail'] ?? 'Refund failed'};
+    } catch (e) {
+      return {'error': 'Connection error: ${e.toString()}'};
+    }
+  }
   
   // Helper to generate demo tokens
   static String _generateDemoToken() {
@@ -1094,17 +1535,17 @@ class ApiService {
         Uri.parse('$baseUrl/accounts'),
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((a) => SavedAccount.fromJson(a)).toList();
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load saved accounts');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
-  
+
   // ========== SUBSCRIPTIONS ==========
   static Future<List<Subscription>> getSubscriptions() async {
     try {
@@ -1112,14 +1553,14 @@ class ApiService {
         Uri.parse('$baseUrl/subscriptions'),
         headers: _headers,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((s) => Subscription.fromJson(s)).toList();
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load subscriptions');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 
@@ -1146,13 +1587,58 @@ class ApiService {
         Uri.parse('$baseUrl/monitoring/dashboard'),
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      return {'meters': [], 'alerts': [], 'summary': {}};
+      _throwForResponse(response, fallback: 'Failed to load monitoring dashboard');
     } catch (e) {
-      return {'meters': [], 'alerts': [], 'summary': {}};
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> getLiveMeters() async {
+    // OFFLINE MODE: Return demo meters shaped like the live projection
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final now = DateTime.now().toUtc().toIso8601String();
+      final meters = _demoMeters.map((m) {
+        final balance = (m['current_balance'] as num?)?.toDouble() ?? 0;
+        final daily = (m['average_daily_usage'] as num?)?.toDouble() ?? 0;
+        return {
+          ...m,
+          'balance_units': balance,
+          'projected_balance_units': balance,
+          'daily_average': daily,
+          'usage_per_hour': daily / 24,
+          'projected_days_remaining': daily > 0 ? balance / daily : null,
+          'projection_at': now,
+        };
+      }).toList();
+      return {
+        'meters': meters,
+        'summary': {
+          'total_meters': meters.length,
+          'total_balance_units': meters.fold<double>(
+            0, (sum, m) => sum + ((m['projected_balance_units'] as num?)?.toDouble() ?? 0)),
+          'low_balance_count': 1,
+        },
+        'generated_at': now,
+      };
+    }
+
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/monitoring/meters/live'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body);
+      }
+      _throwForResponse(response, fallback: 'Failed to load live meters');
+    } catch (e) {
+      _throwForException(e);
     }
   }
 
@@ -1180,13 +1666,13 @@ class ApiService {
         Uri.parse('$baseUrl/monitoring/meters/$meterNumber/history?provider_code=$providerCode&period=$period'),
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      return {'readings': [], 'statistics': {}};
+      _throwForResponse(response, fallback: 'Failed to load meter history');
     } catch (e) {
-      return {'readings': [], 'statistics': {}};
+      _throwForException(e);
     }
   }
 
@@ -1254,13 +1740,13 @@ class ApiService {
         Uri.parse('$baseUrl/organizations/my'),
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load organizations');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 
@@ -1286,13 +1772,13 @@ class ApiService {
         Uri.parse('$baseUrl/organizations/$orgId'),
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         return jsonDecode(response.body);
       }
-      return {};
+      _throwForResponse(response, fallback: 'Failed to load organization');
     } catch (e) {
-      return {};
+      _throwForException(e);
     }
   }
 
@@ -1369,9 +1855,9 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load auto-pay rules');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 
@@ -1474,9 +1960,9 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return {};
+      _throwForResponse(response, fallback: 'Failed to load insights');
     } catch (e) {
-      return {};
+      _throwForException(e);
     }
   }
 
@@ -1503,9 +1989,9 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load payment groups');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 
@@ -1613,9 +2099,9 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load trusted beneficiaries');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 
@@ -1676,9 +2162,9 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load fraud alerts');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 
@@ -1699,9 +2185,9 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return {};
+      _throwForResponse(response, fallback: 'Failed to load security settings');
     } catch (e) {
-      return {};
+      _throwForException(e);
     }
   }
 
@@ -1769,11 +2255,113 @@ class ApiService {
         headers: await _authHeaders,
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) {
-        return List<Map<String, dynamic>>.from(jsonDecode(response.body));
+        final data = jsonDecode(response.body);
+        if (data is List) {
+          return List<Map<String, dynamic>>.from(data);
+        }
+        return List<Map<String, dynamic>>.from(data['notifications'] ?? []);
       }
       return [];
     } catch (e) {
       return [];
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getUnreadNotifications() async {
+    if (offlineMode) {
+      final all = await getNotifications();
+      return all.where((n) => n['is_read'] != true && n['read'] != true).toList();
+    }
+
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/notifications?unread_only=true&limit=20'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        return List<Map<String, dynamic>>.from(data['notifications'] ?? []);
+      }
+      return [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> scanMeterPhoto({
+    required String meterNumber,
+    required String providerCode,
+    required String imagePath,
+    String? extractedText,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {
+        'success': true,
+        'detected': {
+          'current_reading': 1234.5,
+          'balance_units': 48.2,
+          'confidence': 0.5,
+          'method': 'demo',
+        },
+        'requires_confirmation': true,
+      };
+    }
+
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/monitoring/meters/$meterNumber/ocr'),
+      );
+      request.headers.addAll(await _authHeaders);
+      request.fields['provider_code'] = providerCode;
+      if (extractedText != null && extractedText.trim().isNotEmpty) {
+        request.fields['extracted_text'] = extractedText.trim();
+      }
+      request.files.add(await http.MultipartFile.fromPath('file', imagePath));
+
+      final streamed = await request.send().timeout(const Duration(seconds: 60));
+      final response = await http.Response.fromStream(streamed);
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(data as Map);
+      }
+      return {'success': false, 'error': data['detail'] ?? 'OCR failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> confirmMeterReading({
+    required String meterNumber,
+    required String providerCode,
+    required double currentReading,
+    double? balanceUnits,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      return {'success': true};
+    }
+
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/monitoring/meters/$meterNumber/reading/confirm'),
+        headers: await _authHeaders,
+        body: jsonEncode({
+          'provider_code': providerCode,
+          'current_reading': currentReading,
+          'balance_units': balanceUnits,
+        }),
+      ).timeout(const Duration(seconds: 30));
+
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      final data = jsonDecode(response.body);
+      return {'success': false, 'error': data['detail'] ?? 'Failed to save reading'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
     }
   }
 
@@ -1843,9 +2431,9 @@ class ApiService {
         headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       ).timeout(const Duration(seconds: 30));
       if (response.statusCode == 200) return jsonDecode(response.body);
-      return {};
+      _throwForResponse(response, fallback: 'Failed to load insights');
     } catch (e) {
-      return {};
+      _throwForException(e);
     }
   }
 
@@ -1951,6 +2539,62 @@ class ApiService {
       };
     } catch (e) {
       return {'transactions': [], 'total': 0, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getAdminEarnings({
+    int days = 90,
+    int limit = 100,
+    int skip = 0,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 200));
+      final txns = [..._demoAdminTransactions, ..._demoTransactions];
+      final fees = txns.fold<double>(
+        0,
+        (sum, t) => sum + ((t['fee'] as num?)?.toDouble() ?? 0),
+      );
+      return {
+        'success': true,
+        'period_days': days,
+        'platform_fee_percent': 4,
+        'summary': {
+          'successful_only': {
+            'count': txns.where((t) => t['status'] == 'success').length,
+            'platform_fees_mwk': fees,
+            'utility_volume_mwk': txns.fold<double>(
+              0,
+              (s, t) => s + ((t['amount'] as num?)?.toDouble() ?? 0),
+            ),
+            'total_charged_mwk': txns.fold<double>(
+              0,
+              (s, t) => s + ((t['total'] as num?)?.toDouble() ?? 0),
+            ),
+          },
+        },
+        'by_provider': [],
+        'daily_fees': [],
+        'transactions': txns.take(limit).toList(),
+      };
+    }
+    try {
+      final headers = await _adminAuthHeaders;
+      final uri = Uri.parse('$baseUrl/admin/earnings').replace(
+        queryParameters: {
+          'days': '$days',
+          'limit': '$limit',
+          'skip': '$skip',
+        },
+      );
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) return jsonDecode(response.body);
+      return {
+        'error': _adminApiErrorMessage(response, 'Failed to load earnings'),
+      };
+    } catch (e) {
+      return {'error': e.toString()};
     }
   }
 
@@ -2313,14 +2957,14 @@ class ApiService {
       
       final uri = Uri.parse('$baseUrl/transactions').replace(queryParameters: params);
       final response = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 30));
-      
+
       if (response.statusCode == 200) {
         final List<dynamic> data = jsonDecode(response.body);
         return data.map((t) => Transaction.fromJson(t)).toList();
       }
-      return [];
+      _throwForResponse(response, fallback: 'Failed to load transactions');
     } catch (e) {
-      return [];
+      _throwForException(e);
     }
   }
 }

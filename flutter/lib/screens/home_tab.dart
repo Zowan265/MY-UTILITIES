@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
+import '../constants/accent_palettes.dart';
 import '../utils/theme.dart';
-import '../utils/ios_ui.dart';
-import '../utils/admin_navigation.dart';
+import '../widgets/biller_picker_sheet.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
+import '../widgets/wallet_topup_sheet.dart';
 import 'buy_token_screen.dart';
+import 'wallet_tab.dart';
 
 class HomeTab extends StatefulWidget {
   final Function(int)? onNavigateToTab;
-  
+
   const HomeTab({super.key, this.onNavigateToTab});
 
   @override
@@ -18,9 +24,14 @@ class HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<HomeTab> {
   Map<String, dynamic> _stats = {};
+  Map<String, dynamic>? _wallet;
   List<Transaction> _recentTransactions = [];
   List<Provider> _providers = [];
+  List<dynamic> _scheduledRules = [];
+  double _monthlyBudget = 60000;
   bool _loading = true;
+  bool _hideBalance = false;
+  AppError? _error;
 
   @override
   void initState() {
@@ -29,112 +40,226 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Future<void> _loadData() async {
-    setState(() => _loading = true);
-    
-    final results = await Future.wait([
-      ApiService.getStats(),
-      ApiService.getTransactions(),
-      ApiService.getProviders(),
-    ]);
-    
-    if (mounted) {
-      setState(() {
-        _stats = results[0] as Map<String, dynamic>;
-        _recentTransactions = (results[1] as List<Transaction>).take(5).toList();
-        _providers = results[2] as List<Provider>;
-        _loading = false;
-      });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final results = await Future.wait([
+        ApiService.getStats(),
+        ApiService.getWallet(),
+        ApiService.getTransactions(),
+        ApiService.getProviders(),
+        ApiService.getAutoPayRules(),
+        ApiService.getMonthlyBudget(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _stats = results[0] as Map<String, dynamic>;
+          _wallet = results[1] as Map<String, dynamic>;
+          _recentTransactions = (results[2] as List<Transaction>).take(5).toList();
+          _providers = results[3] as List<Provider>;
+          _scheduledRules = results[4] as List<dynamic>;
+          _monthlyBudget = results[5] as double;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException ? e.error : AppError.fromException(e);
+          _loading = false;
+        });
+      }
     }
   }
 
-  void _navigateToBuyToken(String type) {
-    final provider = _providers.firstWhere(
-      (p) => p.type == type,
-      orElse: () => Provider(code: '${type.toUpperCase()}_PREPAID', name: type, type: type),
-    );
-    
+  double get _walletBalance => (_wallet?['balance'] as num?)?.toDouble() ?? 0;
+
+  double get _monthSpent =>
+      (_stats['this_month'] ?? _stats['total_amount'] ?? 0).toDouble();
+
+  int get _budgetPercent =>
+      _monthlyBudget <= 0 ? 0 : (_monthSpent / _monthlyBudget * 100).round().clamp(0, 999);
+
+  String _greeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 12) return 'Good morning';
+    if (hour < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  String _firstName(String? fullName) {
+    if (fullName == null || fullName.isEmpty) return 'there';
+    return fullName.split(' ').first;
+  }
+
+  String _initials(String? fullName) {
+    if (fullName == null || fullName.isEmpty) return 'U';
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    if (parts.length == 1) return parts[0].substring(0, 1).toUpperCase();
+    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+  }
+
+  void _navigateToBuyToken(String type, {String? providerCode}) {
+    Provider provider;
+    if (providerCode != null) {
+      provider = _providers.firstWhere(
+        (p) => p.code == providerCode,
+        orElse: () => Provider(
+          code: providerCode,
+          name: providerCode == 'MRA' ? 'Malawi Revenue Authority' : providerCode,
+          type: type,
+          accountLabel: providerCode == 'MRA' ? 'Duty Payment Reference (PRN)' : null,
+        ),
+      );
+    } else {
+      provider = _providers.firstWhere(
+        (p) => p.type == type,
+        orElse: () => Provider(code: '${type.toUpperCase()}_PREPAID', name: type, type: type),
+      );
+    }
     AppNavigation.push(context, BuyTokenScreen(provider: provider));
+  }
+
+  Future<void> _openBillerPicker() async {
+    if (_providers.isEmpty) return;
+    await showBillerPickerSheet(
+      context,
+      providers: _providers,
+      onProviderSelected: (p) => AppNavigation.push(context, BuyTokenScreen(provider: p)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = ApiService.currentUser;
-    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
     final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
+    final brand = context.brandAccent;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: iosTabAppBar(
-        context: context,
-        title: 'SmartPay',
-        large: true,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined),
-            onPressed: () => _showNotifications(),
-          ),
-        ],
-      ),
       body: RefreshIndicator(
         onRefresh: _loadData,
-        color: AppColors.primary,
+        color: brand.main,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
-            : ListView(
-                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
-                children: [
-                  // Welcome Card - Matching website gradient
-                  _buildWelcomeCard(user, isDark),
-                  if (user?.isAdmin == true) ...[
-                    const SizedBox(height: 16),
-                    _buildAdminBanner(isDark),
-                  ],
-                  const SizedBox(height: 24),
-
-                  // Quick Actions - Matching website
-                  _buildSectionHeader('Quick Actions', isDark),
-                  const SizedBox(height: 12),
-                  _buildQuickActionsGrid(isDark),
-                  const SizedBox(height: 24),
-
-                  // Stats Cards - Matching website
-                  _buildSectionHeader('This Month', isDark),
-                  const SizedBox(height: 12),
-                  _buildStatsCards(isDark),
-                  const SizedBox(height: 24),
-
-                  // Recent Transactions
-                  _buildSectionHeader(
-                    'Recent Transactions',
-                    isDark,
-                    trailing: TextButton(
-                      onPressed: () => widget.onNavigateToTab?.call(2),
-                      child: const Text('View All', style: TextStyle(color: AppColors.primary)),
-                    ),
+            : _error != null
+                ? ListView(
+                    padding: EdgeInsets.fromLTRB(16, 60, 16, bottomPad),
+                    children: [
+                      SizedBox(
+                        height: MediaQuery.of(context).size.height * 0.55,
+                        child: AppErrorView(error: _error!, onRetry: _loadData),
+                      ),
+                    ],
+                  )
+                : ListView(
+                    padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 8, 16, bottomPad),
+                    children: [
+                      _buildHeader(user?.fullName, brand),
+                      const SizedBox(height: AppSpacing.lg),
+                      _buildWalletCard(brand),
+                      const SizedBox(height: AppSpacing.xl),
+                      _buildQuickPaySection(),
+                      const SizedBox(height: AppSpacing.xl),
+                      _buildBudgetStrip(brand),
+                      if (_scheduledRules.isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xl),
+                        _buildUpcomingSection(),
+                      ],
+                      const SizedBox(height: AppSpacing.xl),
+                      _buildRecentActivity(),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  _buildRecentTransactions(isDark),
-                ],
-              ),
       ),
     );
   }
 
-  Widget _buildWelcomeCard(User? user, bool isDark) {
+  Widget _buildHeader(String? fullName, AccentPalette brand) {
+    return Row(
+      children: [
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [brand.light, brand.deep],
+            ),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            _initials(fullName),
+            style: AppTypography.jakarta(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${_greeting()},', style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                '${_firstName(fullName)} ${fullName?.split(' ').skip(1).join(' ') ?? ''}'.trim(),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                    ),
+              ),
+            ],
+          ),
+        ),
+        if (ApiService.offlineMode) _demoBadge(),
+        IconButton(
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              const Icon(Icons.notifications_outlined),
+              Positioned(
+                top: 2,
+                right: 2,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: AppColors.error,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Theme.of(context).scaffoldBackgroundColor, width: 1.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          onPressed: _showNotifications,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWalletCard(AccentPalette brand) {
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF5B21B6), AppColors.primary],
+          colors: brand.gradient,
         ),
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.4),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
+            color: brand.main.withValues(alpha: 0.35),
+            blurRadius: 24,
+            offset: const Offset(0, 12),
           ),
         ],
       ),
@@ -143,73 +268,186 @@ class _HomeTabState extends State<HomeTab> {
         children: [
           Row(
             children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(Icons.person, color: Colors.white, size: 32),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Welcome back,',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 14,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      user?.fullName ?? 'User',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
+              const Icon(Icons.account_balance_wallet, color: Colors.white70, size: 16),
+              const SizedBox(width: 7),
+              Text(
+                'SMARTPAY WALLET',
+                style: AppTypography.jakarta(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                  color: Colors.white.withValues(alpha: 0.8),
                 ),
               ),
-              if (ApiService.offlineMode)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.wifi_off, color: Colors.white, size: 14),
-                      SizedBox(width: 4),
-                      Text('DEMO', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
+              const Spacer(),
+              GestureDetector(
+                onTap: () => setState(() => _hideBalance = !_hideBalance),
+                child: Icon(
+                  _hideBalance ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                  color: Colors.white.withValues(alpha: 0.85),
+                  size: 20,
                 ),
+              ),
             ],
           ),
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+          const SizedBox(height: 14),
+          if (_hideBalance)
+            Text(
+              '••••••',
+              style: AppTypography.mono(fontSize: 38, fontWeight: FontWeight.w700, color: Colors.white),
+            )
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                _buildWelcomeStatItem('Total Spent', 'MWK ${(_stats['this_month'] ?? _stats['total_amount'] ?? 0).toStringAsFixed(0)}', Icons.account_balance_wallet),
-                Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.3)),
-                _buildWelcomeStatItem('Transactions', '${_stats['completed'] ?? _stats['total_transactions'] ?? 0}', Icons.receipt_long),
-                Container(width: 1, height: 40, color: Colors.white.withValues(alpha: 0.3)),
-                _buildWelcomeStatItem('Saved', '${_stats['saved_meters'] ?? _providers.length}', Icons.bookmark),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    'MWK',
+                    style: AppTypography.jakarta(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.75),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  NumberFormat('#,##0').format(_walletBalance),
+                  style: AppTypography.mono(
+                    fontSize: 38,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    letterSpacing: -1,
+                  ),
+                ),
               ],
+            ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: Material(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: () async {
+                      await showWalletTopUpAmountSheet(context);
+                      if (mounted) _loadData();
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.add, color: Colors.white, size: 18),
+                          const SizedBox(width: 7),
+                          Text(
+                            'Top Up',
+                            style: AppTypography.jakarta(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Material(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: _openBillerPicker,
+                    borderRadius: BorderRadius.circular(14),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.bolt, color: brand.deep, size: 18),
+                          const SizedBox(width: 7),
+                          Text(
+                            'Pay a Bill',
+                            style: AppTypography.jakarta(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: brand.deep,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickPaySection() {
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Quick Pay',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            TextButton(
+              onPressed: () => widget.onNavigateToTab?.call(1),
+              child: const Text('All services'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: _quickPayTile('Electricity', Icons.bolt, AppColors.electricity, () => _navigateToBuyToken('electricity'))),
+            const SizedBox(width: 8),
+            Expanded(child: _quickPayTile('Water', Icons.water_drop, AppColors.water, () => _navigateToBuyToken('water'))),
+            const SizedBox(width: 8),
+            Expanded(child: _quickPayTile('TV', Icons.live_tv, AppColors.tv, () => _navigateToBuyToken('tv'))),
+            const SizedBox(width: 8),
+            Expanded(child: _quickPayTile('MRA Duty', Icons.account_balance, AppColors.tax, () => _navigateToBuyToken('tax', providerCode: 'MRA'))),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _quickPayTile(String label, IconData icon, Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(
+        children: [
+          AspectRatio(
+            aspectRatio: 1,
+            child: Container(
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(icon, color: color, size: 26),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: AppTypography.jakarta(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).textTheme.bodySmall?.color,
             ),
           ),
         ],
@@ -217,302 +455,207 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
-  Widget _buildWelcomeStatItem(String label, String value, IconData icon) {
-    return Column(
-      children: [
-        Icon(icon, color: Colors.white.withValues(alpha: 0.8), size: 20),
-        const SizedBox(height: 8),
-        Text(
-          value,
-          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        Text(
-          label,
-          style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 11),
-        ),
-      ],
-    );
-  }
+  Widget _buildBudgetStrip(AccentPalette brand) {
+    final left = (_monthlyBudget - _monthSpent).clamp(0, _monthlyBudget);
+    final pct = _budgetPercent.clamp(0, 100);
+    const ringSize = 64.0;
+    const stroke = 12.0;
 
-  Widget _buildAdminBanner(bool isDark) {
-    return Material(
-      color: AppColors.primary.withAlpha(20),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => openAdminDashboard(context),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Icon(Icons.admin_panel_settings, color: AppColors.primary, size: 32),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Admin Dashboard',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? AppColors.textPrimaryDark : AppColors.textPrimaryLight,
-                      ),
-                    ),
-                    Text(
-                      'Manage users & complete pending payments',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isDark
-                            ? AppColors.textSecondaryDark
-                            : AppColors.textSecondaryLight,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right, color: AppColors.primary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSectionHeader(String title, bool isDark, {Widget? trailing}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: isDark ? Colors.white : Colors.black87,
-          ),
-        ),
-        if (trailing != null) trailing,
-      ],
-    );
-  }
-
-  Widget _buildQuickActionsGrid(bool isDark) {
-    return Row(
-      children: [
-        Expanded(child: _buildQuickActionCard('Electricity', Icons.bolt, AppColors.electricity, 'electricity', isDark)),
-        const SizedBox(width: 12),
-        Expanded(child: _buildQuickActionCard('Water', Icons.water_drop, AppColors.water, 'water', isDark)),
-        const SizedBox(width: 12),
-        Expanded(child: _buildQuickActionCard('TV/Internet', Icons.tv, AppColors.tv, 'tv', isDark)),
-      ],
-    );
-  }
-
-  Widget _buildQuickActionCard(String title, IconData icon, Color color, String type, bool isDark) {
-    return GestureDetector(
-      onTap: () => _navigateToBuyToken(type),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-          ),
-          boxShadow: isDark ? [] : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatsCards(bool isDark) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildStatCard(
-            'Spent',
-            'MWK ${(_stats['this_month'] ?? _stats['total_amount'] ?? 0).toStringAsFixed(0)}',
-            Icons.trending_up,
-            AppColors.primary,
-            isDark,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildStatCard(
-            'Completed',
-            '${_stats['completed'] ?? _stats['total_transactions'] ?? 0}',
-            Icons.check_circle_outline,
-            Colors.green,
-            isDark,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatCard(String label, String value, IconData icon, Color color, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-        ),
-      ),
+    return FintechCard(
+      onTap: () => widget.onNavigateToTab?.call(2),
+      interactive: true,
+      accentColor: brand.main,
+      padding: const EdgeInsets.all(18),
       child: Row(
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
+          SizedBox(
+            width: ringSize,
+            height: ringSize,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: ringSize,
+                  height: ringSize,
+                  child: CircularProgressIndicator(
+                    value: pct / 100,
+                    strokeWidth: stroke,
+                    backgroundColor: Theme.of(context).dividerColor.withValues(alpha: 0.3),
+                    color: brand.main,
+                    strokeCap: StrokeCap.round,
+                  ),
+                ),
+                Text('$pct%', style: AppTypography.jakarta(fontSize: 14, fontWeight: FontWeight.w800)),
+              ],
             ),
-            child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 18),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
+                  'Monthly Budget',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13.5),
+                ),
+                const SizedBox(height: 2),
+                RichText(
+                  text: TextSpan(
+                    style: Theme.of(context).textTheme.bodySmall,
+                    children: [
+                      const TextSpan(text: 'MWK '),
+                      TextSpan(
+                        text: NumberFormat('#,##0').format(left),
+                        style: AppTypography.mono(fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                      TextSpan(text: ' left of ${NumberFormat('#,##0').format(_monthlyBudget)}'),
+                    ],
                   ),
                 ),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: pct / 100,
+                    minHeight: 6,
+                    backgroundColor: Theme.of(context).dividerColor.withValues(alpha: 0.3),
+                    color: brand.main,
                   ),
                 ),
               ],
             ),
           ),
+          Icon(Icons.chevron_right, color: Theme.of(context).textTheme.bodySmall?.color),
         ],
       ),
     );
   }
 
-  Widget _buildRecentTransactions(bool isDark) {
-    if (_recentTransactions.isEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(32),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-          ),
-        ),
-        child: Column(
+  Widget _buildUpcomingSection() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(
-              Icons.receipt_long_outlined,
-              size: 48,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-            const SizedBox(height: 16),
             Text(
-              'No transactions yet',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
+              'Upcoming Payments',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'Buy your first token to get started',
-              style: TextStyle(
-                fontSize: 14,
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton.icon(
-              onPressed: () => _navigateToBuyToken('electricity'),
-              icon: const Icon(Icons.bolt, size: 18),
-              label: const Text('Buy Token'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-            ),
+            Icon(Icons.event_repeat, color: context.brandAccent.main, size: 18),
           ],
         ),
-      );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 130,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: _scheduledRules.length.clamp(0, 5),
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final rule = _scheduledRules[index] as Map<String, dynamic>;
+              final active = rule['is_active'] == true;
+              return SizedBox(
+                width: 210,
+                child: FintechCard(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: AppColors.electricity.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(Icons.bolt, color: AppColors.electricity, size: 20),
+                          ),
+                          FintechStatusBadge(status: active ? 'AUTO-PAY ON' : 'MANUAL'),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        rule['rule_name']?.toString() ?? 'Scheduled',
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13.5),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        rule['provider_code']?.toString() ?? '',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const Spacer(),
+                      FintechMoneyText(
+                        amount: (rule['payment_amount'] as num?)?.toStringAsFixed(0) ?? '0',
+                        fontSize: 16,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
         ),
-      ),
-      child: ListView.separated(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: _recentTransactions.length,
-        separatorBuilder: (_, __) => Divider(
-          height: 1,
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-        ),
-        itemBuilder: (context, index) {
-          final txn = _recentTransactions[index];
-          return _buildTransactionItem(txn, isDark);
-        },
-      ),
+      ],
     );
   }
 
-  Widget _buildTransactionItem(Transaction txn, bool isDark) {
-    IconData icon;
-    Color color;
-    
+  Widget _buildRecentActivity() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Recent Activity',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            TextButton(
+              onPressed: () => openWalletScreen(context),
+              child: const Text('See all'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (_recentTransactions.isEmpty)
+          const FintechEmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: 'No transactions yet',
+            subtitle: 'Pay your first bill to get started',
+          )
+        else
+          FintechCard(
+            padding: EdgeInsets.zero,
+            child: ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: _recentTransactions.length,
+              separatorBuilder: (_, __) => Divider(height: 1, indent: 72, color: Theme.of(context).dividerColor),
+              itemBuilder: (context, index) => _buildTransactionItem(_recentTransactions[index]),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTransactionItem(Transaction txn) {
+    late final IconData icon;
+    late final Color color;
+
     if (txn.providerCode.contains('ESCOM')) {
       icon = Icons.bolt;
       color = AppColors.electricity;
-    } else if (txn.providerCode.contains('WATER')) {
+    } else if (txn.providerCode.contains('WATER') || txn.providerCode.contains('LWB')) {
       icon = Icons.water_drop;
       color = AppColors.water;
+    } else if (txn.providerCode.contains('MRA')) {
+      icon = Icons.account_balance;
+      color = AppColors.tax;
     } else {
       icon = Icons.tv;
       color = AppColors.tv;
@@ -520,67 +663,53 @@ class _HomeTabState extends State<HomeTab> {
 
     return ListTile(
       leading: Container(
-        width: 44,
-        height: 44,
+        width: 42,
+        height: 42,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(12),
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(13),
         ),
-        child: Icon(icon, color: color, size: 22),
+        child: Icon(icon, color: color, size: 21),
       ),
-      title: Text(
-        txn.providerCode.replaceAll('_', ' '),
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: isDark ? Colors.white : Colors.black87,
-        ),
-      ),
-      subtitle: Text(
-        txn.accountNumber,
-        style: TextStyle(
-          fontSize: 13,
-          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-        ),
-      ),
+      title: Text(txn.providerCode.replaceAll('_', ' ')),
+      subtitle: Text(txn.accountNumber),
       trailing: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(
-            'MWK ${txn.amount.toStringAsFixed(0)}',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              color: isDark ? Colors.white : Colors.black87,
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: txn.status == 'completed' ? Colors.green.withValues(alpha: 0.1) : Colors.amber.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              txn.status.toUpperCase(),
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: txn.status == 'completed' ? Colors.green : Colors.amber,
-              ),
-            ),
-          ),
+          FintechMoneyText(amount: txn.amount.toStringAsFixed(0), fontSize: 14),
+          const SizedBox(height: 4),
+          FintechStatusBadge(status: txn.status),
         ],
       ),
     );
   }
 
+  Widget _demoBadge() {
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.warning.withValues(alpha: 0.2),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'DEMO',
+        style: AppTypography.jakarta(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.warning),
+      ),
+    );
+  }
+
   void _showNotifications() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     showModalBottomSheet(
       context: context,
+      backgroundColor: isDark ? AppColors.surfaceDark : AppColors.surfaceLight,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
-      builder: (_) => Container(
-        padding: const EdgeInsets.all(24),
+      builder: (_) => Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -588,15 +717,15 @@ class _HomeTabState extends State<HomeTab> {
               width: 40,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.grey.shade300,
+                color: Theme.of(context).dividerColor,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-            const SizedBox(height: 24),
-            const Icon(Icons.notifications_none, size: 48, color: Colors.grey),
-            const SizedBox(height: 16),
-            const Text('No new notifications', style: TextStyle(fontSize: 16)),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.xl),
+            Icon(Icons.notifications_none_outlined, size: 48, color: Theme.of(context).textTheme.bodySmall?.color),
+            const SizedBox(height: AppSpacing.lg),
+            Text('No new notifications', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.xl),
           ],
         ),
       ),

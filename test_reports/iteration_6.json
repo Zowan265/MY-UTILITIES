@@ -16,7 +16,7 @@
     "PayChangu validate endpoint requires authentication (401)",
     "PayChangu validate endpoint validates ESCOM account with amount parameter",
     "Validate endpoint accepts optional amount parameter",
-    "PIN login with valid admin credentials (0984664723 / 7575)",
+    "PIN login with valid admin credentials (0984664723 / [REDACTED])",
     "PIN login rejects invalid PIN (401)",
     "PIN login rejects non-existent user (404)",
     "Phone number normalization works for different formats",
@@ -54,7 +54,7 @@
   "test_credentials": {
     "admin_user": {
       "phone": "0984664723",
-      "pin": "7575",
+      "pin": "[REDACTED]",
       "name": "Bilal Luwemba",
       "is_admin": true
     },

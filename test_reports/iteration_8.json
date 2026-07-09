@@ -82,7 +82,7 @@
   "test_credentials": {
     "admin_user": {
       "phone": "0984664723",
-      "pin": "7575",
+      "pin": "[REDACTED]",
       "name": "Bilal Luwemba",
       "is_admin": true
     }

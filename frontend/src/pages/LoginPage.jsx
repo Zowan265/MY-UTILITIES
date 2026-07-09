@@ -41,7 +41,7 @@ const LoginPage = () => {
     } catch (error) {
       if (!error.response) {
         toast.error(
-          `Cannot reach API at ${BACKEND_URL}. Start the backend (port 8001) and MongoDB, then try again.`
+          `Cannot reach API at ${BACKEND_URL}. Start the backend on port 8001, then try again.`
         );
       } else {
         const detail = error.response?.data?.detail;

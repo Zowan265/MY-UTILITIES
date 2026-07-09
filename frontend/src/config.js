@@ -51,6 +51,12 @@ export const SITE_NAME = process.env.REACT_APP_SITE_NAME || 'Utilities MW';
 export const CONTACT_EMAIL =
   process.env.REACT_APP_CONTACT_EMAIL || 'info.utilities.mw@gmail.com';
 
+/**
+ * Global OTP timer (seconds) — fallback only. The backend is the source of
+ * truth via `expires_in_seconds` in OTP responses (OTP_TIMEOUT_MINUTES).
+ */
+export const OTP_TIMEOUT_SECONDS = 120;
+
 export const ALLOW_DEV_OTP =
   process.env.REACT_APP_ALLOW_DEV_OTP === 'true' ||
   process.env.NODE_ENV !== 'production';

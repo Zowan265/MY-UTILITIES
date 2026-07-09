@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
   Zap, Droplets, Users, Shield, BarChart3, AlertTriangle,
   Plus, X, TrendingUp, Lightbulb, TrendingDown, Star,
@@ -25,6 +27,7 @@ export default function SmartAutomationPage() {
   const [fraudAlerts, setFraudAlerts] = useState([]);
   const [securitySettings, setSecuritySettings] = useState({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState("automation");
   const [showAddRule, setShowAddRule] = useState(false);
   const [showAddGroup, setShowAddGroup] = useState(false);
@@ -37,14 +40,15 @@ export default function SmartAutomationPage() {
 
   const fetchData = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [rulesRes, insightsRes, groupsRes, beneficiariesRes, alertsRes, settingsRes] = await Promise.all([
-        api.get("/automation/auto-pay-rules").catch(() => ({ data: [] })),
-        api.get("/insights/dashboard").catch(() => ({ data: null })),
-        api.get("/groups").catch(() => ({ data: [] })),
-        api.get("/beneficiaries").catch(() => ({ data: [] })),
-        api.get("/security/fraud-alerts").catch(() => ({ data: [] })),
-        api.get("/security/settings").catch(() => ({ data: {} }))
+        api.get("/automation/auto-pay-rules"),
+        api.get("/insights/dashboard"),
+        api.get("/groups"),
+        api.get("/beneficiaries"),
+        api.get("/security/fraud-alerts"),
+        api.get("/security/settings"),
       ]);
       setAutoPayRules(rulesRes.data || []);
       setInsights(insightsRes.data);
@@ -52,6 +56,9 @@ export default function SmartAutomationPage() {
       setBeneficiaries(beneficiariesRes.data || []);
       setFraudAlerts(alertsRes.data?.filter(a => !a.is_resolved) || []);
       setSecuritySettings(settingsRes.data || {});
+    } catch (err) {
+      console.error("Failed to load smart automation data:", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -63,20 +70,28 @@ export default function SmartAutomationPage() {
       toast.success("Auto-pay rule created");
       setShowAddRule(false);
       fetchData();
-    } catch (error) {
-      toast.error("Failed to create rule");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to create rule");
     }
   };
 
   const toggleRule = async (ruleId) => {
-    await api.put(`/automation/auto-pay-rules/${ruleId}/toggle`);
-    fetchData();
+    try {
+      await api.put(`/automation/auto-pay-rules/${ruleId}/toggle`);
+      fetchData();
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to update rule");
+    }
   };
 
   const deleteRule = async (ruleId) => {
     if (!window.confirm("Delete this auto-pay rule?")) return;
-    await api.delete(`/automation/auto-pay-rules/${ruleId}`);
-    fetchData();
+    try {
+      await api.delete(`/automation/auto-pay-rules/${ruleId}`);
+      fetchData();
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to delete rule");
+    }
   };
 
   const createGroup = async () => {
@@ -85,8 +100,8 @@ export default function SmartAutomationPage() {
       toast.success("Group created");
       setShowAddGroup(false);
       fetchData();
-    } catch (error) {
-      toast.error("Failed to create group");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to create group");
     }
   };
 
@@ -96,8 +111,8 @@ export default function SmartAutomationPage() {
       toast.success("Beneficiary added");
       setShowAddBeneficiary(false);
       fetchData();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to add beneficiary");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to add beneficiary");
     }
   };
 
@@ -106,12 +121,14 @@ export default function SmartAutomationPage() {
       await api.put("/security/settings", null, { params: updates });
       setSecuritySettings(prev => ({ ...prev, ...updates }));
       toast.success("Settings updated");
-    } catch (error) {
-      toast.error("Failed to update settings");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to update settings");
     }
   };
 
   if (loading) return <div className="flex items-center justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-emerald-500" /></div>;
+
+  if (error) return <ErrorState error={error} onRetry={fetchData} />;
 
   const tabs = [
     { id: "automation", label: "Smart Automation", icon: Zap },

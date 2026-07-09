@@ -12,7 +12,7 @@
   "passed_tests": [
     "Health endpoint returns healthy status",
     "Providers endpoint returns utility providers (ESCOM, LWB, BWB, DSTV, GOTV, NRWB)",
-    "Login with valid admin credentials (0984664723 / 7575)",
+    "Login with valid admin credentials (0984664723 / [REDACTED])",
     "Login rejects invalid PIN (401)",
     "Login rejects non-existent user (404)",
     "Monitoring meters endpoint returns list",
@@ -70,7 +70,7 @@
   "test_credentials": {
     "admin_user": {
       "phone": "0984664723",
-      "pin": "7575",
+      "pin": "[REDACTED]",
       "name": "Bilal Luwemba",
       "is_admin": true
     },

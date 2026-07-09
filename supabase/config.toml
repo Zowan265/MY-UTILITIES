@@ -1,19 +1,31 @@
 # Supabase local + deploy config for SmartPay Utilities Edge Functions.
-# Replace project_id with your Supabase project ref (Dashboard → Project Settings → General).
+# Project ref: Dashboard → Project Settings → General
 
-project_id = "your-project-ref"
+project_id = "oqalpdrkqhvwnywozaoh"
+
+# Local dev: analytics/vector often fail on low-RAM Macs (needs Docker socket access).
+[analytics]
+enabled = false
 
 [api]
 enabled = true
 port = 54321
 
 [functions]
-# Default: platform validates user JWT before handler runs (good for auth: "user").
+# Default verify_jwt = true — good for auth: "user" handlers.
 
-# Public health check — no JWT on the wire
+# auth: "none" — no credentials required
 [functions.health]
 verify_jwt = false
 
-# Service-to-service / cron — uses secret key on apikey header, not user JWT
+# auth: "user" — platform validates JWT; ctx.supabase is RLS-scoped
+[functions.user-session]
+verify_jwt = true
+
+# auth: "publishable" — publishable key on apikey header, not a user JWT
+[functions.public-data]
+verify_jwt = false
+
+# auth: "secret" — secret key on apikey header; ctx.supabaseAdmin bypasses RLS
 [functions.internal]
 verify_jwt = false

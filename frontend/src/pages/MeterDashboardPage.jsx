@@ -4,6 +4,8 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
   Zap, Droplets, Gauge, Activity, BarChart3, TrendingUp,
   ArrowUpRight, ArrowDownRight, Calendar, PieChart, Info,
@@ -54,20 +56,25 @@ export default function MeterDashboardPage() {
   const [selectedMeter, setSelectedMeter] = useState(null);
   const [meterData, setMeterData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => { fetchMeters(); }, []);
 
   const fetchMeters = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const response = await api.get("/meters/list");
       setMeters(response.data.meters || []);
       if (response.data.meters?.length > 0) {
         loadMeterDetails(response.data.meters[0]);
       }
-    } catch (error) {
-      console.error("Failed to load meters:", error);
+    } catch (err) {
+      console.error("Failed to load meters:", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -76,11 +83,14 @@ export default function MeterDashboardPage() {
   const loadMeterDetails = async (meter) => {
     setSelectedMeter(meter);
     setDetailLoading(true);
+    setDetailError(null);
     try {
       const response = await api.get(`/meters/dashboard/${meter.account_number}`);
       setMeterData(response.data);
-    } catch (error) {
-      toast.error("Failed to load meter details");
+    } catch (err) {
+      const classified = classifyError(err);
+      setDetailError(classified);
+      toast.error(classified.message);
     } finally {
       setDetailLoading(false);
     }
@@ -105,6 +115,10 @@ export default function MeterDashboardPage() {
         </div>
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchMeters} />;
   }
 
   if (meters.length === 0) {
@@ -347,6 +361,8 @@ export default function MeterDashboardPage() {
             </div>
           </div>
         </>
+      ) : detailError ? (
+        <ErrorState error={detailError} onRetry={() => loadMeterDetails(selectedMeter)} />
       ) : (
         <div className="text-center py-12">
           <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-muted-foreground/50" />

@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
+import '../models/models.dart';
 import '../utils/ios_ui.dart';
-import '../utils/theme.dart';
 import '../widgets/app_background.dart';
+import '../widgets/biller_picker_sheet.dart';
 import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
 import 'services_tab.dart';
-import 'history_tab.dart';
-import 'smart_assistant_tab.dart';
+import 'insights_tab.dart';
 import 'profile_tab.dart';
 import 'buy_token_screen.dart';
 import '../services/api_service.dart';
 import '../utils/app_navigation.dart';
 
-/// Single navigation shell for iOS and Android.
+/// Single navigation shell — SmartPay redesign (Home · Pay · FAB · Insights · Profile).
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -22,6 +22,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
+  List<Provider> _providersCache = [];
 
   void _onNavigateToTab(int index) {
     setState(() => _currentIndex = index);
@@ -30,19 +31,37 @@ class _MainScreenState extends State<MainScreen> {
   late final List<Widget> _tabs = <Widget>[
     HomeTab(onNavigateToTab: _onNavigateToTab),
     const ServicesTab(),
-    const HistoryTab(),
-    const SmartAssistantTab(),
+    const InsightsTab(),
     const ProfileTab(),
   ];
 
-  Future<void> _openQuickPay() async {
-    final providers = await ApiService.getProviders();
+  @override
+  void initState() {
+    super.initState();
+    _loadProviders();
+  }
+
+  Future<void> _loadProviders() async {
+    try {
+      final providers = await ApiService.getProviders();
+      if (mounted) setState(() => _providersCache = providers);
+    } catch (_) {}
+  }
+
+  Future<void> _openBillerPicker() async {
+    var providers = _providersCache;
+    if (providers.isEmpty) {
+      providers = await ApiService.getProviders();
+      if (mounted) setState(() => _providersCache = providers);
+    }
     if (!mounted || providers.isEmpty) return;
-    final electricity = providers.where((p) => p.type == 'electricity');
-    final provider = electricity.isNotEmpty ? electricity.first : providers.first;
-    await AppNavigation.push(
+
+    await showBillerPickerSheet(
       context,
-      BuyTokenScreen(provider: provider),
+      providers: List<Provider>.from(providers),
+      onProviderSelected: (provider) {
+        AppNavigation.push(context, BuyTokenScreen(provider: provider));
+      },
     );
   }
 
@@ -51,39 +70,16 @@ class _MainScreenState extends State<MainScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     applyIosSystemChrome(isDark: isDark);
 
-    final body = IndexedStack(index: _currentIndex, children: _tabs);
-
     return AppBackground(
       subtle: true,
       child: Scaffold(
         backgroundColor: Colors.transparent,
         extendBody: true,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            body,
-            Positioned(
-              right: 24,
-              bottom: 96 + MediaQuery.of(context).padding.bottom,
-              child: FloatingActionButton.extended(
-                onPressed: _openQuickPay,
-                backgroundColor: AppColors.primary,
-                elevation: 4,
-                icon: const Icon(Icons.bolt, color: Colors.white),
-                label: const Text(
-                  'Pay',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+        body: IndexedStack(index: _currentIndex, children: _tabs),
         bottomNavigationBar: SmartPayNavBar(
           currentIndex: _currentIndex,
           onTap: (i) => setState(() => _currentIndex = i),
+          onPayTap: _openBillerPicker,
         ),
       ),
     );

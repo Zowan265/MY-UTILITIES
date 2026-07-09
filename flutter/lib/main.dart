@@ -8,6 +8,7 @@ import 'providers/theme_provider.dart';
 import 'providers/language_provider.dart';
 import 'services/notification_service.dart';
 import 'services/payment_deep_link_service.dart';
+import 'services/meter_alert_poller.dart';
 import 'utils/theme.dart';
 import 'utils/ios_ui.dart';
 import 'screens/splash_screen.dart';
@@ -47,6 +48,13 @@ class _MyUtilitiesAppState extends State<MyUtilitiesApp> {
   void initState() {
     super.initState();
     PaymentDeepLinkService.instance.init(rootNavigatorKey);
+    MeterAlertPoller.instance.start();
+  }
+
+  @override
+  void dispose() {
+    MeterAlertPoller.instance.stop();
+    super.dispose();
   }
 
   @override
@@ -63,14 +71,28 @@ class _MyUtilitiesAppState extends State<MyUtilitiesApp> {
               (themeProvider.themeMode == ThemeMode.system &&
                   WidgetsBinding.instance.platformDispatcher.platformBrightness ==
                       Brightness.dark);
-          applyIosSystemChrome(isDark: isDark);
+          final accent = themeProvider.accent;
+          if (isDark) {
+            applyIosSystemChrome(isDark: isDark);
+            SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.light,
+              systemNavigationBarColor: AppColors.backgroundDark,
+            ));
+          } else {
+            applyIosSystemChrome(isDark: isDark);
+            SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.dark,
+            ));
+          }
           return MaterialApp(
             navigatorKey: rootNavigatorKey,
-            title: 'SmartPay Utilities',
+            title: 'SmartPay',
             debugShowCheckedModeBanner: false,
             themeMode: themeProvider.themeMode,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
+            theme: AppTheme.lightTheme(accent),
+            darkTheme: AppTheme.darkTheme(accent),
             locale: languageProvider.locale,
             supportedLocales: LanguageProvider.supportedLocales,
             localeResolutionCallback: (locale, supported) {

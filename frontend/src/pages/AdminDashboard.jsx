@@ -7,6 +7,8 @@ import { Shield, Users, TrendingUp, Activity, BarChart3, RefreshCw, Zap, Tv, Dro
 import axios from 'axios';
 import { toast } from 'sonner';
 import { API_URL } from '../config';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
   getAdminApiHeaders,
   getAdminAuthToken,
@@ -21,6 +23,7 @@ import {
   fetchSettlementReconciliation,
   syncSettlementCharges,
   markSettlements,
+  fetchAdminEarnings,
 } from '../lib/adminApi';
 import { useAppLock } from '../contexts/AppLockContext';
 
@@ -35,15 +38,21 @@ const AdminDashboard = () => {
   const [closingRefundedId, setClosingRefundedId] = useState(null);
   const [syncingTokenId, setSyncingTokenId] = useState(null);
   const [transactionsLoading, setTransactionsLoading] = useState(false);
+  const [transactionsError, setTransactionsError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [settlements, setSettlements] = useState(null);
   const [settlementsLoading, setSettlementsLoading] = useState(false);
+  const [settlementsError, setSettlementsError] = useState(null);
   const [settlementFilter, setSettlementFilter] = useState('not_settled');
   const [selectedRefs, setSelectedRefs] = useState(new Set());
   const [settlementNote, setSettlementNote] = useState('');
   const [activeTab, setActiveTab] = useState("overview");
+  const [earnings, setEarnings] = useState(null);
+  const [earningsLoading, setEarningsLoading] = useState(false);
+  const [earningsError, setEarningsError] = useState(null);
+  const [stuckError, setStuckError] = useState(null);
 
   useEffect(() => { fetchAnalytics(); }, []);
 
@@ -56,6 +65,9 @@ const AdminDashboard = () => {
     }
     if (activeTab === 'settlements') {
       loadSettlements();
+    }
+    if (activeTab === 'earnings') {
+      loadEarnings();
     }
   }, [activeTab, settlementFilter]);
 
@@ -104,15 +116,33 @@ const AdminDashboard = () => {
     return false;
   };
 
+  const loadEarnings = async () => {
+    const token = getAdminAuthToken();
+    if (!token) return;
+    setEarningsLoading(true);
+    setEarningsError(null);
+    try {
+      const data = await fetchAdminEarnings(token, { days: 90, limit: 100 });
+      setEarnings(data);
+    } catch (error) {
+      handleAdminApiError(error, 'Failed to load earnings');
+      setEarningsError(classifyError(error));
+    } finally {
+      setEarningsLoading(false);
+    }
+  };
+
   const loadAdminTransactions = async () => {
     const token = getAdminAuthToken();
     if (!token) return;
     setTransactionsLoading(true);
+    setTransactionsError(null);
     try {
       const data = await fetchAdminTransactions(token, { limit: 100 });
       setAdminTransactions(data.transactions || []);
     } catch (error) {
       handleAdminApiError(error, 'Failed to load transactions');
+      setTransactionsError(classifyError(error));
     } finally {
       setTransactionsLoading(false);
     }
@@ -173,6 +203,7 @@ const AdminDashboard = () => {
     const token = getAdminAuthToken();
     if (!token) return;
     setSettlementsLoading(true);
+    setSettlementsError(null);
     try {
       const params = { days: 90, limit: 200 };
       if (settlementFilter && settlementFilter !== 'all') {
@@ -183,6 +214,7 @@ const AdminDashboard = () => {
       setSelectedRefs(new Set());
     } catch (error) {
       handleAdminApiError(error, 'Failed to load settlement reconciliation');
+      setSettlementsError(classifyError(error));
     } finally {
       setSettlementsLoading(false);
     }
@@ -247,11 +279,13 @@ const AdminDashboard = () => {
     const token = getAdminAuthToken();
     if (!token) return;
     setStuckLoading(true);
+    setStuckError(null);
     try {
       const data = await fetchStuckPayments(token, { limit: 100 });
       setStuckPayments(data);
     } catch (error) {
       handleAdminApiError(error, 'Failed to load stuck payments');
+      setStuckError(classifyError(error));
     } finally {
       setStuckLoading(false);
     }
@@ -319,7 +353,7 @@ const AdminDashboard = () => {
     const label = tx.reference || tx.id;
     if (
       !window.confirm(
-        `Close ${label} as refunded?\n\nUse only after you refunded the customer in PayChangu. This will not issue a token.`
+        `Close ${label} as refunded?\n\nThis credits the customer's wallet and closes the stuck case. No token will be issued.`
       )
     ) {
       return;
@@ -354,14 +388,8 @@ const AdminDashboard = () => {
 
   if (loadError && !analytics) {
     return (
-      <div className="space-y-4 rounded-xl border border-border/50 bg-card p-8 text-center">
-        <p className="text-muted-foreground">{loadError}</p>
-        <button
-          onClick={fetchAnalytics}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90"
-        >
-          <RefreshCw className="w-4 h-4" /> Retry
-        </button>
+      <div className="rounded-xl border border-border/50 bg-card">
+        <ErrorState error={classifyError(loadError)} onRetry={fetchAnalytics} />
       </div>
     );
   }
@@ -479,6 +507,7 @@ const AdminDashboard = () => {
       <div className="flex gap-2 border-b border-border/50 overflow-x-auto">
         {[
           { id: 'overview', label: 'Overview' },
+          { id: 'earnings', label: 'Earnings' },
           { id: 'users', label: 'Users' },
           { id: 'transactions', label: 'Transactions' },
           { id: 'stuck', label: stuckCount > 0 ? `Stuck (${stuckCount})` : 'Stuck payments' },
@@ -504,7 +533,6 @@ const AdminDashboard = () => {
       {/* Tab Content */}
       {activeTab === "overview" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Service Breakdown */}
           <div className="bg-card border border-border/50 rounded-xl p-6">
             <h3 className="font-semibold mb-4">Service Breakdown</h3>
             {analytics?.service_breakdown?.length > 0 ? (
@@ -551,6 +579,146 @@ const AdminDashboard = () => {
               </div>
             ) : (
               <p className="text-muted-foreground text-center py-8">No data yet</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'earnings' && earningsError && !earnings && (
+        <div className="bg-card border border-border/50 rounded-xl">
+          <ErrorState error={earningsError} onRetry={loadEarnings} />
+        </div>
+      )}
+
+      {activeTab === 'earnings' && (!earningsError || earnings) && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-card border border-border/50 rounded-xl p-5">
+              <p className="text-sm text-muted-foreground">Platform fees (successful)</p>
+              <p className="text-2xl font-bold mt-1">
+                {formatMwk(earnings?.summary?.successful_only?.platform_fees_mwk)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {earnings?.platform_fee_percent ?? 4}% on utility amount
+              </p>
+            </div>
+            <div className="bg-card border border-border/50 rounded-xl p-5">
+              <p className="text-sm text-muted-foreground">Utility volume (successful)</p>
+              <p className="text-2xl font-bold mt-1">
+                {formatMwk(earnings?.summary?.successful_only?.utility_volume_mwk)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {earnings?.summary?.successful_only?.count ?? 0} completed transactions
+              </p>
+            </div>
+            <div className="bg-card border border-border/50 rounded-xl p-5">
+              <p className="text-sm text-muted-foreground">Total charged (successful)</p>
+              <p className="text-2xl font-bold mt-1">
+                {formatMwk(earnings?.summary?.successful_only?.total_charged_mwk)}
+              </p>
+              <p className="text-xs text-muted-foreground mt-1">Last {earnings?.period_days ?? 90} days</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-card border border-border/50 rounded-xl p-6">
+              <h3 className="font-semibold mb-4">Fees by provider</h3>
+              {earningsLoading ? (
+                <div className="h-32 loading-shimmer rounded-lg" />
+              ) : earnings?.by_provider?.length > 0 ? (
+                <div className="space-y-3">
+                  {earnings.by_provider.map((row) => (
+                    <div key={row.provider_code} className="flex items-center justify-between">
+                      <div>
+                        <p className="font-medium">{row.provider_code}</p>
+                        <p className="text-xs text-muted-foreground">{row.count} txns</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold">{formatMwk(row.platform_fees_mwk)}</p>
+                        <p className="text-xs text-muted-foreground">{formatMwk(row.utility_volume_mwk)} volume</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-center py-8">No earnings data yet</p>
+              )}
+            </div>
+
+            <div className="bg-card border border-border/50 rounded-xl p-6">
+              <h3 className="font-semibold mb-4">Daily platform fees (30 days)</h3>
+              {earningsLoading ? (
+                <div className="h-32 loading-shimmer rounded-lg" />
+              ) : earnings?.daily_fees?.length > 0 ? (
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {earnings.daily_fees.map((day) => (
+                    <div key={day.date} className="flex items-center justify-between py-2 border-b border-border/30 last:border-0">
+                      <span className="text-muted-foreground">{day.day} ({day.date})</span>
+                      <div className="text-right">
+                        <p className="font-medium">{formatMwk(day.platform_fees_mwk)}</p>
+                        <p className="text-xs text-muted-foreground">{day.transactions} txns</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-center py-8">No daily data yet</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-card border border-border/50 rounded-xl p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="font-semibold">All transactions</h3>
+              <button
+                type="button"
+                onClick={loadEarnings}
+                disabled={earningsLoading}
+                className="inline-flex items-center gap-2 text-sm text-primary"
+              >
+                <RefreshCw className={`w-4 h-4 ${earningsLoading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+            {earningsLoading ? (
+              <div className="space-y-3">
+                {[1, 2, 3].map((i) => <div key={i} className="h-12 loading-shimmer rounded-lg" />)}
+              </div>
+            ) : earnings?.transactions?.length > 0 ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border/50">
+                      <th className="text-left py-2 px-2">Reference</th>
+                      <th className="text-left py-2 px-2">Provider</th>
+                      <th className="text-right py-2 px-2">Utility</th>
+                      <th className="text-right py-2 px-2">Fee</th>
+                      <th className="text-right py-2 px-2">Charged</th>
+                      <th className="text-left py-2 px-2">Status</th>
+                      <th className="text-left py-2 px-2">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {earnings.transactions.map((tx) => (
+                      <tr key={tx.id} className="border-b border-border/30 hover:bg-muted/20">
+                        <td className="py-2 px-2 font-mono text-xs">{tx.reference}</td>
+                        <td className="py-2 px-2">{tx.provider_code}</td>
+                        <td className="py-2 px-2 text-right">{formatMwk(tx.utility_amount_mwk)}</td>
+                        <td className="py-2 px-2 text-right text-emerald-600">{formatMwk(tx.platform_fee_mwk)}</td>
+                        <td className="py-2 px-2 text-right">{formatMwk(tx.total_charged_mwk)}</td>
+                        <td className="py-2 px-2">
+                          <span className="px-2 py-0.5 text-xs rounded bg-muted">{tx.status}</span>
+                        </td>
+                        <td className="py-2 px-2 text-xs text-muted-foreground">
+                          {tx.created_at ? new Date(tx.created_at).toLocaleDateString() : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-muted-foreground text-center py-8">No transactions in this period.</p>
             )}
           </div>
         </div>
@@ -677,6 +845,8 @@ const AdminDashboard = () => {
                   <div key={i} className="h-16 loading-shimmer rounded-lg" />
                 ))}
               </div>
+            ) : stuckError && !stuckPayments ? (
+              <ErrorState error={stuckError} onRetry={loadStuckPayments} />
             ) : stuckPayments?.transactions?.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full">
@@ -921,6 +1091,8 @@ const AdminDashboard = () => {
                   <div key={i} className="h-12 loading-shimmer rounded-lg" />
                 ))}
               </div>
+            ) : settlementsError && !settlements ? (
+              <ErrorState error={settlementsError} onRetry={loadSettlements} />
             ) : settlements?.transactions?.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -1009,6 +1181,8 @@ const AdminDashboard = () => {
             <div className="space-y-3">
               {[1, 2, 3].map((i) => <div key={i} className="h-16 loading-shimmer rounded-lg" />)}
             </div>
+          ) : transactionsError && adminTransactions.length === 0 ? (
+            <ErrorState error={transactionsError} onRetry={loadAdminTransactions} />
           ) : adminTransactions.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full">

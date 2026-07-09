@@ -109,8 +109,9 @@ A comprehensive, multi-language fintech application for utility payments, TV sub
 - OTP verification for registration
 
 ## Test Credentials
-- **Admin**: Phone: 0984664723, PIN: 7575
-- **Flutter Demo**: Phone: 0999123456, PIN: 1234
+- Real account credentials are never stored in documentation.
+- Set `TEST_ADMIN_PHONE` / `TEST_ADMIN_PIN` env vars for backend test runs.
+- **Flutter Demo (offline mock only)**: Phone: 0999000001, PIN: 0000
 
 ## Deployment
 - **Production URL**: https://utilities.mw

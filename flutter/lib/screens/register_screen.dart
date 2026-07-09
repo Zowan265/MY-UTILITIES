@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
+import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
+import '../widgets/fintech_components.dart';
 import 'main_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -174,7 +176,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return AuthScreenShell(
       appBar: AppBar(
         title: Text(_step == 1 ? 'Create Account' : 'Verify'),
         leading: IconButton(
@@ -188,10 +190,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
           },
         ),
       ),
-      body: SafeArea(
+      child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: _step == 1 ? _buildRegistrationForm() : _buildOtpVerification(),
+          child: AuthFormCard(
+            child: _step == 1 ? _buildRegistrationForm() : _buildOtpVerification(),
+          ),
         ),
       ),
     );
@@ -366,34 +370,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
         // Dev OTP display
         if (_devOtp != null && !_otpExpired)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withAlpha(26),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.primary.withAlpha(51)),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  'Demo Verification Code',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _devOtp!,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'monospace',
-                    color: AppColors.primary,
-                    letterSpacing: 8,
-                  ),
-                ),
-              ],
+          FintechBanner(
+            type: FintechBannerType.info,
+            icon: Icons.pin,
+            title: 'Demo Verification Code',
+            message: 'Use this code for development testing',
+            child: Text(
+              _devOtp!,
+              style: AppTypography.mono(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+                letterSpacing: 8,
+              ),
+              textAlign: TextAlign.center,
             ),
           ),
         const SizedBox(height: 24),
@@ -401,24 +391,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
         if (_otpExpired)
           Column(
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withAlpha(26),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.error_outline, color: AppColors.error),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Verification code expired!\nRequest a new code to continue.',
-                        style: TextStyle(color: AppColors.error),
-                      ),
-                    ),
-                  ],
-                ),
+              const FintechBanner(
+                type: FintechBannerType.error,
+                icon: Icons.error_outline,
+                title: 'Code Expired',
+                message: 'Verification code expired!\nRequest a new code to continue.',
               ),
               const SizedBox(height: 16),
               ElevatedButton.icon(

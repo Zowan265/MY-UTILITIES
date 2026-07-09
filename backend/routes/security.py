@@ -17,8 +17,7 @@ from utils.database import db
 
 router = APIRouter(prefix="/security", tags=["Security"])
 
-JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
-JWT_ALGORITHM = "HS256"
+from utils.config import JWT_SECRET, JWT_ALGORITHM, OTP_TIMEOUT_MINUTES
 security = HTTPBearer(auto_error=False)
 
 class SetTransactionPinRequest(BaseModel):
@@ -196,15 +195,71 @@ async def verify_transaction_pin(request: VerifyTransactionPinRequest, current_u
     await db.pin_verifications.insert_one({"user_id": current_user["id"], "token": verification_token, "expires_at": expires_at.isoformat(), "created_at": datetime.now(timezone.utc).isoformat()})
     return {"success": True, "verification_token": verification_token, "expires_in": 300}
 
+async def require_transaction_pin(
+    user_id: str,
+    pin: Optional[str] = None,
+    verification_token: Optional[str] = None,
+) -> None:
+    """
+    Enforce the in-app payment PIN before spending wallet funds.
+    Accepts either the raw PIN or a token from /security/transaction-pin/verify.
+    Raises HTTPException when verification fails.
+    """
+    settings = await get_security_settings(user_id)
+    if not settings.get("transaction_pin_set"):
+        raise HTTPException(
+            status_code=403,
+            detail="Payment PIN required. Set your payment PIN in Security settings before paying from your wallet.",
+        )
+
+    if verification_token:
+        record = await db.pin_verifications.find_one(
+            {"user_id": user_id, "token": verification_token}, {"_id": 0}
+        )
+        if record:
+            expires_at = datetime.fromisoformat(record["expires_at"].replace('Z', '+00:00'))
+            if datetime.now(timezone.utc) <= expires_at:
+                # Single-use token
+                await db.pin_verifications.delete_one({"user_id": user_id, "token": verification_token})
+                return
+        raise HTTPException(status_code=401, detail="Payment PIN verification expired. Verify your PIN again.")
+
+    if not pin:
+        raise HTTPException(status_code=401, detail="Payment PIN is required for wallet payments")
+
+    if settings.get("pin_locked_until"):
+        locked_until = datetime.fromisoformat(settings["pin_locked_until"].replace('Z', '+00:00'))
+        if datetime.now(timezone.utc) < locked_until:
+            remaining = (locked_until - datetime.now(timezone.utc)).seconds // 60
+            raise HTTPException(status_code=423, detail=f"PIN locked. Try again in {remaining} minutes")
+
+    if not verify_pin(pin, settings.get("transaction_pin_hash", "")):
+        failed_attempts = settings.get("failed_pin_attempts", 0) + 1
+        update_data = {"failed_pin_attempts": failed_attempts}
+        if failed_attempts >= 5:
+            lock_until = datetime.now(timezone.utc) + timedelta(minutes=30)
+            update_data["pin_locked_until"] = lock_until.isoformat()
+            await log_security_event(user_id, "pin_locked", {"attempts": failed_attempts})
+        await db.security_settings.update_one({"user_id": user_id}, {"$set": update_data})
+        remaining = max(0, 5 - failed_attempts)
+        raise HTTPException(status_code=401, detail=f"Invalid payment PIN. {remaining} attempts remaining")
+
+    await db.security_settings.update_one(
+        {"user_id": user_id},
+        {"$set": {"failed_pin_attempts": 0, "pin_locked_until": None}},
+    )
+
+
 @router.post("/2fa/enable")
 async def enable_2fa(request: Enable2FARequest, current_user: dict = Depends(get_current_user)):
     """Enable two-factor authentication"""
     if request.method not in ["sms", "email"]:
         raise HTTPException(status_code=400, detail="Invalid 2FA method")
     code = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    # Global OTP timer — same expiry as every other OTP on the platform
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
     await db.two_factor_codes.insert_one({"user_id": current_user["id"], "code": code, "method": request.method, "purpose": "enable_2fa", "expires_at": expires_at.isoformat(), "created_at": datetime.now(timezone.utc).isoformat()})
-    return {"success": True, "message": f"Verification code sent via {request.method}", "dev_code": code, "expires_in": 600}
+    return {"success": True, "message": f"Verification code sent via {request.method}", "dev_code": code, "expires_in": OTP_TIMEOUT_MINUTES * 60, "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60}
 
 @router.post("/2fa/verify")
 async def verify_2fa(request: Verify2FARequest, current_user: dict = Depends(get_current_user)):

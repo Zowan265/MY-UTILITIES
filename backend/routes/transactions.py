@@ -3,6 +3,7 @@ Transaction Routes
 """
 import json
 import os
+import time
 import uuid
 import logging
 import httpx
@@ -11,12 +12,25 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Depends, Request, Query
 from fastapi.responses import HTMLResponse
 
+from pydantic import BaseModel
+
 from models.schemas import Transaction, TransactionCreate
 from utils.database import db
 from utils.auth import get_current_user
 from utils.fees import calculate_platform_fee, calculate_total_with_fee
 from utils.field_encryption import decrypt_value
-from services.paychangu_service import verify_payment_by_tx_ref, fulfill_utility_purchase
+from services.paychangu_service import (
+    verify_payment_by_tx_ref,
+    fulfill_utility_purchase,
+    get_mobile_money_operators,
+    initiate_direct_charge,
+    verify_direct_charge,
+    initiate_bank_transfer_charge,
+    verify_bank_transfer_charge,
+)
+from services.meter_engine import credit_meter_from_transaction
+from services.push_service import create_and_deliver_notification
+from services.refund_service import refund_failed_fulfillment
 from utils.config import (
     PAYMENT_TIMEOUT_MINUTES,
     PAYCHANGU_SECRET_KEY,
@@ -79,18 +93,13 @@ async def save_meter_number(user_id: str, transaction: dict, provider: dict = No
 
 async def create_notification(user_id: str, title: str, message: str, notification_type: str, data: dict = None):
     """Create a notification for a user"""
-    notification = {
-        "id": str(uuid.uuid4()),
-        "user_id": user_id,
-        "title": title,
-        "message": message,
-        "type": notification_type,
-        "data": data or {},
-        "is_read": False,
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
-    await db.notifications.insert_one(notification)
-    return notification
+    return await create_and_deliver_notification(
+        user_id=user_id,
+        title=title,
+        message=message,
+        notification_type=notification_type,
+        data=data,
+    )
 
 
 async def _run_bill_fulfillment(tx: dict) -> dict:
@@ -151,6 +160,7 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
 
             await db.transactions.update_one({"reference": reference}, {"$set": success_update})
             await save_meter_number(tx["user_id"], tx, provider)
+            await credit_meter_from_transaction(tx, token_units)
             await create_notification(
                 user_id=tx["user_id"],
                 title="Token Ready",
@@ -191,6 +201,17 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
             data={"transaction_id": tx["id"], "reference": reference},
         )
         logger.error("Transaction %s fulfillment: %s", reference, err_msg)
+
+        if not settling and new_status == "fulfillment_failed":
+            updated_tx = await db.transactions.find_one({"reference": reference}, {"_id": 0})
+            if updated_tx:
+                refund = await refund_failed_fulfillment(
+                    updated_tx,
+                    source="auto_fulfillment_failure",
+                )
+                if refund.get("success") and not refund.get("already_refunded"):
+                    return "refunded"
+
         return new_status
     elif new_status == "failed":
         await create_notification(
@@ -215,6 +236,17 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
     return new_status
 
 
+async def _verify_paychangu_payment(tx: dict) -> dict:
+    """Route verification to the correct PayChangu endpoint by payment method."""
+    reference = tx.get("reference")
+    method = tx.get("payment_method")
+    if method == "mobile_money_direct":
+        return await verify_direct_charge(reference)
+    if method == "bank_transfer_direct":
+        return await verify_bank_transfer_charge(reference)
+    return await verify_payment_by_tx_ref(reference)
+
+
 async def _sync_pending_from_paychangu(tx: dict) -> dict:
     """Sync payment status and retry bill fulfillment when needed."""
     status = tx.get("status")
@@ -236,6 +268,7 @@ async def _sync_pending_from_paychangu(tx: dict) -> dict:
                     }
                 },
             )
+            await credit_meter_from_transaction(tx, fulfillment.get("token_units"))
         return await db.transactions.find_one({"id": tx["id"]}, {"_id": 0}) or tx
 
     if status not in ("pending", "processing"):
@@ -247,7 +280,8 @@ async def _sync_pending_from_paychangu(tx: dict) -> dict:
     if not reference:
         return tx
 
-    verification = await verify_payment_by_tx_ref(reference)
+    # Direct charges verify via charge endpoints; hosted checkout uses verify-payment
+    verification = await _verify_paychangu_payment(tx)
     if not verification.get("success"):
         logger.info(
             "PayChangu verify skipped/failed for %s: %s",
@@ -443,6 +477,7 @@ async def retry_bill_fulfillment(
                 }
             },
         )
+        await credit_meter_from_transaction(tx, fulfillment.get("token_units"))
         updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
         return {
             "success": True,
@@ -451,11 +486,63 @@ async def retry_bill_fulfillment(
         }
 
     err = fulfillment.get("message", "Fulfillment failed")
+    settling = fulfillment.get("settling", False)
+    new_status = "processing" if settling else "fulfillment_failed"
     await db.transactions.update_one(
         {"reference": reference},
-        {"$set": {"status": "fulfillment_failed", "fulfillment_error": err}},
+        {
+            "$set": {
+                "status": new_status,
+                "fulfillment_error": err,
+                "payment_settling": settling,
+            }
+        },
     )
+    if not settling:
+        updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+        if updated:
+            refund = await refund_failed_fulfillment(
+                updated,
+                source="retry_fulfillment_failure",
+            )
+            if refund.get("success"):
+                plain = decrypt_transaction_for_api(
+                    await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+                )
+                return {
+                    "success": True,
+                    "refunded": True,
+                    "message": refund.get("message"),
+                    "refund_amount": refund.get("refund_amount"),
+                    "transaction": plain,
+                }
     raise HTTPException(status_code=502, detail=err)
+
+
+@router.post("/payments/refund/{transaction_id}")
+async def request_fulfillment_refund(
+    transaction_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Refund a paid transaction to the user's wallet when utility delivery failed.
+    """
+    tx = await db.transactions.find_one(
+        {"id": transaction_id, "user_id": current_user["id"]},
+        {"_id": 0},
+    )
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+
+    result = await refund_failed_fulfillment(tx, source="user_request")
+    if not result.get("success"):
+        raise HTTPException(status_code=400, detail=result.get("message", "Refund failed"))
+
+    updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
+    return {
+        **result,
+        "transaction": decrypt_transaction_for_api(updated),
+    }
 
 
 @router.post("/payments/verify/{transaction_id}")
@@ -485,7 +572,7 @@ async def verify_payment_status(
 
     updated = await _sync_pending_from_paychangu(tx)
     plain = decrypt_transaction_for_api(updated)
-    verification = await verify_payment_by_tx_ref(updated.get("reference", ""))
+    verification = await _verify_paychangu_payment(updated)
 
     return {
         "success": True,
@@ -541,6 +628,16 @@ async def get_payment_status(
     plain = decrypt_transaction_for_api(tx)
     status = "expired" if is_expired else plain["status"]
 
+    bank_account = None
+    if tx.get("payment_method") == "bank_transfer_direct" and status == "pending":
+        bank_account = {
+            "bank_name": tx.get("bank_name"),
+            "account_number": decrypt_value(tx.get("bank_account_number", "")),
+            "account_name": tx.get("bank_account_name"),
+            "amount": tx.get("bank_transfer_amount"),
+            "expires_at": tx.get("bank_account_expires_at"),
+        }
+
     return {
         "transaction_id": transaction_id,
         "status": status,
@@ -552,6 +649,8 @@ async def get_payment_status(
         "remaining_seconds": remaining_seconds,
         "is_expired": is_expired,
         "payment_expires_at": payment_expires_at,
+        "payment_method": tx.get("payment_method"),
+        "bank_account": bank_account,
     }
 
 
@@ -646,6 +745,7 @@ async def initiate_payment(
         
         logger.info(f"Initiating PayChangu payment: {tx['reference']}")
         
+        call_started = time.perf_counter()
         async with httpx.AsyncClient() as http_client:
             response = await http_client.post(
                 f"{PAYCHANGU_BASE_URL}/payment",
@@ -657,8 +757,16 @@ async def initiate_payment(
                 },
                 timeout=30.0
             )
-            
-            logger.info(f"PayChangu response: {response.status_code}")
+            call_ms = (time.perf_counter() - call_started) * 1000
+            # Call-time telemetry: if checkout creation stays consistently fast
+            # (~1-2s live), PayChangu Direct Charge (mobile-money/payments/initialize)
+            # is a viable no-redirect upgrade path.
+            logger.info(
+                "PayChangu /payment call time %.0fms (status %s) for %s",
+                call_ms,
+                response.status_code,
+                tx["reference"],
+            )
             
             if response.status_code in [200, 201]:
                 data = response.json()
@@ -689,6 +797,218 @@ async def initiate_payment(
         raise HTTPException(status_code=500, detail="Payment service unavailable")
 
 
+# ============== MOBILE MONEY DIRECT CHARGE (instant, no redirect) ==============
+
+class DirectChargeRequest(BaseModel):
+    transaction_id: str
+    mobile: str
+    operator_ref_id: Optional[str] = None
+    operator: Optional[str] = None  # short_code fallback: "airtel" / "tnm"
+
+
+def _normalize_momo_number(mobile: str) -> str:
+    """PayChangu expects local format (e.g. 0991234567)."""
+    digits = "".join(c for c in (mobile or "") if c.isdigit())
+    if digits.startswith("265") and len(digits) == 12:
+        digits = "0" + digits[3:]
+    return digits
+
+
+@router.get("/payments/mobile-money/operators")
+async def list_mobile_money_operators(current_user: dict = Depends(get_current_user)):
+    """Supported operators for in-app mobile money direct charge (Airtel / TNM)."""
+    result = await get_mobile_money_operators()
+    return {
+        "success": result.get("success", False),
+        "operators": result.get("operators", []),
+        "message": result.get("message"),
+    }
+
+
+@router.post("/payments/direct-charge")
+async def initiate_direct_charge_payment(
+    request: DirectChargeRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Charge the customer's mobile money wallet in-app (Airtel Money / TNM Mpamba).
+    No checkout redirect: the customer approves the prompt on their phone, the
+    webhook (or status polling) confirms payment, and bills/pay issues the token
+    immediately — fastest path to receiving a token.
+    """
+    tx = await db.transactions.find_one(
+        {"id": request.transaction_id, "user_id": current_user["id"]},
+        {"_id": 0},
+    )
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    if tx["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Transaction already processed")
+
+    payment_expires_at = tx.get("payment_expires_at")
+    if payment_expires_at:
+        expires = datetime.fromisoformat(payment_expires_at)
+        if datetime.now(timezone.utc) > expires:
+            await db.transactions.update_one(
+                {"id": request.transaction_id},
+                {"$set": {"status": "expired"}},
+            )
+            raise HTTPException(
+                status_code=400,
+                detail="Payment session expired. Please create a new transaction.",
+            )
+
+    if not PAYCHANGU_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Payment provider is not configured. Contact support.")
+    if DEMO_MODE:
+        raise HTTPException(
+            status_code=503,
+            detail="Demo mode cannot issue real utility tokens. Set DEMO_MODE=false and use live PayChangu keys.",
+        )
+
+    mobile = _normalize_momo_number(request.mobile)
+    if len(mobile) != 10 or not mobile.startswith("0"):
+        raise HTTPException(status_code=400, detail="Enter a valid mobile money number, e.g. 0991234567")
+
+    # Resolve operator ref_id (explicit, by short_code, or inferred from prefix)
+    operator_ref_id = (request.operator_ref_id or "").strip()
+    operators_result = await get_mobile_money_operators()
+    operators = operators_result.get("operators", [])
+    if not operator_ref_id:
+        wanted = (request.operator or "").strip().lower()
+        if not wanted:
+            # 088/089 → TNM Mpamba; 098/099 → Airtel Money
+            wanted = "tnm" if mobile[:3] in ("088", "089") else "airtel"
+        for op in operators:
+            if wanted in (op.get("short_code") or "").lower() or wanted in (op.get("name") or "").lower():
+                operator_ref_id = op.get("ref_id") or ""
+                break
+    if not operator_ref_id:
+        raise HTTPException(
+            status_code=503,
+            detail=operators_result.get("message") or "Mobile money operators unavailable. Try again or use checkout.",
+        )
+
+    charge_total = int(tx.get("total") or calculate_total_with_fee(tx["amount"]))
+    name_parts = (current_user.get("full_name") or "").split()
+
+    result = await initiate_direct_charge(
+        mobile=mobile,
+        operator_ref_id=operator_ref_id,
+        amount=charge_total,
+        charge_id=tx["reference"],
+        email=current_user.get("email") or BUSINESS_EMAIL,
+        first_name=name_parts[0] if name_parts else None,
+        last_name=name_parts[-1] if len(name_parts) > 1 else None,
+    )
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=502,
+            detail=result.get("message", "Mobile money charge failed to start"),
+        )
+
+    await db.transactions.update_one(
+        {"id": request.transaction_id},
+        {"$set": {
+            "payment_method": "mobile_money_direct",
+            "momo_operator_ref_id": operator_ref_id,
+            "momo_operator": result.get("operator"),
+            "momo_mobile": encrypt_value(mobile),
+            "direct_charge_initiated_at": datetime.now(timezone.utc).isoformat(),
+        }},
+    )
+
+    return {
+        "success": True,
+        "transaction_id": request.transaction_id,
+        "reference": tx["reference"],
+        "charge_status": result.get("charge_status", "pending"),
+        "operator": result.get("operator"),
+        "amount_charged": charge_total,
+        "message": "Payment request sent — approve the prompt on your phone to receive your token instantly.",
+    }
+
+
+class BankTransferChargeRequest(BaseModel):
+    transaction_id: str
+
+
+@router.post("/payments/bank-transfer-charge")
+async def initiate_bank_transfer_payment(
+    request: BankTransferChargeRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Generate unique bank account details for instant bank transfer (MWK).
+    Customer transfers from their bank app; once confirmed, bills/pay runs
+    (including MRA tax payments).
+    """
+    tx = await db.transactions.find_one(
+        {"id": request.transaction_id, "user_id": current_user["id"]},
+        {"_id": 0},
+    )
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction not found")
+    if tx["status"] != "pending":
+        raise HTTPException(status_code=400, detail="Transaction already processed")
+
+    payment_expires_at = tx.get("payment_expires_at")
+    if payment_expires_at:
+        expires = datetime.fromisoformat(payment_expires_at)
+        if datetime.now(timezone.utc) > expires:
+            await db.transactions.update_one(
+                {"id": request.transaction_id},
+                {"$set": {"status": "expired"}},
+            )
+            raise HTTPException(
+                status_code=400,
+                detail="Payment session expired. Please create a new transaction.",
+            )
+
+    if not PAYCHANGU_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Payment provider is not configured. Contact support.")
+    if DEMO_MODE:
+        raise HTTPException(
+            status_code=503,
+            detail="Demo mode cannot issue real payments. Set DEMO_MODE=false and use live PayChangu keys.",
+        )
+
+    charge_total = int(tx.get("total") or calculate_total_with_fee(tx["amount"]))
+    result = await initiate_bank_transfer_charge(
+        amount=charge_total,
+        charge_id=tx["reference"],
+    )
+    if not result.get("success"):
+        raise HTTPException(
+            status_code=502,
+            detail=result.get("message", "Bank transfer setup failed"),
+        )
+
+    bank = result["bank_account"]
+    await db.transactions.update_one(
+        {"id": request.transaction_id},
+        {"$set": {
+            "payment_method": "bank_transfer_direct",
+            "bank_name": bank.get("bank_name"),
+            "bank_account_number": encrypt_value(bank.get("account_number", "")),
+            "bank_account_name": bank.get("account_name"),
+            "bank_transfer_amount": bank.get("amount", charge_total),
+            "bank_account_expires_at": bank.get("expires_at"),
+            "direct_charge_initiated_at": datetime.now(timezone.utc).isoformat(),
+        }},
+    )
+
+    return {
+        "success": True,
+        "transaction_id": request.transaction_id,
+        "reference": tx["reference"],
+        "charge_status": result.get("charge_status", "pending"),
+        "bank_account": bank,
+        "amount_charged": charge_total,
+        "message": result.get("message"),
+    }
+
+
 @router.post("/webhook/paychangu")
 async def handle_paychangu_webhook(request: Request):
     """Handle PayChangu IPN/webhook (configure URL in PayChangu dashboard)."""
@@ -710,6 +1030,11 @@ async def handle_paychangu_webhook(request: Request):
 
     if not reference:
         return {"received": True}
+
+    from routes.wallet import try_complete_wallet_topup_from_webhook
+
+    if await try_complete_wallet_topup_from_webhook(reference, status):
+        return {"received": True, "status": "wallet_topup_completed"}
     
     await db.webhook_logs.insert_one({
         "id": str(uuid.uuid4()),
@@ -914,6 +1239,28 @@ async def payment_app_return_get(
 
     tx = None
     if tx_ref:
+        if tx_ref.startswith("WAL"):
+            from routes.wallet import try_complete_wallet_topup_from_webhook, _finalize_wallet_topup
+
+            topup = await db.wallet_topups.find_one({"reference": tx_ref}, {"_id": 0})
+            if topup and status:
+                status_lower = status.lower()
+                if status_lower in ["successful", "success", "completed", "paid", "approved"]:
+                    await try_complete_wallet_topup_from_webhook(tx_ref, status_lower)
+                elif topup.get("status") == "pending" and status_lower not in [
+                    "failed", "declined", "cancelled", "canceled", "expired",
+                ]:
+                    await _finalize_wallet_topup(topup["id"], topup["user_id"])
+            elif topup and topup.get("status") == "pending":
+                await _finalize_wallet_topup(topup["id"], topup["user_id"])
+
+            deep_link = _app_deep_link_url(
+                tx_ref=tx_ref,
+                status=status or "completed",
+            )
+            logger.info("Redirecting wallet top-up app-return to deep link: %s", deep_link)
+            return _html_payment_redirect(deep_link)
+
         tx = await db.transactions.find_one({"reference": tx_ref}, {"_id": 0})
     elif transaction_id:
         tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})

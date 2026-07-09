@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
-"""Seed demo users for local development (MongoDB)."""
+"""Seed demo users for LOCAL DEVELOPMENT ONLY.
+
+Safety:
+- Refuses to run when ENV=production.
+- Embeds no PINs. Each demo account gets a freshly generated random PIN that is
+  printed once to the console so it never lives in source control or the repo.
+
+Usage:
+    cd backend && python scripts/seed_demo_users.py
+"""
 import asyncio
+import secrets
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,18 +18,21 @@ from pathlib import Path
 # Allow: cd backend && python scripts/seed_demo_users.py
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from motor.motor_asyncio import AsyncIOMotorClient
+from utils.config import IS_PRODUCTION
+from utils.database import db
+from utils.pin import hash_pin
 
-from utils.config import MONGO_URL, DB_NAME
 
-# Matches test_paychangu_auth.py and static/README.md demo credentials
+def _random_pin() -> str:
+    return "".join(secrets.choice("0123456789") for _ in range(6))
+
+
 DEMO_USERS = [
     {
         "id": "demo-admin-001",
         "phone": "+265984664723",
         "email": "info.utilities.mw@gmail.com",
-        "full_name": "Bilal Luwemba",
-        "pin_hash": "$2b$12$lkIuP.B1PbC4faB4dBZiU.oPgirPbmGnlR.gJQI2jeh13Wf.QGq36",  # PIN: 7575
+        "full_name": "Demo Admin",
         "is_admin": True,
         "is_verified": True,
     },
@@ -27,8 +40,7 @@ DEMO_USERS = [
         "id": "demo-user-001",
         "phone": "+265888123456",
         "email": "john@example.com",
-        "full_name": "John Doe",
-        "pin_hash": "$2b$12$fj7lCw0ziiZswEDl6N7KXuzM2lFsseWgIwmi9FGq/8yKxus1L4vo.",  # PIN: 1234
+        "full_name": "Demo User",
         "is_admin": False,
         "is_verified": True,
     },
@@ -36,19 +48,25 @@ DEMO_USERS = [
 
 
 async def main() -> None:
-    client = AsyncIOMotorClient(MONGO_URL)
-    db = client[DB_NAME]
+    if IS_PRODUCTION:
+        print("Refusing to seed demo users while ENV=production.", file=sys.stderr)
+        sys.exit(1)
+
     now = datetime.now(timezone.utc).isoformat()
+    printed = []
 
     for user in DEMO_USERS:
+        pin = _random_pin()
+        doc = {**user, "pin_hash": hash_pin(pin), "created_at": now}
         key = {"phone": user["phone"]} if user.get("phone") else {"email": user["email"]}
-        doc = {**user, "created_at": now}
         await db.users.update_one(key, {"$set": doc}, upsert=True)
         label = user["phone"] or user["email"]
+        printed.append((user["full_name"], label, pin))
         print(f"Seeded user: {user['full_name']} ({label})")
 
-    client.close()
-    print("Done. Demo login: 0984664723 / PIN 7575 (admin), 0888123456 / PIN 1234 (user)")
+    print("\nGenerated demo PINs (shown once — not stored anywhere else):")
+    for name, label, pin in printed:
+        print(f"  {name}: {label} / PIN {pin}")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ Docs: https://developer.paychangu.com/docs/bill-payments
 import asyncio
 import logging
 import re
+import time
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 import httpx
@@ -30,6 +32,8 @@ PROVIDER_TO_BILLER = {
     "DSTV": "dstv",
     "GOTV": "gotv",
     "STARTIMES": "startimes",
+    "MRA": "mra",
+    "MASM": "masm",
 }
 
 BILLERS_REQUIRING_AMOUNT = {"escom", "mra", "masm"}
@@ -347,6 +351,330 @@ def _auth_headers() -> dict:
     }
 
 
+# ============== MOBILE MONEY DIRECT CHARGE ==============
+# In-app charge (no checkout redirect): customer approves an Airtel Money /
+# TNM Mpamba prompt on their phone, we get a webhook / verify the charge, then
+# bills/pay issues the token immediately — fastest path from payment to token.
+
+_OPERATORS_CACHE: dict = {"fetched_at": 0.0, "operators": []}
+_OPERATORS_CACHE_TTL_SECONDS = 12 * 3600
+
+
+async def get_mobile_money_operators(force_refresh: bool = False) -> dict:
+    """Supported direct-charge operators (GET /mobile-money), cached."""
+    if not is_paychangu_configured():
+        return {"success": False, "operators": [], "message": "PayChangu is not configured"}
+
+    now = time.monotonic()
+    if (
+        not force_refresh
+        and _OPERATORS_CACHE["operators"]
+        and now - _OPERATORS_CACHE["fetched_at"] < _OPERATORS_CACHE_TTL_SECONDS
+    ):
+        return {"success": True, "operators": _OPERATORS_CACHE["operators"], "cached": True}
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(
+                f"{PAYCHANGU_BASE_URL}/mobile-money",
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "operators": _OPERATORS_CACHE["operators"],
+                "message": body.get("message", "Could not fetch mobile money operators"),
+            }
+        raw = body.get("data") or []
+        operators = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            operators.append({
+                "ref_id": item.get("ref_id"),
+                "name": item.get("name"),
+                "short_code": item.get("short_code"),
+            })
+        if operators:
+            _OPERATORS_CACHE["operators"] = operators
+            _OPERATORS_CACHE["fetched_at"] = now
+        return {"success": True, "operators": operators}
+    except Exception as e:
+        logger.error("PayChangu mobile-money operators error: %s", e)
+        return {
+            "success": False,
+            "operators": _OPERATORS_CACHE["operators"],
+            "message": "Mobile money operators unavailable",
+        }
+
+
+async def initiate_direct_charge(
+    *,
+    mobile: str,
+    operator_ref_id: str,
+    amount: float,
+    charge_id: str,
+    email: Optional[str] = None,
+    first_name: Optional[str] = None,
+    last_name: Optional[str] = None,
+) -> dict:
+    """
+    Charge a customer's mobile money wallet in-app (no redirect).
+    POST /mobile-money/payments/initialize — customer approves on their phone.
+    """
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    payload: dict[str, Any] = {
+        "mobile": mobile.strip(),
+        "mobile_money_operator_ref_id": operator_ref_id,
+        "amount": str(int(amount)),
+        "charge_id": charge_id,
+    }
+    if email:
+        payload["email"] = email
+    if first_name:
+        payload["first_name"] = first_name
+    if last_name:
+        payload["last_name"] = last_name
+
+    try:
+        call_started = time.perf_counter()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{PAYCHANGU_BASE_URL}/mobile-money/payments/initialize",
+                json=payload,
+                headers=_auth_headers(),
+            )
+        logger.info(
+            "PayChangu direct charge call time %.0fms (status %s) for %s",
+            (time.perf_counter() - call_started) * 1000,
+            response.status_code,
+            charge_id,
+        )
+        body = response.json() if response.content else {}
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        api_status = str(body.get("status", "")).lower()
+        if response.status_code in (200, 201) and api_status == "success":
+            return {
+                "success": True,
+                "charge_id": data.get("charge_id") or charge_id,
+                "charge_status": str(data.get("status", "pending")).lower(),
+                "ref_id": data.get("ref_id"),
+                "operator": (data.get("mobile_money") or {}).get("name"),
+                "message": body.get("message", "Payment initiated — approve on your phone"),
+                "raw": body,
+            }
+        logger.warning(
+            "PayChangu direct charge %s returned %s: %s",
+            charge_id,
+            response.status_code,
+            str(body)[:300],
+        )
+        return {
+            "success": False,
+            "message": body.get("message", "Mobile money charge failed to start"),
+            "http_status": response.status_code,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "Mobile money charge timed out — try again"}
+    except Exception as e:
+        logger.error("PayChangu direct charge error for %s: %s", charge_id, e)
+        return {"success": False, "message": "Mobile money charge service unavailable"}
+
+
+async def verify_direct_charge(charge_id: str) -> dict:
+    """
+    Check direct charge status (GET /mobile-money/payments/{charge_id}/verify).
+    data.status: pending → success / failed.
+    """
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    ref = (charge_id or "").strip()
+    if not ref:
+        return {"success": False, "message": "Missing charge id"}
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(
+                f"{PAYCHANGU_BASE_URL}/mobile-money/payments/{ref}/verify",
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "message": body.get("message", "Charge verification failed"),
+                "http_status": response.status_code,
+                "raw": body,
+            }
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        charge_status = str(
+            data.get("status") or body.get("status") or "pending"
+        ).lower()
+        return {
+            "success": True,
+            "charge_id": data.get("charge_id") or ref,
+            "paychangu_status": charge_status,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "Charge verification timeout"}
+    except Exception as e:
+        logger.error("PayChangu verify direct charge error for %s: %s", ref, e)
+        return {"success": False, "message": "Charge verification unavailable"}
+
+
+# ============== BANK TRANSFER DIRECT CHARGE ==============
+# Generates a unique bank account for instant transfer (MWK only).
+# Customer transfers from their bank app; webhook / verify confirms payment.
+# Supports MRA tax payments and all other billers once payment clears.
+
+
+def _parse_bank_transfer_init_response(body: dict, charge_total: int) -> dict:
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    details = data.get("payment_account_details") if isinstance(
+        data.get("payment_account_details"), dict
+    ) else {}
+    tx = data.get("transaction") if isinstance(data.get("transaction"), dict) else {}
+    expires_at = None
+    expires_ts = details.get("account_expiration_timestamp")
+    if expires_ts is not None:
+        try:
+            expires_at = datetime.fromtimestamp(int(expires_ts), tz=timezone.utc).isoformat()
+        except (TypeError, ValueError, OSError):
+            pass
+    amount = tx.get("amount") or data.get("amount") or charge_total
+    return {
+        "bank_name": details.get("bank_name"),
+        "account_number": str(details.get("account_number") or "").strip(),
+        "account_name": details.get("account_name"),
+        "amount": int(float(amount)) if amount is not None else charge_total,
+        "expires_at": expires_at,
+        "charge_status": str(tx.get("status") or "pending").lower(),
+    }
+
+
+async def initiate_bank_transfer_charge(
+    *,
+    amount: float,
+    charge_id: str,
+    currency: str = "MWK",
+) -> dict:
+    """
+    Create unique bank account details for direct bank transfer.
+    POST /direct-charge/payments/initialize
+    """
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    payload = {
+        "payment_method": "mobile_bank_transfer",
+        "amount": str(int(amount)),
+        "currency": currency,
+        "charge_id": charge_id,
+        "create_permanent_account": "false",
+    }
+
+    try:
+        call_started = time.perf_counter()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{PAYCHANGU_BASE_URL}/direct-charge/payments/initialize",
+                json=payload,
+                headers=_auth_headers(),
+            )
+        logger.info(
+            "PayChangu bank transfer charge call time %.0fms (status %s) for %s",
+            (time.perf_counter() - call_started) * 1000,
+            response.status_code,
+            charge_id,
+        )
+        body = response.json() if response.content else {}
+        api_status = str(body.get("status", "")).lower()
+        if response.status_code in (200, 201) and api_status == "success":
+            charge_total = int(amount)
+            bank = _parse_bank_transfer_init_response(body, charge_total)
+            if not bank.get("account_number"):
+                return {
+                    "success": False,
+                    "message": "Bank account details were not returned by PayChangu",
+                    "raw": body,
+                }
+            return {
+                "success": True,
+                "charge_id": charge_id,
+                "charge_status": bank.get("charge_status", "pending"),
+                "bank_account": bank,
+                "message": (
+                    f"Transfer exactly MWK {bank['amount']:,.0f} to the account below "
+                    "using Instant Transfer in your bank app."
+                ),
+                "raw": body,
+            }
+        logger.warning(
+            "PayChangu bank transfer %s returned %s: %s",
+            charge_id,
+            response.status_code,
+            str(body)[:300],
+        )
+        return {
+            "success": False,
+            "message": body.get("message", "Bank transfer charge failed to start"),
+            "http_status": response.status_code,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "Bank transfer setup timed out — try again"}
+    except Exception as e:
+        logger.error("PayChangu bank transfer error for %s: %s", charge_id, e)
+        return {"success": False, "message": "Bank transfer service unavailable"}
+
+
+async def verify_bank_transfer_charge(charge_id: str) -> dict:
+    """GET /direct-charge/transactions/{charge_id}/details"""
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    ref = (charge_id or "").strip()
+    if not ref:
+        return {"success": False, "message": "Missing charge id"}
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(
+                f"{PAYCHANGU_BASE_URL}/direct-charge/transactions/{ref}/details",
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code != 200:
+            return {
+                "success": False,
+                "message": body.get("message", "Bank transfer verification failed"),
+                "http_status": response.status_code,
+                "raw": body,
+            }
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        tx = data.get("transaction") if isinstance(data.get("transaction"), dict) else data
+        charge_status = str(
+            tx.get("status") or data.get("status") or body.get("status") or "pending"
+        ).lower()
+        return {
+            "success": True,
+            "charge_id": tx.get("charge_id") or ref,
+            "paychangu_status": charge_status,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "Bank transfer verification timeout"}
+    except Exception as e:
+        logger.error("PayChangu verify bank transfer error for %s: %s", ref, e)
+        return {"success": False, "message": "Bank transfer verification unavailable"}
+
+
 async def _providers_as_billers() -> list[dict]:
     """Fallback billers from MongoDB providers when PayChangu API is unavailable."""
     providers = await db.providers.find({}, {"_id": 0}).to_list(100)
@@ -526,14 +854,18 @@ async def validate_bill(
             biller,
             account[:4] + "***",
         )
+        degraded_msg = (
+            "PayChangu validation timed out. You can continue — your duty reference will be "
+            "verified when payment is processed."
+            if biller == "mra"
+            else "PayChangu validation timed out. You can continue — your meter will be "
+            "verified when payment is processed."
+        )
         return {
             "success": True,
             "valid": True,
             "validation_degraded": True,
-            "message": (
-                "PayChangu validation timed out. You can continue — your meter will be "
-                "verified when payment is processed."
-            ),
+            "message": degraded_msg,
             "data": {"account": account, "biller_id": biller},
         }
 
@@ -738,6 +1070,8 @@ async def pay_bill(
         return {"success": False, "message": "Account number is required"}
     if not ref:
         return {"success": False, "message": "Transaction reference is required"}
+    if biller in BILLERS_REQUIRING_AMOUNT and amount is None:
+        return {"success": False, "message": f"Amount is required for biller '{biller}'"}
 
     payload: dict[str, Any] = {
         "biller": biller,
@@ -754,12 +1088,19 @@ async def pay_bill(
         payload["amount"] = str(int(amount))
 
     try:
+        call_started = time.perf_counter()
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(
                 f"{PAYCHANGU_BASE_URL}/bills/pay",
                 json=payload,
                 headers=_auth_headers(),
             )
+        logger.info(
+            "PayChangu bills/pay call time %.0fms (status %s) for %s",
+            (time.perf_counter() - call_started) * 1000,
+            response.status_code,
+            ref,
+        )
         body = response.json() if response.content else {}
         parsed = parse_bill_pay_response(body)
 

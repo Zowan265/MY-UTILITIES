@@ -361,12 +361,6 @@
         <div class="login-card">
             <h2>Welcome Back</h2>
 
-            <div class="demo-box">
-                <h4><i class="fas fa-info-circle"></i> Demo Credentials</h4>
-                <p>Phone: <strong>0984664723</strong></p>
-                <p>PIN: <strong>7575</strong></p>
-            </div>
-
             <form id="loginForm">
                 <div class="form-group">
                     <label>Email or Phone Number</label>
@@ -469,31 +463,12 @@
 
             setLoading(true);
 
-            // Simulate login (for offline demo)
+            // This is a static UI preview with no backend and no real auth.
+            // It intentionally embeds no credentials; use the live app to sign in.
             setTimeout(() => {
-                // Demo credentials check
-                if ((identifier === '0984664723' || identifier === '+265984664723') && pin === '7575') {
-                    showToast('Login successful! Redirecting...', 'success');
-                    setTimeout(() => {
-                        window.location.href = 'dashboard.html';
-                    }, 1500);
-                } else if (identifier === '0888123456' && pin === '1234') {
-                    showToast('Login successful! Redirecting...', 'success');
-                    setTimeout(() => {
-                        window.location.href = 'dashboard.html';
-                    }, 1500);
-                } else {
-                    showToast('Invalid credentials. Try demo: 0984664723 / 7575', 'error');
-                    setLoading(false);
-                }
-            }, 1000);
-        });
-
-        // Auto-fill demo credentials on click
-        document.querySelector('.demo-box').addEventListener('click', () => {
-            document.getElementById('identifier').value = '0984664723';
-            document.getElementById('pin').value = '7575';
-            showToast('Demo credentials filled!', 'success');
+                showToast('This is a static UI preview — use the live app to sign in.', 'error');
+                setLoading(false);
+            }, 800);
         });
     </script>
 </body>

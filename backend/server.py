@@ -152,9 +152,24 @@ async def startup_event():
             {"code": "DSTV", "name": "DStv", "type": "tv", "account_label": "Smart Card Number", "min_amount": 1000, "max_amount": 50000, "is_active": True},
             {"code": "GOTV", "name": "GOtv", "type": "tv", "account_label": "IUC Number", "min_amount": 500, "max_amount": 20000, "is_active": True},
             {"code": "STARTIMES", "name": "StarTimes", "type": "tv", "account_label": "Smart Card Number", "min_amount": 500, "max_amount": 20000, "is_active": True},
+            {"code": "MRA", "name": "Malawi Revenue Authority", "type": "tax", "account_label": "Duty Payment Reference (PRN)", "min_amount": 0, "max_amount": 10000000, "is_active": True},
         ]
         await db.providers.insert_many(default_providers)
         logger.info(f"Seeded {len(default_providers)} providers")
+
+    # Ensure MRA is available for tax payments (including bank transfer)
+    await db.providers.update_one(
+        {"code": "MRA"},
+        {"$set": {
+            "name": "Malawi Revenue Authority",
+            "type": "tax",
+            "account_label": "Duty Payment Reference (PRN)",
+            "min_amount": 0,
+            "max_amount": 10000000,
+            "is_active": True,
+        }},
+        upsert=True,
+    )
 
     await db.providers.update_many({"is_active": {"$exists": False}}, {"$set": {"is_active": True}})
     for old_code, new_code in [("LLWB", "LWB"), ("NRW", "NRWB")]:

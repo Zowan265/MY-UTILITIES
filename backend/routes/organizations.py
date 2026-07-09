@@ -185,12 +185,11 @@ async def process_cheque_request(
     if cheque_req["status"] != "approved":
         raise HTTPException(status_code=400, detail="Request must be approved first")
     
-    import random
-    import string
-    
+    import secrets
+
     tokens = []
     for meter in cheque_req["meters"]:
-        token = ''.join(random.choices(string.digits, k=20))
+        token = ''.join(secrets.choice("0123456789") for _ in range(20))
         tokens.append({
             "meter_number": meter["meter_number"],
             "provider_code": meter["provider_code"],

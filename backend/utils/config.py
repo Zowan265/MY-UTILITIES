@@ -2,6 +2,7 @@
 Configuration settings for the API
 """
 import os
+import secrets
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
@@ -49,7 +50,17 @@ _DEFAULT_JWT_SECRETS = {
     'your-secret-key-change-in-production',
     'change-me-before-production',
 }
-JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
+_jwt_secret_env = os.environ.get('JWT_SECRET', '').strip()
+if _jwt_secret_env and _jwt_secret_env not in _DEFAULT_JWT_SECRETS:
+    JWT_SECRET = _jwt_secret_env
+elif IS_PRODUCTION:
+    # Leave the (missing/weak) value in place so validate_production_config()
+    # fails fast at startup instead of silently using a public constant.
+    JWT_SECRET = _jwt_secret_env or 'change-me-before-production'
+else:
+    # Dev: never fall back to the public constant baked into the repo.
+    # Use an ephemeral per-process secret so forged tokens are impossible.
+    JWT_SECRET = secrets.token_hex(32)
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24 * 7  # 7 days
 
@@ -73,8 +84,12 @@ ENABLE_API_DOCS = os.environ.get('ENABLE_API_DOCS', 'false' if IS_PRODUCTION els
 REQUIRE_INTEGRATIONS = os.environ.get('REQUIRE_INTEGRATIONS', 'false').lower() == 'true'
 
 # Timeout Config (in minutes)
-OTP_TIMEOUT_MINUTES = 2
-PAYMENT_TIMEOUT_MINUTES = 2
+# OTP_TIMEOUT_MINUTES is the single global OTP timer — every OTP/2FA code across
+# the platform must use it (auth, PIN reset, 2FA enrollment, clients via
+# expires_in_seconds in API responses).
+OTP_TIMEOUT_MINUTES = int(os.environ.get('OTP_TIMEOUT_MINUTES', '2'))
+# Full payment window: our platform → PayChangu checkout → return. Min 5 minutes.
+PAYMENT_TIMEOUT_MINUTES = max(int(os.environ.get('PAYMENT_TIMEOUT_MINUTES', '5')), 5)
 
 # PayChangu Config
 PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY', '').strip() or None
@@ -85,6 +100,14 @@ PAYCHANGU_WEBHOOK_URL = f"{BACKEND_URL}/api/webhook/paychangu"
 
 # Demo Mode — explicit only
 DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
+
+# Meter OCR (optional Gemini Vision)
+GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY', '').strip() or None
+
+# Web Push (VAPID) — generate with: npx web-push generate-vapid-keys
+VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip() or None
+VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip() or None
+VAPID_CONTACT_EMAIL = os.environ.get('VAPID_CONTACT_EMAIL', BUSINESS_EMAIL).strip().lower()
 
 # Email Configuration
 SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')

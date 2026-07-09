@@ -23,6 +23,8 @@ from services.settlement_service import (
 from utils.database import db
 from utils.auth import get_admin_user, generate_token
 from utils.transaction_crypto import decrypt_transaction_for_api
+from utils.fees import PLATFORM_FEE_PERCENT
+from services.refund_service import refund_failed_fulfillment
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +150,188 @@ async def get_admin_analytics(admin_user: dict = Depends(get_admin_user)):
         "daily_stats": daily_stats,
         "recent_transactions": recent_transactions,
         "recent_users": recent_users
+    }
+
+
+@router.get("/earnings")
+async def get_company_earnings(
+    days: int = 90,
+    limit: int = 100,
+    skip: int = 0,
+    status: Optional[str] = None,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """
+    Company earnings from platform fees across all transactions.
+    Accessible to admins who have unlocked the admin area.
+    """
+    since = (datetime.now(timezone.utc) - timedelta(days=max(1, min(days, 365)))).isoformat()
+    match: dict[str, Any] = {"created_at": {"$gte": since}}
+    if status:
+        match["status"] = status
+
+    fee_pipeline = [
+        {"$match": match},
+        {
+            "$group": {
+                "_id": None,
+                "transaction_count": {"$sum": 1},
+                "utility_volume_mwk": {"$sum": "$amount"},
+                "platform_fees_mwk": {"$sum": {"$ifNull": ["$fee", 0]}},
+                "total_charged_mwk": {"$sum": {"$ifNull": ["$total", "$amount"]}},
+            }
+        },
+    ]
+    totals_row = await db.transactions.aggregate(fee_pipeline).to_list(1)
+    totals = totals_row[0] if totals_row else {}
+
+    success_match = {**match, "status": "success"}
+    success_pipeline = [
+        {"$match": success_match},
+        {
+            "$group": {
+                "_id": None,
+                "count": {"$sum": 1},
+                "utility_volume_mwk": {"$sum": "$amount"},
+                "platform_fees_mwk": {"$sum": {"$ifNull": ["$fee", 0]}},
+                "total_charged_mwk": {"$sum": {"$ifNull": ["$total", "$amount"]}},
+            }
+        },
+    ]
+    success_row = await db.transactions.aggregate(success_pipeline).to_list(1)
+    success_totals = success_row[0] if success_row else {}
+
+    provider_pipeline = [
+        {"$match": success_match},
+        {
+            "$group": {
+                "_id": "$provider_code",
+                "count": {"$sum": 1},
+                "utility_volume_mwk": {"$sum": "$amount"},
+                "platform_fees_mwk": {"$sum": {"$ifNull": ["$fee", 0]}},
+                "total_charged_mwk": {"$sum": {"$ifNull": ["$total", "$amount"]}},
+            }
+        },
+        {"$sort": {"platform_fees_mwk": -1}},
+    ]
+    by_provider = await db.transactions.aggregate(provider_pipeline).to_list(100)
+
+    daily_fee_stats = []
+    for i in range(min(days, 30)):
+        day_start = datetime.now(timezone.utc).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        ) - timedelta(days=i)
+        day_end = day_start + timedelta(days=1)
+        day_match = {
+            "status": "success",
+            "created_at": {"$gte": day_start.isoformat(), "$lt": day_end.isoformat()},
+        }
+        day_pipeline = [
+            {"$match": day_match},
+            {
+                "$group": {
+                    "_id": None,
+                    "count": {"$sum": 1},
+                    "platform_fees_mwk": {"$sum": {"$ifNull": ["$fee", 0]}},
+                    "utility_volume_mwk": {"$sum": "$amount"},
+                }
+            },
+        ]
+        day_result = await db.transactions.aggregate(day_pipeline).to_list(1)
+        daily_fee_stats.append(
+            {
+                "date": day_start.strftime("%Y-%m-%d"),
+                "day": day_start.strftime("%a"),
+                "transactions": day_result[0]["count"] if day_result else 0,
+                "platform_fees_mwk": round(
+                    day_result[0].get("platform_fees_mwk") or 0, 2
+                )
+                if day_result
+                else 0,
+                "utility_volume_mwk": round(
+                    day_result[0].get("utility_volume_mwk") or 0, 2
+                )
+                if day_result
+                else 0,
+            }
+        )
+    daily_fee_stats.reverse()
+
+    query = dict(match)
+    total_count = await db.transactions.count_documents(query)
+    rows = await db.transactions.find(query, {"_id": 0}).sort(
+        "created_at", -1
+    ).skip(skip).limit(min(limit, 200)).to_list(min(limit, 200))
+
+    transactions = []
+    for tx in rows:
+        plain = decrypt_transaction_for_api(tx) or tx
+        amount = float(tx.get("amount") or 0)
+        fee = float(tx.get("fee") or 0)
+        total = float(tx.get("total") or amount + fee)
+        transactions.append(
+            {
+                "id": tx.get("id"),
+                "reference": tx.get("reference"),
+                "user_id": tx.get("user_id"),
+                "provider_code": tx.get("provider_code"),
+                "account_number": plain.get("account_number"),
+                "customer_name": tx.get("customer_name"),
+                "status": tx.get("status"),
+                "utility_amount_mwk": amount,
+                "platform_fee_mwk": fee,
+                "platform_fee_percent": PLATFORM_FEE_PERCENT,
+                "total_charged_mwk": total,
+                "payment_method": tx.get("payment_method"),
+                "refund_amount": tx.get("refund_amount"),
+                "refund_status": tx.get("refund_status"),
+                "created_at": tx.get("created_at"),
+                "completed_at": tx.get("completed_at"),
+                "payment_received_at": tx.get("payment_received_at"),
+            }
+        )
+
+    return {
+        "success": True,
+        "period_days": days,
+        "platform_fee_percent": PLATFORM_FEE_PERCENT,
+        "summary": {
+            "all_transactions": {
+                "count": totals.get("transaction_count", 0),
+                "utility_volume_mwk": round(totals.get("utility_volume_mwk") or 0, 2),
+                "platform_fees_mwk": round(totals.get("platform_fees_mwk") or 0, 2),
+                "total_charged_mwk": round(totals.get("total_charged_mwk") or 0, 2),
+            },
+            "successful_only": {
+                "count": success_totals.get("count", 0),
+                "utility_volume_mwk": round(
+                    success_totals.get("utility_volume_mwk") or 0, 2
+                ),
+                "platform_fees_mwk": round(
+                    success_totals.get("platform_fees_mwk") or 0, 2
+                ),
+                "total_charged_mwk": round(
+                    success_totals.get("total_charged_mwk") or 0, 2
+                ),
+            },
+        },
+        "by_provider": [
+            {
+                "provider_code": row["_id"],
+                "count": row["count"],
+                "utility_volume_mwk": round(row.get("utility_volume_mwk") or 0, 2),
+                "platform_fees_mwk": round(row.get("platform_fees_mwk") or 0, 2),
+                "total_charged_mwk": round(row.get("total_charged_mwk") or 0, 2),
+            }
+            for row in by_provider
+        ],
+        "daily_fees": daily_fee_stats,
+        "transactions": transactions,
+        "pagination": {
+            "total": total_count,
+            "skip": skip,
+            "limit": min(limit, 200),
+        },
     }
 
 
@@ -482,11 +666,8 @@ async def admin_close_stuck_as_refunded(
     admin_user: dict = Depends(get_admin_user),
 ):
     """
-    Close a stuck paid transaction after refunding in PayChangu (no token issued).
-    Removes it from the stuck list and records settlement as failed for reconciliation.
+    Refund a stuck paid transaction to the customer's wallet (no token issued).
     """
-    from routes.transactions import create_notification
-
     tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
@@ -497,49 +678,32 @@ async def admin_close_stuck_as_refunded(
             detail="Token already issued — cannot close as refunded",
         )
 
-    if tx.get("status") not in STUCK_PAYMENT_STATUSES:
+    if tx.get("status") not in STUCK_PAYMENT_STATUSES and tx.get("status") != "refunded":
         raise HTTPException(
             status_code=400,
             detail=f"Transaction status '{tx.get('status')}' is not a stuck payment",
         )
 
-    now = datetime.now(timezone.utc).isoformat()
-    note = (body.note or "").strip() or "Refunded via PayChangu — no token issued"
+    note = (body.note or "").strip() or "Refunded by admin — no token issued"
+    result = await refund_failed_fulfillment(
+        tx,
+        source="admin_close",
+        admin_user_id=admin_user.get("id"),
+        note=note,
+    )
+    if not result.get("success") and not result.get("already_refunded"):
+        raise HTTPException(status_code=400, detail=result.get("message", "Refund failed"))
+
     reference = tx.get("reference")
-
-    update = {
-        "status": "failed",
-        "paychangu_status": "refunded",
-        "fulfillment_error": note,
-        "bill_fulfilled": False,
-        "payment_settling": False,
-        "settlement_status": SETTLEMENT_FAILED,
-        "settlement_note": note,
-        "refund_closed_at": now,
-        "refund_closed_by": admin_user.get("id"),
-    }
-    unset = {"token": "", "token_units": ""}
-
+    now = datetime.now(timezone.utc).isoformat()
     await db.transactions.update_one(
         {"id": transaction_id},
-        {"$set": update, "$unset": unset},
-    )
-
-    amount = float(tx.get("amount") or 0)
-    await create_notification(
-        user_id=tx["user_id"],
-        title="Payment Refunded",
-        message=(
-            f"Your {tx['provider_code']} payment of MWK {amount:,.0f} was refunded. "
-            "No utility token was issued."
-        ),
-        notification_type="payment_failed",
-        data={
-            "transaction_id": tx["id"],
-            "reference": reference,
-            "provider_code": tx.get("provider_code"),
-            "amount": amount,
-            "refunded": True,
+        {
+            "$set": {
+                "settlement_status": SETTLEMENT_FAILED,
+                "settlement_note": note,
+                "paychangu_status": "refunded",
+            }
         },
     )
 
@@ -547,7 +711,8 @@ async def admin_close_stuck_as_refunded(
     logger.info("Admin closed stuck payment as refunded: %s (%s)", reference, transaction_id)
     return {
         "success": True,
-        "message": "Transaction closed as refunded",
+        "message": result.get("message") or "Transaction refunded to customer wallet",
+        "refund_amount": result.get("refund_amount"),
         "transaction": decrypt_transaction_for_api(updated),
     }
 

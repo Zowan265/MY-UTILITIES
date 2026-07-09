@@ -17,6 +17,7 @@ emulation and may need optimization if you expect very large datasets.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,6 +30,20 @@ from utils.config import SUPABASE_DB_CONNECTION_STRING
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _jsonb(value: dict[str, Any]) -> str:
+    return json.dumps(value, default=str)
+
+
+def _coerce_doc(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        parsed = json.loads(value)
+        if isinstance(parsed, dict):
+            return parsed
+    raise TypeError(f"Expected JSON object document, got {type(value).__name__}")
 
 
 def _try_parse_datetime(value: Any) -> Any:
@@ -367,14 +382,17 @@ class SupabaseDocumentStore:
                 return self._pool
             if not self._connection_string:
                 raise RuntimeError("SUPABASE_DB_CONNECTION_STRING is required for Supabase backend.")
-            self._pool = await asyncpg.create_pool(self._connection_string, min_size=1, max_size=5)
+            # Supabase pooler (Supavisor) does not support prepared statement caching
+            self._pool = await asyncpg.create_pool(
+                self._connection_string, min_size=1, max_size=5, statement_cache_size=0
+            )
             return self._pool
 
     async def _fetch_all_docs(self, collection: str) -> list[dict[str, Any]]:
         pool = await self._ensure_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(f"SELECT data FROM {self._table_name} WHERE collection = $1", collection)
-        return [r["data"] for r in rows]
+        return [_coerce_doc(r["data"]) for r in rows]
 
     async def _query_collection(self, collection: str, plan: _QueryPlan) -> list[dict[str, Any]]:
         docs = await self._fetch_all_docs(collection)
@@ -414,8 +432,15 @@ class SupabaseDocumentStore:
         doc_id = str(doc.get("id") or uuid.uuid4())
         doc["id"] = doc_id
         now = _now_iso()
-        created_at = doc.get("created_at")
-        created_at = created_at if isinstance(created_at, str) else None
+        created_at_raw = doc.get("created_at")
+        created_at_ts = None
+        if isinstance(created_at_raw, datetime):
+            created_at_ts = created_at_raw
+        elif isinstance(created_at_raw, str):
+            try:
+                created_at_ts = datetime.fromisoformat(created_at_raw.replace("Z", "+00:00"))
+            except ValueError:
+                created_at_ts = None
         pool = await self._ensure_pool()
         async with pool.acquire() as conn:
             await conn.execute(
@@ -427,8 +452,8 @@ class SupabaseDocumentStore:
                 """,
                 collection,
                 doc_id,
-                doc,
-                created_at,
+                _jsonb(doc),
+                created_at_ts,
             )
         return {"inserted_id": doc_id}
 
@@ -469,7 +494,7 @@ class SupabaseDocumentStore:
                 """,
                 collection,
                 doc_id,
-                doc,
+                _jsonb(doc),
             )
         modified = 1 if doc != original else 1
         return {"matched_count": 1, "modified_count": modified, "upserted_id": None}
@@ -493,7 +518,7 @@ class SupabaseDocumentStore:
                     """,
                     collection,
                     doc_id,
-                    d,
+                    _jsonb(d),
                 )
             modified_count += 1 if d != original else 1
         return {"matched_count": len(matches), "modified_count": modified_count}
@@ -526,6 +551,75 @@ class SupabaseDocumentStore:
                     doc_id,
                 )
         return {"deleted_count": len(to_delete)}
+
+    async def atomic_set_status(
+        self,
+        collection: str,
+        doc_id: str,
+        expected_status: str,
+        new_status: str,
+    ) -> bool:
+        """
+        Atomically flip a document's `status` field from expected_status to
+        new_status in a single SQL UPDATE. Returns True only for the caller that
+        actually performed the transition, so concurrent callers cannot both
+        succeed (prevents double-processing of payments/top-ups).
+        """
+        pool = await self._ensure_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"""
+                UPDATE {self._table_name}
+                SET data = jsonb_set(
+                        jsonb_set(data, '{{status}}', to_jsonb($3::text), true),
+                        '{{completed_at}}', to_jsonb($4::text), true),
+                    updated_at = NOW()
+                WHERE collection = $1 AND doc_id = $2 AND data->>'status' = $5
+                RETURNING doc_id
+                """,
+                collection,
+                doc_id,
+                new_status,
+                _now_iso(),
+                expected_status,
+            )
+        return row is not None
+
+    async def atomic_balance_delta(
+        self,
+        collection: str,
+        user_id: str,
+        delta: float,
+        *,
+        require_non_negative: bool = False,
+    ) -> Optional[float]:
+        """
+        Atomically add `delta` (negative to debit) to the numeric `balance` field
+        of the wallet document identified by user_id, in a single SQL UPDATE.
+
+        When require_non_negative is True the update only applies if the resulting
+        balance stays >= 0, preventing overdraft/double-spend races. Returns the
+        new balance, or None if no row matched (e.g. insufficient funds).
+        """
+        pool = await self._ensure_pool()
+        guard = "AND (data->>'balance')::numeric + $3 >= 0" if require_non_negative else ""
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"""
+                UPDATE {self._table_name}
+                SET data = jsonb_set(
+                        data, '{{balance}}',
+                        to_jsonb(ROUND((COALESCE((data->>'balance')::numeric, 0) + $3), 2)),
+                        true),
+                    updated_at = NOW()
+                WHERE collection = $1 AND data->>'user_id' = $2 {guard}
+                RETURNING (data->>'balance')::numeric AS balance
+                """,
+                collection,
+                user_id,
+                delta,
+            )
+        return float(row["balance"]) if row is not None else None
 
     async def _run_aggregate(self, collection: str, pipeline: list[dict[str, Any]], *, length: Optional[int] = None) -> list[dict[str, Any]]:
         # Minimal aggregation engine to support this codebase's pipelines.
@@ -760,6 +854,16 @@ class MongoLikeDB:
     def __init__(self, store: SupabaseDocumentStore):
         self._store = store
         self._collections: dict[str, SupabaseCollection] = {}
+
+    async def atomic_set_status(self, collection: str, doc_id: str, expected_status: str, new_status: str) -> bool:
+        return await self._store.atomic_set_status(collection, doc_id, expected_status, new_status)
+
+    async def atomic_balance_delta(
+        self, collection: str, user_id: str, delta: float, *, require_non_negative: bool = False
+    ) -> Optional[float]:
+        return await self._store.atomic_balance_delta(
+            collection, user_id, delta, require_non_negative=require_non_negative
+        )
 
     def __getattr__(self, item: str) -> SupabaseCollection:
         if item not in self._collections:

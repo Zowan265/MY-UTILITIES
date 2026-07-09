@@ -123,7 +123,7 @@ async def main() -> None:
     print(f"Seeded {len(DEMO_NOTIFICATIONS)} notifications for demo user")
 
     client.close()
-    print("Done. Log in as John Doe (0988123456 / PIN 7575) → Corporate tab")
+    print("Done. Log in as the demo user (see seed_demo_users.py) → Corporate tab")
 
 
 if __name__ == "__main__":

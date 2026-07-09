@@ -7,9 +7,12 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../models/models.dart' as models;
+import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../widgets/countdown_timer.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import 'main_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -24,13 +27,15 @@ class PaymentScreen extends StatefulWidget {
     required this.transaction,
     required this.provider,
     this.customerName,
-    this.timeoutSeconds = 120,
+    this.timeoutSeconds = 300,
     this.location,
   });
 
   @override
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
+
+enum _PaymentMethod { mobileMoney, bankTransfer, checkout }
 
 class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserver {
   bool _loading = false;
@@ -39,26 +44,52 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
   String? _checkoutUrl;
   String? _token;
   String? _status;
-  String? _error;
+  AppError? _error;
   String? _fulfillmentError;
   Timer? _pollTimer;
   bool _checkoutOpened = false;
   int _pollAttempts = 0;
 
+  _PaymentMethod _paymentMethod = _PaymentMethod.mobileMoney;
+  final _momoController = TextEditingController();
+  bool _awaitingApproval = false;
+  bool _awaitingBankTransfer = false;
+  Map<String, dynamic>? _bankDetails;
+  String? _momoOperator;
+
+  bool get _isTaxProvider =>
+      widget.provider.type == 'tax' || widget.provider.code == 'MRA';
+
   bool get _isPaid =>
       _status == 'success' || _status == 'completed';
+
+  bool get _isRefunded => _status == 'refunded';
+
+  int get _maxPollAttempts {
+    final interval = switch (_paymentMethod) {
+      _PaymentMethod.mobileMoney => 3,
+      _PaymentMethod.bankTransfer => 5,
+      _PaymentMethod.checkout => 2,
+    };
+    return (widget.timeoutSeconds / interval).ceil();
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initiatePayment();
+    _momoController.text =
+        ApiService.normalizeMomoPhone(ApiService.currentUser?.phone);
+    if (_isTaxProvider) {
+      _paymentMethod = _PaymentMethod.bankTransfer;
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
+    _momoController.dispose();
     super.dispose();
   }
 
@@ -71,16 +102,138 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
   void _startPolling() {
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (_isPaid || _paymentExpired || _pollAttempts >= 20) {
+    _pollAttempts = 0;
+    final interval = switch (_paymentMethod) {
+      _PaymentMethod.mobileMoney => const Duration(seconds: 3),
+      _PaymentMethod.bankTransfer => const Duration(seconds: 5),
+      _PaymentMethod.checkout => const Duration(seconds: 2),
+    };
+    _pollTimer = Timer.periodic(interval, (_) {
+      if (_isPaid || _paymentExpired || _pollAttempts >= _maxPollAttempts) {
         _pollTimer?.cancel();
+        if (mounted &&
+            (_awaitingApproval || _awaitingBankTransfer) &&
+            !_isPaid &&
+            _pollAttempts >= _maxPollAttempts) {
+          setState(() {
+            _awaitingApproval = false;
+            _awaitingBankTransfer = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'No approval received yet. If you approved, tap Refresh status or check History.',
+              ),
+            ),
+          );
+        }
         return;
       }
       _syncPayment(silent: true);
     });
   }
 
-  Future<void> _initiatePayment() async {
+  Future<void> _startPayment() async {
+    switch (_paymentMethod) {
+      case _PaymentMethod.mobileMoney:
+        await _startDirectCharge();
+      case _PaymentMethod.bankTransfer:
+        await _startBankTransfer();
+      case _PaymentMethod.checkout:
+        await _startCheckout();
+    }
+  }
+
+  Future<void> _startBankTransfer() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    final result = await ApiService.initiateBankTransferCharge(
+      transactionId: widget.transaction.id,
+    );
+
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      final bank = result['bankAccount'] as Map<String, dynamic>?;
+      setState(() {
+        _loading = false;
+        _paymentInitiated = true;
+        _awaitingBankTransfer = true;
+        _bankDetails = bank;
+        _status = result['chargeStatus']?.toString() ?? 'pending';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result['message']?.toString() ??
+                'Transfer the exact amount to the bank account shown',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      _startPolling();
+    } else {
+      setState(() {
+        _loading = false;
+        _error = AppError.fromApiResult(result['error']?.toString(), fallback: 'Bank transfer setup failed');
+      });
+    }
+  }
+
+  Future<void> _startDirectCharge() async {
+    final mobile = _momoController.text.trim();
+    if (!ApiService.isValidMomoPhone(mobile)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a valid mobile money number, e.g. 0991234567'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    final result = await ApiService.initiateDirectCharge(
+      transactionId: widget.transaction.id,
+      mobile: mobile,
+    );
+
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      setState(() {
+        _loading = false;
+        _paymentInitiated = true;
+        _awaitingApproval = true;
+        _status = result['chargeStatus']?.toString() ?? 'pending';
+        _momoOperator = result['operator']?.toString();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result['message']?.toString() ??
+                'Approve the ${_momoOperator ?? 'mobile money'} prompt on your phone',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+      _startPolling();
+    } else {
+      setState(() {
+        _loading = false;
+        _error = AppError.fromApiResult(result['error']?.toString(), fallback: 'Payment failed');
+      });
+    }
+  }
+
+  Future<void> _startCheckout() async {
     setState(() => _loading = true);
 
     final result = await ApiService.initiatePayment(widget.transaction.id);
@@ -98,7 +251,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
           _status = 'success';
         }
       } else {
-        _error = result['error'] as String? ?? 'Payment failed';
+        _error = AppError.fromApiResult(result['error']?.toString(), fallback: 'Payment failed');
       }
     });
 
@@ -128,9 +281,10 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
       }
     } catch (e) {
       if (mounted) {
+        final err = AppError.fromException(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Could not open payment link: $e'),
+            content: Text('Could not open the payment page: ${err.message}'),
             backgroundColor: AppColors.error,
           ),
         );
@@ -142,9 +296,12 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     if (!silent) setState(() => _loading = true);
     _pollAttempts++;
 
-    var result = await ApiService.syncPaymentByTransactionId(
-      widget.transaction.id,
-    );
+    Map<String, dynamic> result;
+    if (_paymentMethod != _PaymentMethod.checkout && _checkoutUrl == null) {
+      result = await ApiService.getPaymentStatus(widget.transaction.id);
+    } else {
+      result = await ApiService.syncPaymentByTransactionId(widget.transaction.id);
+    }
 
     if (result['error'] == null &&
         (result['status'] == 'pending' ||
@@ -161,7 +318,11 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
         widget.transaction.id,
       );
       final tx = retry['transaction'] as Map<String, dynamic>?;
-      if (tx != null) result = Map<String, dynamic>.from(tx);
+      if (tx != null) {
+        result = Map<String, dynamic>.from(tx);
+      } else if (retry['refunded'] == true) {
+        result = Map<String, dynamic>.from(retry);
+      }
     }
 
     if (!mounted) return;
@@ -174,10 +335,20 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
       if (status != null) _status = status;
       if (token != null && token.isNotEmpty) _token = token;
       _fulfillmentError = result['fulfillment_error']?.toString();
+      final bankAccount = result['bank_account'];
+      if (bankAccount is Map<String, dynamic>) {
+        _bankDetails = bankAccount;
+      }
     });
 
     if (_isPaid && _token != null && _token!.isNotEmpty) {
       _pollTimer?.cancel();
+      if (_awaitingApproval || _awaitingBankTransfer) {
+        setState(() {
+          _awaitingApproval = false;
+          _awaitingBankTransfer = false;
+        });
+      }
       _showSuccessDialog();
       return;
     }
@@ -192,6 +363,52 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
           ),
         );
       }
+    }
+
+    if (status == 'refunded' && !silent) {
+      _pollTimer?.cancel();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result['message']?.toString() ??
+                'Payment refunded to your wallet',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    }
+  }
+
+  Future<void> _requestRefund() async {
+    setState(() => _loading = true);
+    final result = await ApiService.requestPaymentRefund(widget.transaction.id);
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (result['success'] == true) {
+      final tx = result['transaction'] as Map<String, dynamic>?;
+      setState(() {
+        _status = tx?['status']?.toString() ?? 'refunded';
+        _fulfillmentError = null;
+      });
+      _pollTimer?.cancel();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result['message']?.toString() ??
+                'Payment refunded to your wallet',
+          ),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } else {
+      final err = AppError.fromApiResult(result['error']?.toString(), fallback: 'Refund failed');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err.message),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 
@@ -236,90 +453,78 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
               ),
             ),
             const SizedBox(height: 8),
+            if (_isTaxProvider)
+              Text(
+                'Your MRA payment has been processed',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppColors.textSecondaryDark
+                      : AppColors.textSecondaryLight,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            const SizedBox(height: 8),
             Text(
               'MWK ${NumberFormat('#,###').format(widget.transaction.amount)}',
-              style: const TextStyle(
+              style: AppTypography.mono(
                 fontSize: 20,
-                color: AppColors.primary,
                 fontWeight: FontWeight.w600,
+                color: AppColors.primary,
               ),
             ),
             if (_token != null) ...[
               const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withAlpha(26),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.success.withAlpha(51)),
-                ),
-                child: Column(
-                  children: [
-                    const Text(
-                      'Your Token',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.success,
+              FintechTokenDisplay(
+                token: _token!,
+                label: _isTaxProvider ? 'Receipt Reference' : 'Your Token',
+                onCopy: () {
+                  Clipboard.setData(ClipboardData(text: _token!));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        _isTaxProvider ? 'Reference copied!' : 'Token copied!',
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _token!,
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        fontFamily: 'monospace',
-                        letterSpacing: 2,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: _token!));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Token copied!')),
-                            );
-                          },
-                          icon: const Icon(Icons.copy, size: 18),
-                          label: const Text('Copy'),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton.icon(
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            final url = ApiService.getReceiptUrl(widget.transaction.id);
-                            final uri = Uri.parse(url);
-                            if (await canLaunchUrl(uri)) {
-                              await launchUrl(uri, mode: LaunchMode.externalApplication);
-                            } else {
-                              if (!mounted) return;
-                              messenger.showSnackBar(
-                                const SnackBar(content: Text('Could not open PDF')),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.download, size: 18),
-                          label: const Text('PDF'),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton.icon(
-                          onPressed: () async {
-                            final shareText = 'My ${widget.provider.name} token: $_token\nAmount: MWK ${NumberFormat('#,###').format(widget.transaction.amount)}\nAccount: ${widget.transaction.accountNumber}';
-                            Clipboard.setData(ClipboardData(text: shareText));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Token details copied for sharing!')),
-                            );
-                          },
-                          icon: const Icon(Icons.share, size: 18),
-                          label: const Text('Share'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  TextButton.icon(
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final url = ApiService.getReceiptUrl(widget.transaction.id);
+                      final uri = Uri.parse(url);
+                      if (await canLaunchUrl(uri)) {
+                        await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      } else {
+                        if (!context.mounted) return;
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('Could not open PDF')),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.download, size: 18),
+                    label: const Text('PDF'),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: () async {
+                      final shareText = _isTaxProvider
+                          ? 'My ${widget.provider.name} payment reference: $_token\nAmount: MWK ${NumberFormat('#,###').format(widget.transaction.amount)}\nReference: ${widget.transaction.accountNumber}'
+                          : 'My ${widget.provider.name} token: $_token\nAmount: MWK ${NumberFormat('#,###').format(widget.transaction.amount)}\nAccount: ${widget.transaction.accountNumber}';
+                      Clipboard.setData(ClipboardData(text: shareText));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Details copied for sharing!')),
+                      );
+                    },
+                    icon: const Icon(Icons.share, size: 18),
+                    label: const Text('Share'),
+                  ),
+                ],
               ),
             ],
           ],
@@ -343,7 +548,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Scaffold(
+    return FintechFlowScaffold(
       appBar: AppBar(
         title: const Text('Payment'),
         leading: IconButton(
@@ -351,57 +556,14 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: _loading && !_paymentInitiated
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? _buildErrorState(isDark)
-              : _buildPaymentContent(isDark),
-    );
-  }
-
-  Widget _buildErrorState(bool isDark) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.error.withAlpha(26),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.error_outline,
-                color: AppColors.error,
-                size: 64,
-              ),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Payment Error',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _error!,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Go Back'),
-            ),
-          ],
-        ),
-      ),
+      body: _error != null && !_paymentInitiated
+          ? AppErrorView(
+              error: _error!,
+              onRetry: _error!.isRetryable ? _startPayment : null,
+              secondaryActionLabel: 'Go Back',
+              onSecondaryAction: () => Navigator.pop(context),
+            )
+          : _buildPaymentContent(isDark),
     );
   }
 
@@ -411,18 +573,9 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Countdown Timer
           if (!_paymentExpired && !_isPaid)
-            Container(
+            FintechCard(
               padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.cardDark : AppColors.cardLight,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: isDark ? AppColors.borderDark : AppColors.borderLight,
-                ),
-              ),
               child: CountdownTimer(
                 key: ValueKey(widget.timeoutSeconds),
                 seconds: widget.timeoutSeconds,
@@ -430,17 +583,9 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
                 label: 'Complete payment in',
               ),
             ),
+          if (!_paymentExpired && !_isPaid) const SizedBox(height: 16),
 
-          // Payment Summary
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.cardDark : AppColors.cardLight,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: isDark ? AppColors.borderDark : AppColors.borderLight,
-              ),
-            ),
+          FintechCard(
             child: Column(
               children: [
                 Text(
@@ -477,13 +622,10 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      'MWK ${NumberFormat('#,###').format(widget.transaction.amount)}',
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.primary,
-                      ),
+                    FintechMoneyText(
+                      amount: NumberFormat('#,###').format(widget.transaction.amount),
+                      fontSize: 24,
+                      color: AppColors.primary,
                     ),
                   ],
                 ),
@@ -494,25 +636,11 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
           // Payment Expired State
           if (_paymentExpired) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.error.withAlpha(26),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.error.withAlpha(51)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.error_outline, color: AppColors.error),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Payment session expired.\nPlease go back and try again.',
-                      style: TextStyle(color: AppColors.error),
-                    ),
-                  ),
-                ],
-              ),
+            const FintechBanner(
+              type: FintechBannerType.error,
+              icon: Icons.error_outline,
+              title: 'Session Expired',
+              message: 'Payment session expired.\nPlease go back and try again.',
             ),
             const SizedBox(height: 16),
             OutlinedButton(
@@ -522,63 +650,43 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
           ]
           // Success State
           else if (_isPaid) ...[
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.success.withAlpha(26),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.success.withAlpha(51)),
-              ),
-              child: Column(
-                children: [
-                  const Icon(Icons.check_circle, color: AppColors.success, size: 48),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Payment Successful!',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.success,
-                    ),
-                  ),
-                  if (_token != null) ...[
-                    const SizedBox(height: 16),
-                    const Text('Your Token:'),
-                    const SizedBox(height: 8),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            _token!,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              fontFamily: 'monospace',
-                              letterSpacing: 2,
+            FintechBanner(
+              type: FintechBannerType.success,
+              icon: Icons.check_circle,
+              title: 'Payment Successful!',
+              message: _token != null ? 'Your token is ready below.' : 'Payment completed successfully.',
+              child: _token != null
+                  ? FintechTokenDisplay(
+                      token: _token!,
+                      label: _isTaxProvider ? 'Receipt Reference' : 'Your Token',
+                      onCopy: () {
+                        Clipboard.setData(ClipboardData(text: _token!));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              _isTaxProvider ? 'Reference copied!' : 'Token copied!',
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          IconButton(
-                            icon: const Icon(Icons.copy),
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: _token!));
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Token copied!')),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                        );
+                      },
+                    )
+                  : null,
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () {
+                AppNavigation.popToRootAndPush(context, const MainScreen());
+              },
+              child: const Text('Back to Home'),
+            ),
+          ]
+          else if (_isRefunded) ...[
+            const FintechBanner(
+              type: FintechBannerType.success,
+              icon: Icons.account_balance_wallet,
+              title: 'Payment refunded to your wallet',
+              message:
+                  'No utility token was issued. Use Wallet to pay again or transfer funds.',
             ),
             const SizedBox(height: 16),
             ElevatedButton(
@@ -589,39 +697,82 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
             ),
           ]
           else if (_status == 'processing' || _status == 'fulfillment_failed') ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.warning.withAlpha(26),
-                borderRadius: BorderRadius.circular(16),
-              ),
+            FintechBanner(
+              type: FintechBannerType.warning,
+              icon: Icons.hourglass_top,
+              title: _status == 'processing'
+                  ? 'Payment confirmed — issuing your token…'
+                  : 'Payment received — token delivery failed',
+              message: _fulfillmentError ?? 'Tap refresh to check status.',
               child: Column(
                 children: [
-                  const Icon(Icons.hourglass_top, color: AppColors.warning),
-                  const SizedBox(height: 8),
-                  Text(
-                    _status == 'processing'
-                        ? 'Payment confirmed — issuing your token…'
-                        : 'Payment received — retrying token delivery…',
-                    textAlign: TextAlign.center,
-                  ),
-                  if (_fulfillmentError != null) ...[
-                    const SizedBox(height: 8),
-                    Text(_fulfillmentError!, style: const TextStyle(fontSize: 12)),
-                  ],
-                  const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: _loading ? null : _checkPaymentStatus,
                     icon: const Icon(Icons.refresh),
                     label: const Text('Refresh status'),
                   ),
+                  if (_status == 'fulfillment_failed') ...[
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      onPressed: _loading ? null : _requestRefund,
+                      icon: const Icon(Icons.account_balance_wallet),
+                      label: const Text('Refund to wallet'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
           ]
-          // Payment Actions
+          // Choose payment method (before starting)
+          else if (!_paymentInitiated) ...[
+            _buildPaymentMethodSelector(isDark),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: (_paymentExpired || _loading) ? null : _startPayment,
+              style: ElevatedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                backgroundColor: AppColors.primary,
+              ),
+              icon: _loading
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.payment),
+              label: Text(
+                _loading ? 'Processing...' : 'Pay Now',
+                style: const TextStyle(fontSize: 16),
+              ),
+            ),
+          ]
+          else if (_awaitingBankTransfer && _bankDetails != null) ...[
+            _buildBankTransferWaitingCard(isDark),
+          ]
+          // Waiting for mobile money approval on phone
+          else if (_awaitingApproval) ...[
+            FintechBanner(
+              type: FintechBannerType.success,
+              icon: Icons.smartphone,
+              title: 'Approve the payment on your phone',
+              message:
+                  'We sent a ${_momoOperator ?? 'mobile money'} request to ${_momoController.text.trim()}.\n'
+                  'Enter your mobile money PIN on the prompt — ${_isTaxProvider ? 'your receipt reference appears here once payment clears' : 'your token appears here instantly'}.',
+              child: OutlinedButton.icon(
+                onPressed: _loading ? null : _checkPaymentStatus,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh status'),
+              ),
+            ),
+          ]
+          // Checkout redirect flow
           else ...[
-            // Pay with PayChangu Button
             ElevatedButton.icon(
               onPressed: _paymentExpired ? null : _openPaymentLink,
               style: ElevatedButton.styleFrom(
@@ -636,7 +787,6 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
             ),
             const SizedBox(height: 12),
 
-            // Check Status Button
             OutlinedButton.icon(
               onPressed: _loading ? null : _checkPaymentStatus,
               style: OutlinedButton.styleFrom(
@@ -653,31 +803,14 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
             ),
             const SizedBox(height: 24),
 
-            // Payment Instructions
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.info.withAlpha(26),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.info.withAlpha(51)),
-              ),
+            FintechBanner(
+              type: FintechBannerType.info,
+              icon: Icons.info_outline,
+              title: 'Payment Instructions',
+              message: 'Follow these steps to complete your payment.',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.info_outline, color: AppColors.info),
-                      SizedBox(width: 8),
-                      Text(
-                        'Payment Instructions',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.info,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
                   _instructionStep('1', 'Tap "Pay with PayChangu" to open the payment page'),
                   _instructionStep('2', 'Complete your payment using Mobile Money or Card'),
                   _instructionStep('3', 'Return to this app — your token loads automatically'),
@@ -686,6 +819,175 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
               ),
             ),
           ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentMethodSelector(bool isDark) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Payment Method',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: isDark
+                    ? AppColors.textSecondaryDark
+                    : AppColors.textSecondaryLight,
+              ),
+        ),
+        const SizedBox(height: 12),
+        FintechSelectTile(
+          selected: _paymentMethod == _PaymentMethod.mobileMoney,
+          icon: Icons.smartphone,
+          title: 'Mobile Money',
+          subtitle: 'Airtel / TNM — approve on your phone, instant token',
+          color: AppColors.success,
+          onTap: () => setState(() => _paymentMethod = _PaymentMethod.mobileMoney),
+        ),
+        const SizedBox(height: 8),
+        FintechSelectTile(
+          selected: _paymentMethod == _PaymentMethod.bankTransfer,
+          icon: Icons.account_balance,
+          title: 'Bank Transfer',
+          subtitle: 'Instant transfer to generated account — best for MRA tax',
+          color: Colors.deepPurple,
+          onTap: () => setState(() => _paymentMethod = _PaymentMethod.bankTransfer),
+        ),
+        const SizedBox(height: 8),
+        FintechSelectTile(
+          selected: _paymentMethod == _PaymentMethod.checkout,
+          icon: Icons.credit_card,
+          title: 'Card / Other',
+          subtitle: 'PayChangu checkout (card, bank, mobile money)',
+          color: AppColors.primary,
+          onTap: () => setState(() => _paymentMethod = _PaymentMethod.checkout),
+        ),
+        if (_isTaxProvider && _paymentMethod != _PaymentMethod.bankTransfer)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'MRA tax payments work best via Bank Transfer.',
+              style: TextStyle(fontSize: 12, color: Colors.deepPurple.shade300),
+            ),
+          ),
+        if (_paymentMethod == _PaymentMethod.mobileMoney) ...[
+          const SizedBox(height: 16),
+          TextField(
+            controller: _momoController,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Mobile Money Number',
+              hintText: 'e.g. 0991234567 (Airtel) or 0881234567 (TNM)',
+              prefixIcon: Icon(Icons.phone_android),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBankTransferWaitingCard(bool isDark) {
+    final bank = _bankDetails!;
+    final amount = bank['amount'];
+    return FintechBanner(
+      type: FintechBannerType.info,
+      icon: Icons.account_balance,
+      title: 'Complete the bank transfer',
+      message:
+          'Use Instant Transfer in your bank app and send the exact amount below.',
+      child: Column(
+        children: [
+          FintechCard(
+            child: Column(
+              children: [
+                _bankDetailRow('Bank', bank['bank_name']?.toString() ?? '—'),
+                _bankDetailRow('Account name', bank['account_name']?.toString() ?? '—'),
+                _bankDetailRow(
+                  'Account number',
+                  bank['account_number']?.toString() ?? '—',
+                  copyable: true,
+                ),
+                const Divider(height: 24),
+                _bankDetailRow(
+                  'Amount',
+                  amount != null
+                      ? NumberFormat('#,###').format(
+                          int.tryParse(amount.toString()) ?? amount,
+                        )
+                      : '—',
+                  copyable: true,
+                  bold: true,
+                  isMoney: true,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: _loading ? null : _checkPaymentStatus,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Refresh status'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bankDetailRow(
+    String label,
+    String value, {
+    bool copyable = false,
+    bool bold = false,
+    bool isMoney = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(label, style: const TextStyle(fontSize: 13)),
+          ),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Flexible(
+                  child: isMoney
+                      ? FintechMoneyText(
+                          amount: value,
+                          fontSize: bold ? 16 : 14,
+                        )
+                      : Text(
+                          value,
+                          textAlign: TextAlign.right,
+                          style: copyable
+                              ? AppTypography.mono(
+                                  fontWeight: bold ? FontWeight.bold : FontWeight.w500,
+                                )
+                              : TextStyle(
+                                  fontWeight: bold ? FontWeight.bold : FontWeight.w500,
+                                ),
+                        ),
+                ),
+                if (copyable) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    icon: const Icon(Icons.copy, size: 18),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: value.replaceAll(',', '')));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('$label copied')),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

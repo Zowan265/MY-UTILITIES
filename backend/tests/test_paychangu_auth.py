@@ -12,11 +12,11 @@ import os
 
 BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', 'https://utilities.mw').rstrip('/')
 
-# Test credentials from test_credentials.md
-ADMIN_PHONE = "0984664723"
-ADMIN_PIN = "7575"
-TEST_USER_PHONE = "0888123456"
-TEST_USER_PIN = "1234"
+# Test credentials come from environment — never hardcode real PINs
+ADMIN_PHONE = os.environ.get("TEST_ADMIN_PHONE", "")
+ADMIN_PIN = os.environ.get("TEST_ADMIN_PIN", "")
+TEST_USER_PHONE = os.environ.get("TEST_USER_PHONE", "0888123456")
+TEST_USER_PIN = os.environ.get("TEST_USER_PIN", "1234")
 
 
 class TestPayChanguBillers:

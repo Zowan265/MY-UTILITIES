@@ -9,9 +9,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
-import { API_URL, ALLOW_DEV_OTP } from '../config';
-
-const OTP_TIMEOUT_SECONDS = 120;
+import { API_URL, ALLOW_DEV_OTP, OTP_TIMEOUT_SECONDS } from '../config';
 
 const ForgotPINPage = () => {
   const [step, setStep] = useState(1);
@@ -23,6 +21,8 @@ const ForgotPINPage = () => {
   const [devOtp, setDevOtp] = useState(null);
   const [otpExpired, setOtpExpired] = useState(false);
   const [resending, setResending] = useState(false);
+  const [otpTimeout, setOtpTimeout] = useState(OTP_TIMEOUT_SECONDS);
+  const [otpSession, setOtpSession] = useState(0); // bump to restart the countdown
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -38,6 +38,8 @@ const ForgotPINPage = () => {
       const response = await axios.post(`${API_URL}/auth/forgot-pin`, { identifier });
       toast.success("Reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      if (response.data.expires_in_seconds) setOtpTimeout(response.data.expires_in_seconds);
+      setOtpSession((s) => s + 1);
       setOtpExpired(false);
       setStep(2);
     } catch (error) {
@@ -53,6 +55,8 @@ const ForgotPINPage = () => {
       const response = await axios.post(`${API_URL}/auth/resend-otp?identifier=${encodeURIComponent(identifier)}`);
       toast.success("New reset code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
+      if (response.data.expires_in_seconds) setOtpTimeout(response.data.expires_in_seconds);
+      setOtpSession((s) => s + 1);
       setOtpExpired(false);
       setOtp(["", "", "", "", "", ""]);
     } catch (error) {
@@ -146,7 +150,7 @@ const ForgotPINPage = () => {
               </button>
 
               <div className="p-4 bg-muted/50 rounded-xl">
-                <CountdownTimer seconds={OTP_TIMEOUT_SECONDS} onExpire={handleOtpExpire} label="Code expires in" />
+                <CountdownTimer key={otpSession} seconds={otpTimeout} onExpire={handleOtpExpire} label="Code expires in" />
               </div>
 
               {ALLOW_DEV_OTP && devOtp && (

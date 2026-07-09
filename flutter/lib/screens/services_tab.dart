@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import 'buy_token_screen.dart';
@@ -10,7 +11,8 @@ import 'subscriptions_tab.dart';
 import 'monitoring_tab.dart';
 import 'organization_tab.dart';
 import 'saved_accounts_screen.dart';
-import '../widgets/ios_components.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import '../utils/ios_ui.dart';
 
 class ServicesTab extends StatefulWidget {
@@ -23,6 +25,7 @@ class ServicesTab extends StatefulWidget {
 class _ServicesTabState extends State<ServicesTab> {
   List<Provider> _providers = [];
   bool _loading = true;
+  AppError? _error;
 
   @override
   void initState() {
@@ -31,13 +34,25 @@ class _ServicesTabState extends State<ServicesTab> {
   }
 
   Future<void> _loadProviders() async {
-    setState(() => _loading = true);
-    final providers = await ApiService.getProviders();
-    if (mounted) {
-      setState(() {
-        _providers = providers;
-        _loading = false;
-      });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final providers = await ApiService.getProviders();
+      if (mounted) {
+        setState(() {
+          _providers = providers;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException ? e.error : AppError.fromException(e);
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -47,58 +62,64 @@ class _ServicesTabState extends State<ServicesTab> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final electricity = _providers.where((p) => p.type == 'electricity').toList();
     final water = _providers.where((p) => p.type == 'water').toList();
     final tv = _providers.where((p) => p.type == 'tv').toList();
-    // Clear the floating nav bar / FAB (MainScreen uses extendBody: true).
+    final tax = _providers.where((p) => p.type == 'tax').toList();
     final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: iosTabAppBar(context: context, title: 'Services', large: true),
+      appBar: iosTabAppBar(context: context, title: 'Pay Bills', large: true),
       body: RefreshIndicator(
         onRefresh: _loadProviders,
         color: AppColors.primary,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
+            : _error != null
+            ? ListView(
+                children: [
+                  SizedBox(
+                    height: MediaQuery.of(context).size.height * 0.65,
+                    child: AppErrorView(error: _error!, onRetry: _loadProviders),
+                  ),
+                ],
+              )
             : ListView(
                 padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
                 children: [
-                  // Quick Actions
-                  _buildQuickActionsSection(isDark),
+                  _buildQuickActionsSection(),
                   const SizedBox(height: 24),
-                  
-                  // Electricity Section
                   _buildSection(
                     'Electricity',
                     'Buy prepaid or pay postpaid electricity',
                     Icons.bolt,
                     AppColors.electricity,
                     electricity,
-                    isDark,
                   ),
                   const SizedBox(height: 24),
-                  
-                  // Water Section
                   _buildSection(
                     'Water',
                     'Pay water bills and buy prepaid tokens',
                     Icons.water_drop,
                     AppColors.water,
                     water,
-                    isDark,
                   ),
                   const SizedBox(height: 24),
-                  
-                  // TV & Internet Section
                   _buildSection(
                     'TV & Internet',
                     'Subscribe to DStv, GOtv, StarTimes & more',
                     Icons.tv,
                     AppColors.tv,
                     tv,
-                    isDark,
+                  ),
+                  const SizedBox(height: 24),
+                  _buildSection(
+                    'Tax & Government',
+                    'Pay MRA duty & tax via bank transfer',
+                    Icons.account_balance,
+                    AppColors.tax,
+                    tax,
                   ),
                 ],
               ),
@@ -106,20 +127,20 @@ class _ServicesTabState extends State<ServicesTab> {
     );
   }
 
-  Widget _buildQuickActionsSection(bool isDark) {
+  Widget _buildQuickActionsSection() {
     const actions = <Map<String, dynamic>>[
       {'label': 'Saved', 'icon': Icons.bookmark_outline, 'color': AppColors.primary, 'screen': 'saved'},
-      {'label': 'QR Code', 'icon': Icons.qr_code, 'color': Colors.teal, 'screen': 'qr'},
-      {'label': 'Insights', 'icon': Icons.insights, 'color': Colors.purple, 'screen': 'insights'},
-      {'label': 'TV Subs', 'icon': Icons.tv, 'color': Colors.blue, 'screen': 'subscriptions'},
-      {'label': 'Monitoring', 'icon': Icons.monitor_heart_outlined, 'color': Colors.red, 'screen': 'monitoring'},
-      {'label': 'Corporate', 'icon': Icons.business, 'color': Colors.indigo, 'screen': 'organization'},
+      {'label': 'QR Code', 'icon': Icons.qr_code, 'color': AppColors.info, 'screen': 'qr'},
+      {'label': 'Insights', 'icon': Icons.insights, 'color': AppColors.tv, 'screen': 'insights'},
+      {'label': 'TV Subs', 'icon': Icons.tv, 'color': AppColors.tv, 'screen': 'subscriptions'},
+      {'label': 'Monitoring', 'icon': Icons.monitor_heart_outlined, 'color': AppColors.error, 'screen': 'monitoring'},
+      {'label': 'Corporate', 'icon': Icons.business, 'color': AppColors.tax, 'screen': 'organization'},
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        IosSectionHeader(title: 'Quick Actions'),
+        const FintechSectionLabel(title: 'Quick Actions'),
         const SizedBox(height: 12),
         GridView.builder(
           shrinkWrap: true,
@@ -133,63 +154,15 @@ class _ServicesTabState extends State<ServicesTab> {
           itemCount: actions.length,
           itemBuilder: (context, index) {
             final action = actions[index];
-            return _buildQuickActionCard(
-              action['label'] as String,
-              action['icon'] as IconData,
-              action['color'] as Color,
-              isDark,
-              () => _navigateToScreen(action['screen'] as String),
+            return FintechQuickAction(
+              title: action['label'] as String,
+              icon: action['icon'] as IconData,
+              color: action['color'] as Color,
+              onTap: () => _navigateToScreen(action['screen'] as String),
             );
           },
         ),
       ],
-    );
-  }
-
-  Widget _buildQuickActionCard(String label, IconData icon, Color color, bool isDark, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 22),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: isDark ? Colors.white70 : Colors.black87,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -214,8 +187,9 @@ class _ServicesTabState extends State<ServicesTab> {
     IconData icon,
     Color color,
     List<Provider> providers,
-    bool isDark,
   ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -236,18 +210,11 @@ class _ServicesTabState extends State<ServicesTab> {
                 children: [
                   Text(
                     title,
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: isDark ? Colors.white : Colors.black87,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                   Text(
                     subtitle,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
               ),
@@ -256,7 +223,10 @@ class _ServicesTabState extends State<ServicesTab> {
         ),
         const SizedBox(height: 16),
         if (providers.isEmpty)
-          _buildEmptyState('No ${title.toLowerCase()} providers available', isDark)
+          FintechEmptyState(
+            icon: Icons.inbox_outlined,
+            title: 'No ${title.toLowerCase()} providers available',
+          )
         else
           GridView.builder(
             shrinkWrap: true,
@@ -277,87 +247,34 @@ class _ServicesTabState extends State<ServicesTab> {
   }
 
   Widget _buildProviderCard(Provider provider, IconData icon, Color color, bool isDark) {
-    return GestureDetector(
+    return FintechCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       onTap: () => _navigateToProvider(provider),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: isDark ? AppColors.cardDark : Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isDark ? AppColors.borderDark : Colors.grey.shade200,
+      accentColor: color,
+      interactive: true,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: color, size: 22),
           ),
-          boxShadow: isDark ? [] : [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 22),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              provider.name,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-                color: isDark ? Colors.white : Colors.black87,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.green.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: const Text(
-                'Available',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: Colors.green,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(String message, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : Colors.grey.shade200,
-        ),
-      ),
-      child: Center(
-        child: Text(
-          message,
-          style: TextStyle(
-            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+          const SizedBox(height: 8),
+          Text(
+            provider.name,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 12),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-        ),
+          const SizedBox(height: 6),
+          const FintechStatusBadge(status: 'Available'),
+        ],
       ),
     );
   }

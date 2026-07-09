@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
 import uuid
-import random
+import secrets
 import os
 from jose import jwt, JWTError
 
@@ -15,8 +15,7 @@ from utils.database import db
 
 router = APIRouter(prefix="/split-bills", tags=["Split Bills"])
 
-JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
-JWT_ALGORITHM = "HS256"
+from utils.config import JWT_SECRET, JWT_ALGORITHM
 security = HTTPBearer(auto_error=False)
 
 class SplitGroupCreate(BaseModel):
@@ -170,7 +169,7 @@ async def pay_split_bill(bill_id: str, current_user: dict = Depends(get_current_
         raise HTTPException(status_code=400, detail="Bill not fully collected yet")
     if bill["status"] == "paid":
         raise HTTPException(status_code=400, detail="Bill already paid")
-    token = ''.join([str(random.randint(0, 9)) for _ in range(20)])
+    token = ''.join(secrets.choice("0123456789") for _ in range(20))
     txn_id = str(uuid.uuid4())
     reference = f"SPLIT{datetime.now().strftime('%Y%m%d%H%M%S')}"
     transaction = {"id": txn_id, "user_id": current_user["id"], "provider_code": bill["provider_code"], "account_number": bill["account_number"], "amount": bill["total_amount"], "fee": 0, "status": "success", "token": token, "token_units": round(bill["total_amount"] / 50, 2), "reference": reference, "payment_method": "split_bill", "split_bill_id": bill_id, "created_at": datetime.now(timezone.utc).isoformat(), "completed_at": datetime.now(timezone.utc).isoformat()}

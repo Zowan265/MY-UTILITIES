@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import '../utils/theme.dart';
 
@@ -10,8 +12,6 @@ class AppBackground extends StatelessWidget {
   });
 
   final Widget child;
-
-  /// Lighter treatment for tab screens (less contrast than login).
   final bool subtle;
 
   @override
@@ -37,18 +37,18 @@ class AppBackground extends StatelessWidget {
     if (isDark) {
       return BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: subtle
               ? [
-                  const Color(0xFF12101A),
+                  const Color(0xFF0F0D14),
                   AppColors.backgroundDark,
-                  const Color(0xFF0D1117),
+                  AppColors.backgroundDark,
                 ]
               : [
-                  const Color(0xFF1A1033),
+                  const Color(0xFF151022),
                   AppColors.backgroundDark,
-                  const Color(0xFF0F172A),
+                  const Color(0xFF0A0A0F),
                 ],
         ),
       );
@@ -56,47 +56,43 @@ class AppBackground extends StatelessWidget {
 
     return BoxDecoration(
       gradient: LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
         colors: subtle
             ? [
                 const Color(0xFFFAFAFC),
                 AppColors.backgroundLight,
-                const Color(0xFFF8FAFC),
               ]
             : [
-                const Color(0xFFF3E8FF),
+                const Color(0xFFF5F0FF),
                 AppColors.backgroundLight,
-                const Color(0xFFEFF6FF),
+                const Color(0xFFF8FAFC),
               ],
       ),
     );
   }
 
   static List<Widget> _accentOrbs({required bool isDark, required bool subtle}) {
-    final primary = AppColors.primary.withValues(
-      alpha: isDark ? (subtle ? 0.14 : 0.22) : (subtle ? 0.08 : 0.14),
-    );
-    final secondary = AppColors.secondary.withValues(
-      alpha: isDark ? (subtle ? 0.1 : 0.16) : (subtle ? 0.06 : 0.1),
-    );
+    final primaryAlpha = isDark ? (subtle ? 0.1 : 0.16) : (subtle ? 0.05 : 0.08);
+    final utilityAlpha = isDark ? (subtle ? 0.06 : 0.1) : (subtle ? 0.04 : 0.06);
 
     return [
       Positioned(
-        top: -80,
-        right: -40,
-        child: _Orb(size: 220, color: primary),
+        top: -100,
+        right: -60,
+        child: _Orb(size: 240, color: AppColors.primary.withValues(alpha: primaryAlpha)),
       ),
       Positioned(
-        top: 120,
-        left: -60,
-        child: _Orb(size: 160, color: secondary),
+        top: 180,
+        left: -80,
+        child: _Orb(size: 180, color: AppColors.electricity.withValues(alpha: utilityAlpha)),
       ),
-      Positioned(
-        bottom: -100,
-        right: -20,
-        child: _Orb(size: 200, color: secondary),
-      ),
+      if (!subtle)
+        Positioned(
+          bottom: 120,
+          right: -40,
+          child: _Orb(size: 200, color: AppColors.water.withValues(alpha: utilityAlpha)),
+        ),
     ];
   }
 }
@@ -115,14 +111,9 @@ class _Orb extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: color,
-          boxShadow: [
-            BoxShadow(
-              color: color,
-              blurRadius: size * 0.45,
-              spreadRadius: size * 0.05,
-            ),
-          ],
+          gradient: RadialGradient(
+            colors: [color, color.withValues(alpha: 0)],
+          ),
         ),
       ),
     );
@@ -158,7 +149,7 @@ class AuthFormCard extends StatelessWidget {
   const AuthFormCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding = const EdgeInsets.all(24),
   });
 
   final Widget child;
@@ -168,32 +159,33 @@ class AuthFormCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        width: double.infinity,
-        padding: padding,
-        decoration: BoxDecoration(
-          color: isDark
-              ? AppColors.cardDark.withValues(alpha: 0.92)
-              : Colors.white.withValues(alpha: 0.94),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.xl),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          width: double.infinity,
+          padding: padding,
+          decoration: BoxDecoration(
             color: isDark
-                ? AppColors.borderDark.withValues(alpha: 0.8)
-                : Colors.white.withValues(alpha: 0.9),
-            width: 1,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: isDark ? 0.12 : 0.06),
-              blurRadius: 24,
-              offset: const Offset(0, 8),
+                ? AppColors.cardDark.withValues(alpha: 0.85)
+                : Colors.white.withValues(alpha: 0.92),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.9),
             ),
-          ],
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withValues(alpha: isDark ? 0.08 : 0.05),
+                blurRadius: 32,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: child,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: child,
       ),
     );
   }

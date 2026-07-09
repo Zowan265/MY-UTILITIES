@@ -55,7 +55,7 @@ async def apply_schema(conn_string: str) -> None:
 
     sql = SQL_FILE.read_text(encoding="utf-8")
     # Strip comments and run as one script (asyncpg supports multiple statements)
-    conn = await asyncpg.connect(conn_string)
+    conn = await asyncpg.connect(conn_string, statement_cache_size=0)
     try:
         await conn.execute(sql)
         print("✓ Applied schema: public.document_store")
@@ -66,7 +66,7 @@ async def apply_schema(conn_string: str) -> None:
 async def verify(conn_string: str) -> None:
     import asyncpg
 
-    conn = await asyncpg.connect(conn_string)
+    conn = await asyncpg.connect(conn_string, statement_cache_size=0)
     try:
         exists = await conn.fetchval(
             """

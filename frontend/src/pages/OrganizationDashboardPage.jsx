@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
   Zap, Droplets, Users, Plus, FileText, Loader2
 } from "lucide-react";
@@ -19,6 +21,8 @@ export default function OrganizationDashboardPage() {
   const [selectedOrg, setSelectedOrg] = useState(null);
   const [orgDetails, setOrgDetails] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [detailError, setDetailError] = useState(null);
   const [showRegister, setShowRegister] = useState(false);
   const [showAddMeter, setShowAddMeter] = useState(false);
   const [showChequeRequest, setShowChequeRequest] = useState(false);
@@ -33,6 +37,8 @@ export default function OrganizationDashboardPage() {
   useEffect(() => { fetchOrganizations(); }, []);
 
   const fetchOrganizations = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const response = await api.get("/organizations/my");
       setOrganizations(response.data);
@@ -40,21 +46,26 @@ export default function OrganizationDashboardPage() {
         setSelectedOrg(response.data[0]);
         fetchOrgDetails(response.data[0].id);
       }
-    } catch (error) {
-      console.error("Failed to load organizations:", error);
-      const detail = error.response?.data?.detail;
-      toast.error(detail || "Failed to load organizations. Try logging in again.");
+    } catch (err) {
+      console.error("Failed to load organizations:", err);
+      const classified = classifyError(err);
+      setError(classified);
+      toast.error(classified.message);
     } finally {
       setLoading(false);
     }
   };
 
   const fetchOrgDetails = async (orgId) => {
+    setDetailError(null);
     try {
       const response = await api.get(`/organizations/${orgId}`);
       setOrgDetails(response.data);
-    } catch (error) {
-      console.error("Failed to load organization details:", error);
+    } catch (err) {
+      console.error("Failed to load organization details:", err);
+      const classified = classifyError(err);
+      setDetailError(classified);
+      toast.error(classified.message);
     }
   };
 
@@ -64,8 +75,8 @@ export default function OrganizationDashboardPage() {
       toast.success("Organization registered successfully! Pending admin approval.");
       setShowRegister(false);
       fetchOrganizations();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to register organization");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to register organization");
     }
   };
 
@@ -75,8 +86,8 @@ export default function OrganizationDashboardPage() {
       toast.success("Meter added successfully");
       setShowAddMeter(false);
       fetchOrgDetails(selectedOrg.id);
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to add meter");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to add meter");
     }
   };
 
@@ -98,8 +109,8 @@ export default function OrganizationDashboardPage() {
       setShowChequeRequest(false);
       setSelectedMetersForPayment([]);
       fetchOrgDetails(selectedOrg.id);
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to submit request");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to submit request");
     }
   };
 
@@ -123,6 +134,10 @@ export default function OrganizationDashboardPage() {
         <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchOrganizations} />;
   }
 
   const totalChequeAmount = selectedMetersForPayment.reduce((sum, m) => sum + (m.paymentAmount || 0), 0);
@@ -272,6 +287,10 @@ export default function OrganizationDashboardPage() {
                   </div>
                 )}
               </>
+            ) : detailError ? (
+              <div className="bg-card border border-border/50 rounded-xl">
+                <ErrorState error={detailError} onRetry={() => fetchOrgDetails(selectedOrg.id)} />
+              </div>
             ) : (
               <div className="bg-card border border-border/50 rounded-xl p-8 text-center">
                 <Users className="w-12 h-12 text-muted-foreground mx-auto mb-4" />

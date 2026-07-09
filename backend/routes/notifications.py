@@ -8,24 +8,21 @@ from fastapi import APIRouter, HTTPException, Depends
 from models.schemas import PushSubscription, NotificationSettings
 from utils.database import db
 from utils.auth import get_current_user
+from utils.config import VAPID_PUBLIC_KEY
+from services.push_service import create_and_deliver_notification
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
 
 async def create_notification(user_id: str, title: str, message: str, notification_type: str, data: dict = None):
-    """Create a notification for a user"""
-    notification = {
-        "id": str(uuid.uuid4()),
-        "user_id": user_id,
-        "title": title,
-        "message": message,
-        "type": notification_type,
-        "data": data or {},
-        "is_read": False,
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
-    await db.notifications.insert_one(notification)
-    return notification
+    """Create a notification for a user and attempt push delivery."""
+    return await create_and_deliver_notification(
+        user_id=user_id,
+        title=title,
+        message=message,
+        notification_type=notification_type,
+        data=data,
+    )
 
 
 @router.get("")
@@ -127,3 +124,11 @@ async def unsubscribe_push_notifications(current_user: dict = Depends(get_curren
         {"$set": {"push_subscription": None}}
     )
     return {"success": True, "message": "Push notifications disabled"}
+
+
+@router.get("/vapid-public-key")
+async def get_vapid_public_key():
+    """Public VAPID key for browser Web Push subscription."""
+    if not VAPID_PUBLIC_KEY:
+        return {"enabled": False, "public_key": None}
+    return {"enabled": True, "public_key": VAPID_PUBLIC_KEY}

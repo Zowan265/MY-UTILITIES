@@ -8,6 +8,7 @@ import { Loader2, Check, X, RefreshCw, Copy } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
+import { classifyError } from '../lib/apiError';
 import { getApiUrl } from '../config';
 
 const AUTO_HOME_SECONDS = 12;
@@ -62,6 +63,12 @@ const PaymentCallbackPage = () => {
             setTransaction(tx);
             setStatus('success');
             sessionStorage.removeItem('pending_payment_ref');
+            return true;
+          }
+          if (tx.status === 'refunded') {
+            setTransaction(tx);
+            setStatus('refunded');
+            if (tx.fulfillment_error) setErrorDetail(tx.fulfillment_error);
             return true;
           }
           if (tx.status === 'fulfillment_failed') {
@@ -138,10 +145,7 @@ const PaymentCallbackPage = () => {
           attempts++;
           return false;
         } catch (error) {
-          const msg =
-            error.response?.data?.detail ||
-            error.message ||
-            'Cannot reach the API server';
+          const msg = classifyError(error).message;
           if (attempts >= 2) {
             setStatus('error');
             const txRef = new URLSearchParams(window.location.search).get('tx_ref');
@@ -167,9 +171,31 @@ const PaymentCallbackPage = () => {
       }
     } catch (error) {
       setStatus('error');
-      setErrorDetail(error.message || 'Unexpected error');
+      setErrorDetail(classifyError(error).message);
     }
   }, [statusUrl]);
+
+  const requestRefund = async () => {
+    const authToken = localStorage.getItem('auth_token');
+    const activeTxId = transaction?.id || txId;
+    if (!authToken || !activeTxId) {
+      toast.error('Sign in to request a refund');
+      return;
+    }
+    try {
+      const response = await axios.post(
+        `${getApiUrl()}/payments/refund/${activeTxId}`,
+        {},
+        { headers: { Authorization: `Bearer ${authToken}` } }
+      );
+      const tx = response.data?.transaction;
+      setTransaction(tx || transaction);
+      setStatus('refunded');
+      toast.success(response.data?.message || 'Payment refunded to your wallet');
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Refund failed');
+    }
+  };
 
   useEffect(() => {
     if (status !== 'success' || !transaction?.token) {
@@ -326,8 +352,8 @@ const PaymentCallbackPage = () => {
             </p>
           )}
           <p className="text-sm text-zinc-600">
-            Payment was received. Token delivery needs PayChangu wallet funds for bill pay (main balance).
-            Bank settlement to your account is automatic on T+1/T+2 — contact support or retry below if the token is still missing.
+            Payment was received but your utility token could not be delivered. You can retry below
+            or refund the full amount to your in-app wallet.
           </p>
           {errorDetail && (
             <p className="text-xs text-amber-800 bg-amber-50 p-3 rounded-lg break-words">{errorDetail}</p>
@@ -341,10 +367,36 @@ const PaymentCallbackPage = () => {
           </button>
           <button
             type="button"
+            onClick={requestRefund}
+            className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium"
+          >
+            Refund to wallet
+          </button>
+          <button
+            type="button"
             onClick={() => navigate(user ? '/history' : '/login')}
             className="px-6 py-3 bg-zinc-100 rounded-xl font-medium"
           >
             View History
+          </button>
+        </>
+      )}
+
+      {status === 'refunded' && (
+        <>
+          <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto">
+            <Check className="w-10 h-10 text-emerald-600" />
+          </div>
+          <h2 className="text-2xl font-bold">Payment Refunded</h2>
+          <p className="text-sm text-zinc-600">
+            The full amount has been credited to your wallet. No utility token was issued.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate(user ? '/wallet' : '/login')}
+            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+          >
+            Open Wallet
           </button>
         </>
       )}

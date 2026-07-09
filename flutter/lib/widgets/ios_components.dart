@@ -161,7 +161,7 @@ class IosStatTile extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             value,
-            style: const TextStyle(
+            style: AppTypography.mono(
               fontSize: 22,
               fontWeight: FontWeight.w700,
               letterSpacing: -0.5,

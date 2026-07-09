@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
-import '../widgets/ios_components.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import 'buy_token_screen.dart';
 
 class SavedAccountsScreen extends StatefulWidget {
@@ -17,6 +19,7 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
   List<SavedAccount> _accounts = [];
   List<Provider> _providers = [];
   bool _loading = true;
+  AppError? _error;
 
   @override
   void initState() {
@@ -25,17 +28,28 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
-    final results = await Future.wait([
-      ApiService.getSavedAccounts(),
-      ApiService.getProviders(),
-    ]);
-    if (!mounted) return;
     setState(() {
-      _accounts = results[0] as List<SavedAccount>;
-      _providers = results[1] as List<Provider>;
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    try {
+      final results = await Future.wait([
+        ApiService.getSavedAccounts(),
+        ApiService.getProviders(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _accounts = results[0] as List<SavedAccount>;
+        _providers = results[1] as List<Provider>;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is ApiException ? e.error : AppError.fromException(e);
+        _loading = false;
+      });
+    }
   }
 
   Provider? _providerFor(SavedAccount account) {
@@ -227,11 +241,8 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
-      backgroundColor:
-          isDark ? AppColors.backgroundDark : AppColors.backgroundLight,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Saved Meters'),
         centerTitle: false,
@@ -247,45 +258,31 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
           : RefreshIndicator(
               onRefresh: _load,
               color: AppColors.primary,
-              child: _accounts.isEmpty
+              child: _error != null
                   ? ListView(
                       children: [
-                        SizedBox(height: MediaQuery.sizeOf(context).height * 0.2),
-                        Center(
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.bookmark_border,
-                                size: 64,
-                                color: isDark
-                                    ? AppColors.textSecondaryDark
-                                    : AppColors.textSecondaryLight,
-                              ),
-                              const SizedBox(height: 16),
-                              const Text(
-                                'No saved meters yet',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Save meters for faster payments',
-                                style: TextStyle(
-                                  color: isDark
-                                      ? AppColors.textSecondaryDark
-                                      : AppColors.textSecondaryLight,
-                                ),
-                              ),
-                              const SizedBox(height: 24),
-                              ElevatedButton.icon(
-                                onPressed:
-                                    _providers.isEmpty ? null : _showAddDialog,
-                                icon: const Icon(Icons.add),
-                                label: const Text('Add meter'),
-                              ),
-                            ],
+                        SizedBox(
+                          height: MediaQuery.sizeOf(context).height * 0.6,
+                          child: AppErrorView(error: _error!, onRetry: _load),
+                        ),
+                      ],
+                    )
+                  : _accounts.isEmpty
+                  ? ListView(
+                      children: [
+                        SizedBox(height: MediaQuery.sizeOf(context).height * 0.15),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: FintechEmptyState(
+                            icon: Icons.bookmark_border,
+                            title: 'No saved meters yet',
+                            subtitle: 'Save meters for faster payments',
+                            action: ElevatedButton.icon(
+                              onPressed:
+                                  _providers.isEmpty ? null : _showAddDialog,
+                              icon: const Icon(Icons.add),
+                              label: const Text('Add meter'),
+                            ),
                           ),
                         ),
                       ],
@@ -293,80 +290,80 @@ class _SavedAccountsScreenState extends State<SavedAccountsScreen> {
                   : ListView(
                       padding: const EdgeInsets.all(16),
                       children: [
-                        IosSectionHeader(
-                          title: '${_accounts.length} saved',
-                          subtitle: 'Tap to pay · swipe actions via menu',
+                        FintechSectionLabel(title: '${_accounts.length} saved'),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Tap to pay · swipe actions via menu',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 12),
                         ..._accounts.map((account) {
                           final provider = _providerFor(account);
                           final type = provider?.type;
                           final color = _colorForType(type);
-                          return IosCard(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            onTap: () => _payWithAccount(account, provider),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  decoration: BoxDecoration(
-                                    color: color.withValues(alpha: 0.15),
-                                    borderRadius: BorderRadius.circular(12),
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: FintechCard(
+                              onTap: () => _payWithAccount(account, provider),
+                              accentColor: color,
+                              interactive: true,
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color: color.withValues(alpha: 0.15),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      _iconForType(type),
+                                      color: color,
+                                    ),
                                   ),
-                                  child: Icon(
-                                    _iconForType(type),
-                                    color: color,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        account.nickname ??
-                                            account.customerName ??
-                                            'Saved meter',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 16,
+                                  const SizedBox(width: 14),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          account.nickname ??
+                                              account.customerName ??
+                                              'Saved meter',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleMedium,
                                         ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '${account.providerCode} · ${account.accountNumber}',
+                                          style: Theme.of(context).textTheme.bodySmall,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuButton<String>(
+                                    onSelected: (v) {
+                                      if (v == 'delete') {
+                                        _deleteAccount(account);
+                                      } else if (v == 'pay') {
+                                        _payWithAccount(account, provider);
+                                      }
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'pay',
+                                        child: Text('Pay now'),
                                       ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '${account.providerCode} · ${account.accountNumber}',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: isDark
-                                              ? AppColors.textSecondaryDark
-                                              : AppColors.textSecondaryLight,
-                                        ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Delete'),
                                       ),
                                     ],
                                   ),
-                                ),
-                                PopupMenuButton<String>(
-                                  onSelected: (v) {
-                                    if (v == 'delete') {
-                                      _deleteAccount(account);
-                                    } else if (v == 'pay') {
-                                      _payWithAccount(account, provider);
-                                    }
-                                  },
-                                  itemBuilder: (_) => const [
-                                    PopupMenuItem(
-                                      value: 'pay',
-                                      child: Text('Pay now'),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'delete',
-                                      child: Text('Delete'),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           );
                         }),

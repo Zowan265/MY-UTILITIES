@@ -1,8 +1,7 @@
 """
 Authentication utilities
 """
-import random
-import string
+import secrets
 from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -16,13 +15,13 @@ security = HTTPBearer(auto_error=False)
 
 
 def generate_otp() -> str:
-    """Generate 6-digit OTP"""
-    return ''.join(random.choices(string.digits, k=6))
+    """Generate a cryptographically secure 6-digit OTP."""
+    return ''.join(secrets.choice("0123456789") for _ in range(6))
 
 
 def generate_token(token_length: int = 20) -> str:
-    """Generate utility token (for electricity/water)"""
-    return ''.join(random.choices(string.digits, k=token_length))
+    """Generate a cryptographically secure utility token (for electricity/water)."""
+    return ''.join(secrets.choice("0123456789") for _ in range(token_length))
 
 
 def create_jwt_token(user_id: str, phone: str, is_admin: bool = False) -> str:

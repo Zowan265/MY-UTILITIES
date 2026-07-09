@@ -1,7 +1,17 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
+
+const Duration kLivePollInterval = Duration(seconds: 30);
 
 class MonitoringTab extends StatefulWidget {
   const MonitoringTab({super.key});
@@ -28,41 +38,245 @@ class _MonitoringTabState extends State<MonitoringTab> {
   Map<String, dynamic>? _dashboard;
   List<_MeterOption> _meterOptions = [];
   bool _loading = true;
+  AppError? _error;
   bool _selectingMeter = false;
   Map<String, dynamic>? _selectedMeter;
   String? _selectedMeterKey;
   String _historyPeriod = 'week';
   Map<String, dynamic>? _meterHistory;
 
+  Timer? _livePollTimer;
+  Timer? _tickTimer;
+  Map<String, dynamic>? _liveSummary;
+  final Map<String, Map<String, dynamic>> _liveMeters = {};
+  bool _scanning = false;
+  final ImagePicker _imagePicker = ImagePicker();
+
   @override
   void initState() {
     super.initState();
     _loadInitialData();
+    _fetchLiveMeters();
+    _livePollTimer = Timer.periodic(kLivePollInterval, (_) => _fetchLiveMeters());
+    // Re-render every second so the projected balance visibly decays
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _selectedMeter != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _livePollTimer?.cancel();
+    _tickTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _fetchLiveMeters() async {
+    // Background poll — a transient failure here shouldn't interrupt the
+    // page; the last-known values from `_loadInitialData` stay on screen.
+    try {
+      final live = await ApiService.getLiveMeters();
+      if (!mounted) return;
+      setState(() {
+        _liveSummary = live['summary'] as Map<String, dynamic>?;
+        for (final m in List<Map<String, dynamic>>.from(live['meters'] ?? [])) {
+          final key = '${m['meter_number']}_${m['provider_code']}';
+          _liveMeters[key] = m;
+          if (key == _selectedMeterKey && _selectedMeter != null) {
+            _selectedMeter = {..._selectedMeter!, ...m};
+          }
+        }
+      });
+    } catch (_) {
+      // Ignored — live balance simply stops ticking until the next poll succeeds.
+    }
+  }
+
+  /// Decay the server projection locally so the balance ticks between polls.
+  double? _tickedBalance(Map<String, dynamic>? meter) {
+    if (meter == null) return null;
+    final base = ((meter['projected_balance_units'] ?? meter['balance_units']) as num?)?.toDouble();
+    if (base == null) return null;
+    final perHour = ((meter['usage_per_hour'] as num?) ?? 0).toDouble();
+    final projectedAt = DateTime.tryParse(meter['projection_at']?.toString() ?? '');
+    if (projectedAt == null || perHour <= 0) return base;
+    final hours = DateTime.now().toUtc().difference(projectedAt.toUtc()).inSeconds / 3600;
+    final ticked = base - perHour * (hours < 0 ? 0 : hours);
+    return ticked < 0 ? 0 : ticked;
+  }
+
+  String? _depletionLabel(Map<String, dynamic>? meter) {
+    final days = (meter?['projected_days_remaining'] as num?)?.toDouble();
+    if (days == null) return null;
+    if (days < 1) return 'less than a day left';
+    if (days < 2) return '~1 day left';
+    return '~${days.round()} days left';
+  }
+
+  Future<String?> _extractTextFromImage(String path) async {
+    if (kIsWeb) return null;
+    final recognizer = TextRecognizer(script: TextRecognitionScript.latin);
+    try {
+      final recognized = await recognizer.processImage(InputImage.fromFilePath(path));
+      return recognized.text;
+    } finally {
+      await recognizer.close();
+    }
+  }
+
+  Future<void> _scanMeterPhoto() async {
+    if (_selectedMeter == null) return;
+
+    final photo = await _imagePicker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 85,
+    );
+    if (photo == null || !mounted) return;
+
+    setState(() => _scanning = true);
+    try {
+      final extracted = await _extractTextFromImage(photo.path);
+      final result = await ApiService.scanMeterPhoto(
+        meterNumber: _selectedMeter!['meter_number'],
+        providerCode: _selectedMeter!['provider_code'],
+        imagePath: photo.path,
+        extractedText: extracted,
+      );
+      if (!mounted) return;
+      if (result['success'] != true && result['detected'] == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result['error']?.toString() ?? 'Could not read meter photo')),
+        );
+        return;
+      }
+      await _showOcrConfirmDialog(result);
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  Future<void> _showOcrConfirmDialog(Map<String, dynamic> result) async {
+    final detected = Map<String, dynamic>.from(result['detected'] ?? {});
+    final readingController = TextEditingController(
+      text: detected['current_reading']?.toString() ?? '',
+    );
+    final balanceController = TextEditingController(
+      text: detected['balance_units']?.toString() ?? '',
+    );
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm meter reading'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: readingController,
+              decoration: const InputDecoration(labelText: 'Cumulative reading (kWh)'),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: balanceController,
+              decoration: const InputDecoration(labelText: 'Prepaid balance (units)'),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+
+    final readingText = readingController.text.trim();
+    final balanceText = balanceController.text.trim();
+    readingController.dispose();
+    balanceController.dispose();
+
+    if (confirmed != true || _selectedMeter == null) return;
+
+    final reading = double.tryParse(readingText);
+    if (reading == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter a valid reading')),
+        );
+      }
+      return;
+    }
+
+    final balance = balanceText.isEmpty ? null : double.tryParse(balanceText);
+    final save = await ApiService.confirmMeterReading(
+      meterNumber: _selectedMeter!['meter_number'],
+      providerCode: _selectedMeter!['provider_code'],
+      currentReading: reading,
+      balanceUnits: balance,
+    );
+
+    if (!mounted) return;
+    if (save['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Meter reading saved')),
+      );
+      await _fetchLiveMeters();
+      try {
+        final dashboard = await ApiService.getMonitoringDashboard();
+        if (!mounted) return;
+        setState(() => _dashboard = dashboard);
+        await _loadMeterHistory();
+      } catch (e) {
+        if (!mounted) return;
+        final err = e is ApiException ? e.error : AppError.fromException(e);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reading saved, but the dashboard could not refresh: ${err.message}')),
+        );
+      }
+    } else {
+      final err = AppError.fromApiResult(save['error']?.toString(), fallback: 'Failed to save reading');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err.message)),
+      );
+    }
   }
 
   Future<void> _loadInitialData() async {
-    setState(() => _loading = true);
-    final results = await Future.wait([
-      ApiService.getMonitoringDashboard(),
-      ApiService.getSavedAccounts(),
-      ApiService.getProviders(),
-    ]);
-
-    if (!mounted) return;
-
-    final dashboard = results[0] as Map<String, dynamic>;
-    final accounts = results[1] as List<SavedAccount>;
-    final providers = results[2] as List<Provider>;
-
     setState(() {
-      _dashboard = dashboard;
-      _meterOptions = _buildMeterOptions(
-        accounts,
-        providers,
-        List<Map<String, dynamic>>.from(dashboard['meters'] ?? []),
-      );
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+
+    try {
+      final results = await Future.wait([
+        ApiService.getMonitoringDashboard(),
+        ApiService.getSavedAccounts(),
+        ApiService.getProviders(),
+      ]);
+
+      if (!mounted) return;
+
+      final dashboard = results[0] as Map<String, dynamic>;
+      final accounts = results[1] as List<SavedAccount>;
+      final providers = results[2] as List<Provider>;
+
+      setState(() {
+        _dashboard = dashboard;
+        _meterOptions = _buildMeterOptions(
+          accounts,
+          providers,
+          List<Map<String, dynamic>>.from(dashboard['meters'] ?? []),
+        );
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is ApiException ? e.error : AppError.fromException(e);
+        _loading = false;
+      });
+    }
   }
 
   List<_MeterOption> _buildMeterOptions(
@@ -128,18 +342,26 @@ class _MonitoringTabState extends State<MonitoringTab> {
 
   Future<void> _loadMeterHistory() async {
     if (_selectedMeter == null) return;
-    final history = await ApiService.getMeterHistory(
-      _selectedMeter!['meter_number'],
-      _selectedMeter!['provider_code'],
-      _historyPeriod,
-    );
-    if (mounted) {
-      setState(() {
-        _meterHistory = {
-          ...history,
-          'statistics': _computeStatistics(history),
-        };
-      });
+    try {
+      final history = await ApiService.getMeterHistory(
+        _selectedMeter!['meter_number'],
+        _selectedMeter!['provider_code'],
+        _historyPeriod,
+      );
+      if (mounted) {
+        setState(() {
+          _meterHistory = {
+            ...history,
+            'statistics': _computeStatistics(history),
+          };
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final err = e is ApiException ? e.error : AppError.fromException(e);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load usage history: ${err.message}')),
+      );
     }
   }
 
@@ -210,8 +432,9 @@ class _MonitoringTabState extends State<MonitoringTab> {
       await _loadMeterHistory();
     } catch (e) {
       if (mounted) {
+        final err = e is ApiException ? e.error : AppError.fromException(e);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not start monitoring this meter')),
+          SnackBar(content: Text('Could not start monitoring this meter: ${err.message}')),
         );
       }
     } finally {
@@ -231,9 +454,44 @@ class _MonitoringTabState extends State<MonitoringTab> {
       );
     }
 
+    if (_error != null) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Real-Time Monitoring')),
+        body: AppErrorView(error: _error!, onRetry: _loadInitialData),
+      );
+    }
+
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Real-Time Monitoring'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: AppColors.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Text(
+                  'LIVE',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _loadInitialData,
@@ -271,22 +529,11 @@ class _MonitoringTabState extends State<MonitoringTab> {
   }
 
   Widget _buildMeterSelector(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
+    return FintechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Meter to monitor',
-            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-          ),
+          const FintechSectionLabel(title: 'Meter to monitor'),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: _selectedMeterKey,
@@ -342,92 +589,86 @@ class _MonitoringTabState extends State<MonitoringTab> {
   }
 
   Widget _buildEmptySelection(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(32),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Center(
-        child: Column(
-          children: [
-            Icon(
-              Icons.speed_outlined,
-              size: 48,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Select a meter above to view usage and alerts',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return FintechEmptyState(
+      icon: Icons.speed_outlined,
+      title: 'Select a meter',
+      subtitle: 'Select a meter above to view usage and alerts',
     );
   }
 
   Widget _buildSelectedMeterHeader(bool isDark) {
     final isElectricity =
         (_selectedMeter?['provider_code'] ?? '').toLowerCase().contains('escom');
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primary.withAlpha(77)),
-      ),
-      child: Row(
+    return FintechCard(
+      accentColor: AppColors.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: (isElectricity ? AppColors.electricity : AppColors.water).withAlpha(26),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              isElectricity ? Icons.bolt : Icons.water_drop,
-              color: isElectricity ? AppColors.electricity : AppColors.water,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _selectedMeter?['meter_number'] ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-                ),
-                Text(
-                  _selectedMeter?['provider_code'] ?? '',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          Row(
             children: [
-              Text(
-                '${((_selectedMeter?['balance_units'] as num?) ?? 0).toStringAsFixed(1)} units',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              if (_selectedMeter?['estimated_days_remaining'] != null)
-                Text(
-                  '~${_selectedMeter!['estimated_days_remaining']} days',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: (isElectricity ? AppColors.electricity : AppColors.water).withAlpha(26),
+                  borderRadius: BorderRadius.circular(12),
                 ),
+                child: Icon(
+                  isElectricity ? Icons.bolt : Icons.water_drop,
+                  color: isElectricity ? AppColors.electricity : AppColors.water,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _selectedMeter?['meter_number'] ?? '',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                    ),
+                    Text(
+                      _selectedMeter?['provider_code'] ?? '',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '${(_tickedBalance(_selectedMeter) ?? 0).toStringAsFixed(2)} units',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (_depletionLabel(_selectedMeter) != null)
+                    Text(
+                      _depletionLabel(_selectedMeter)!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                ],
+              ),
             ],
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _scanning ? null : _scanMeterPhoto,
+            icon: _scanning
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.camera_alt_outlined, size: 18),
+            label: Text(_scanning ? 'Scanning…' : 'Scan meter photo'),
           ),
         ],
       ),
@@ -435,98 +676,48 @@ class _MonitoringTabState extends State<MonitoringTab> {
   }
 
   Widget _buildSummaryCards(bool isDark) {
-    final summary = _dashboard?['summary'] ?? {};
+    final summary = _liveSummary ?? _dashboard?['summary'] ?? {};
 
     return Row(
       children: [
         Expanded(
-          child: _buildStatCard(
-            'Monitored',
-            '${summary['total_meters'] ?? 0}',
-            Icons.speed,
-            AppColors.primary,
-            isDark,
+          child: FintechMetricTile(
+            label: 'Monitored',
+            value: '${summary['total_meters'] ?? 0}',
+            icon: Icons.speed,
+            color: AppColors.primary,
           ),
         ),
         const SizedBox(width: 12),
         Expanded(
-          child: _buildStatCard(
-            'Low Balance',
-            '${summary['low_balance_count'] ?? 0}',
-            Icons.warning_amber_rounded,
-            AppColors.warning,
-            isDark,
+          child: FintechMetricTile(
+            label: 'Units Left',
+            value: ((summary['total_balance_units'] as num?) ?? 0).toStringAsFixed(0),
+            icon: Icons.battery_charging_full,
+            color: AppColors.info,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: FintechMetricTile(
+            label: 'Low Balance',
+            value: '${summary['low_balance_count'] ?? 0}',
+            icon: Icons.warning_amber_rounded,
+            color: AppColors.warning,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildStatCard(String label, String value, IconData icon, Color color, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: color.withAlpha(26),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, color: color, size: 24),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildUsageStats(bool isDark) {
     final stats = _meterHistory?['statistics'] ?? {};
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
+    return FintechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Usage Statistics',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
+          const FintechSectionLabel(title: 'Usage Statistics'),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -634,12 +825,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              'Alerts',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-            ),
+            const FintechSectionLabel(title: 'Alerts'),
             TextButton(
               onPressed: _showCreateAlertDialog,
               child: const Text('Add Alert'),
@@ -648,57 +834,38 @@ class _MonitoringTabState extends State<MonitoringTab> {
         ),
         const SizedBox(height: 8),
         if (alerts.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.cardDark : AppColors.cardLight,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isDark ? AppColors.borderDark : AppColors.borderLight,
-              ),
-            ),
-            child: Text(
-              'No alerts configured for this meter',
-              style: TextStyle(
-                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-              ),
-            ),
+          const FintechEmptyState(
+            icon: Icons.notifications_none,
+            title: 'No alerts configured',
+            subtitle: 'No alerts configured for this meter',
           )
         else
           ...alerts.map<Widget>((alert) {
             final isLowBalance = alert['alert_type'] == 'low_balance';
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.cardDark : AppColors.cardLight,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: FintechCard(
+                accentColor: isLowBalance ? AppColors.warning : AppColors.error,
+                child: Row(
+                  children: [
+                    Icon(
+                      isLowBalance ? Icons.warning_amber_rounded : Icons.trending_up,
+                      color: isLowBalance ? AppColors.warning : AppColors.error,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        isLowBalance ? 'Low Balance Alert' : 'High Usage Alert',
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                    Text(
+                      'Threshold: ${alert['threshold']}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                 ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    isLowBalance ? Icons.warning_amber_rounded : Icons.trending_up,
-                    color: isLowBalance ? AppColors.warning : AppColors.error,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      isLowBalance ? 'Low Balance Alert' : 'High Usage Alert',
-                      style: const TextStyle(fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                  Text(
-                    'Threshold: ${alert['threshold']}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                    ),
-                  ),
-                ],
               ),
             );
           }),
@@ -748,19 +915,34 @@ class _MonitoringTabState extends State<MonitoringTab> {
                 final dialogContext = context;
                 final navigator = Navigator.of(dialogContext);
                 final messenger = ScaffoldMessenger.of(this.context);
-                await ApiService.createMeterAlert(
+                final result = await ApiService.createMeterAlert(
                   _selectedMeter!['meter_number'],
                   alertType,
                   threshold,
                 );
                 if (!dialogContext.mounted) return;
                 navigator.pop();
-                final dashboard = await ApiService.getMonitoringDashboard();
-                if (!mounted) return;
-                setState(() => _dashboard = dashboard);
-                messenger.showSnackBar(
-                  const SnackBar(content: Text('Alert created successfully')),
-                );
+                if (result['success'] == false) {
+                  final err = AppError.fromApiResult(
+                    result['error']?.toString(),
+                    fallback: 'Failed to create alert',
+                  );
+                  messenger.showSnackBar(SnackBar(content: Text(err.message)));
+                  return;
+                }
+                try {
+                  final dashboard = await ApiService.getMonitoringDashboard();
+                  if (!mounted) return;
+                  setState(() => _dashboard = dashboard);
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text('Alert created successfully')),
+                  );
+                } catch (e) {
+                  final err = e is ApiException ? e.error : AppError.fromException(e);
+                  messenger.showSnackBar(
+                    SnackBar(content: Text('Alert created, but the dashboard could not refresh: ${err.message}')),
+                  );
+                }
               },
               child: const Text('Create'),
             ),

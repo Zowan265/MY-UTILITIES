@@ -14,8 +14,7 @@ from utils.database import db
 
 router = APIRouter(prefix="/insights", tags=["Financial Insights"])
 
-JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
-JWT_ALGORITHM = "HS256"
+from utils.config import JWT_SECRET, JWT_ALGORITHM
 security = HTTPBearer(auto_error=False)
 
 class BudgetCreate(BaseModel):

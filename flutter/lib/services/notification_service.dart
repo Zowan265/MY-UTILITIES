@@ -111,6 +111,45 @@ class NotificationService {
     );
   }
 
+  Future<void> showMeterAlertNotification({
+    required String title,
+    required String message,
+    required String meterNumber,
+    required String alertType,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool('push_notifications') ?? true;
+    if (!enabled) return;
+
+    const androidDetails = AndroidNotificationDetails(
+      'alert_channel',
+      'Alert Notifications',
+      channelDescription: 'Low balance and high usage meter alerts',
+      importance: Importance.high,
+      priority: Priority.high,
+      icon: '@mipmap/ic_launcher',
+    );
+
+    const iosDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    );
+
+    const details = NotificationDetails(
+      android: androidDetails,
+      iOS: iosDetails,
+    );
+
+    await _notifications.show(
+      DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      title,
+      message,
+      details,
+      payload: 'meter_alert:$meterNumber:$alertType',
+    );
+  }
+
   Future<void> showLowBalanceNotification({
     required String meterNumber,
     required String provider,

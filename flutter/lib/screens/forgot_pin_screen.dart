@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
+import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
+import '../widgets/fintech_components.dart';
 import 'main_screen.dart';
 
 class ForgotPinScreen extends StatefulWidget {
@@ -159,7 +161,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
-    return Scaffold(
+    return AuthScreenShell(
       appBar: AppBar(
         title: const Text('Reset PIN'),
         leading: IconButton(
@@ -173,10 +175,12 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
           },
         ),
       ),
-      body: SafeArea(
+      child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: _step == 1 ? _buildIdentifierForm() : _buildResetForm(isDark),
+          child: AuthFormCard(
+            child: _step == 1 ? _buildIdentifierForm() : _buildResetForm(isDark),
+          ),
         ),
       ),
     );
@@ -269,28 +273,20 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
 
         // Dev OTP
         if (_devOtp != null && !_otpExpired)
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: AppColors.warning.withAlpha(26),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.warning.withAlpha(51)),
-            ),
-            child: Column(
-              children: [
-                const Text('Demo Reset Code', style: TextStyle(fontSize: 12)),
-                const SizedBox(height: 8),
-                Text(
-                  _devOtp!,
-                  style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'monospace',
-                    color: AppColors.warning,
-                    letterSpacing: 8,
-                  ),
-                ),
-              ],
+          FintechBanner(
+            type: FintechBannerType.warning,
+            icon: Icons.pin,
+            title: 'Demo Reset Code',
+            message: 'Use this code for development testing',
+            child: Text(
+              _devOtp!,
+              style: AppTypography.mono(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                color: AppColors.warning,
+                letterSpacing: 8,
+              ),
+              textAlign: TextAlign.center,
             ),
           ),
         const SizedBox(height: 24),
@@ -298,24 +294,11 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
         if (_otpExpired)
           Column(
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withAlpha(26),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.error_outline, color: AppColors.error),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Reset code expired!\nRequest a new code to continue.',
-                        style: TextStyle(color: AppColors.error),
-                      ),
-                    ),
-                  ],
-                ),
+              const FintechBanner(
+                type: FintechBannerType.error,
+                icon: Icons.error_outline,
+                title: 'Code Expired',
+                message: 'Reset code expired!\nRequest a new code to continue.',
               ),
               const SizedBox(height: 16),
               ElevatedButton.icon(

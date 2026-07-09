@@ -4,7 +4,7 @@ Authentication Routes
 import uuid
 import logging
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 
 from models.schemas import (
     LoginRequest, RegisterRequest, OTPVerify, ForgotPINRequest, 
@@ -14,6 +14,12 @@ from utils.database import db
 from utils.auth import get_current_user, create_jwt_token, generate_otp
 from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP
 from utils.pin import hash_pin, verify_pin, needs_rehash
+from utils.rate_limit import (
+    assert_not_locked,
+    clear_failures,
+    enforce_ip_rate,
+    register_failure,
+)
 from utils.user_crypto import (
     decrypt_user_for_api,
     find_user_by_identifier,
@@ -24,6 +30,12 @@ from services.email_service import send_otp_email
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+# Constant generic message so login/reset do not reveal whether an account exists.
+_GENERIC_LOGIN_ERROR = "Invalid credentials. Please check your details and try again."
+# Precomputed hash used to spend equivalent bcrypt time when the account is
+# missing, so response timing does not leak account existence.
+_DUMMY_PIN_HASH = hash_pin("000000")
 
 
 def normalize_identifier(identifier: str) -> tuple:
@@ -40,20 +52,26 @@ def normalize_identifier(identifier: str) -> tuple:
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(request: LoginRequest):
+async def login(request: LoginRequest, http_request: Request):
     """Login with email/phone and PIN"""
+    enforce_ip_rate(http_request, "login", limit=10, window_seconds=60)
     id_type, identifier = normalize_identifier(request.identifier)
-    
+
+    lock_key = f"login:{id_type}:{identifier}"
+    assert_not_locked(lock_key)
+
     user = await find_user_by_identifier(id_type, identifier)
-    
-    if not user:
-        raise HTTPException(status_code=404, detail="Account not found. Please create an account first.")
-    
-    if not user.get("pin_hash"):
-        raise HTTPException(status_code=400, detail="PIN not set. Please reset your PIN.")
-    
-    if not verify_pin(request.pin, user.get("pin_hash", "")):
-        raise HTTPException(status_code=401, detail="Invalid PIN. Please try again.")
+
+    # Always run a PIN verification (dummy hash when the account/PIN is missing)
+    # so the response is uniform and does not leak whether an account exists.
+    stored_hash = (user or {}).get("pin_hash") or _DUMMY_PIN_HASH
+    pin_ok = verify_pin(request.pin, stored_hash)
+
+    if not user or not user.get("pin_hash") or not pin_ok:
+        register_failure(lock_key)
+        raise HTTPException(status_code=401, detail=_GENERIC_LOGIN_ERROR)
+
+    clear_failures(lock_key)
 
     if needs_rehash(user.get("pin_hash", "")):
         await db.users.update_one(
@@ -75,8 +93,9 @@ async def login(request: LoginRequest):
 
 
 @router.post("/register")
-async def register(request: RegisterRequest):
+async def register(request: RegisterRequest, http_request: Request):
     """Register a new user account"""
+    enforce_ip_rate(http_request, "register", limit=5, window_seconds=300)
     if not request.email and not request.phone:
         raise HTTPException(status_code=400, detail="Email or phone number is required")
     
@@ -175,8 +194,9 @@ async def get_otp_status(identifier: str):
 
 
 @router.post("/resend-otp")
-async def resend_otp(identifier: str):
+async def resend_otp(identifier: str, http_request: Request):
     """Resend OTP for registration or reset"""
+    enforce_ip_rate(http_request, "resend-otp", limit=5, window_seconds=300)
     id_type, normalized = normalize_identifier(identifier)
     
     otp_record = await db.otp_codes.find_one({"identifier": normalized}, {"_id": 0})
@@ -212,10 +232,14 @@ async def resend_otp(identifier: str):
 
 
 @router.post("/verify-registration", response_model=TokenResponse)
-async def verify_registration(request: OTPVerify):
+async def verify_registration(request: OTPVerify, http_request: Request):
     """Verify OTP and complete registration"""
+    enforce_ip_rate(http_request, "verify-registration", limit=10, window_seconds=300)
     id_type, identifier = normalize_identifier(request.identifier)
-    
+
+    lock_key = f"verify-registration:{identifier}"
+    assert_not_locked(lock_key)
+
     otp_record = await db.otp_codes.find_one({"identifier": identifier}, {"_id": 0})
     
     if not otp_record:
@@ -229,8 +253,10 @@ async def verify_registration(request: OTPVerify):
         raise HTTPException(status_code=400, detail="Verification code expired. Please register again.")
     
     if otp_record["code"] != request.code:
+        register_failure(lock_key)
         raise HTTPException(status_code=400, detail="Invalid verification code")
-    
+
+    clear_failures(lock_key)
     user_data = otp_record.get("user_data", {})
     
     pin_hash = hash_pin(user_data["pin"])
@@ -259,15 +285,23 @@ async def verify_registration(request: OTPVerify):
 
 
 @router.post("/forgot-pin")
-async def forgot_pin(request: ForgotPINRequest):
+async def forgot_pin(request: ForgotPINRequest, http_request: Request):
     """Send OTP to reset PIN"""
+    enforce_ip_rate(http_request, "forgot-pin", limit=5, window_seconds=300)
     id_type, identifier = normalize_identifier(request.identifier)
-    
+
+    # Uniform response whether or not the account exists (no user enumeration).
+    generic_response = {
+        "success": True,
+        "message": f"If an account exists for {identifier}, a reset code has been sent.",
+        "identifier": identifier,
+        "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
+    }
+
     user = await find_user_by_identifier(id_type, identifier)
-    
     if not user:
-        raise HTTPException(status_code=404, detail="Account not found")
-    
+        return generic_response
+
     user_plain = decrypt_user_for_api(user)
     otp_code = generate_otp()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
@@ -296,24 +330,22 @@ async def forgot_pin(request: ForgotPINRequest):
         email_sent = send_otp_email(user_plain["email"], otp_code, "password_reset")
         if email_sent:
             logger.info(f"Reset PIN OTP email sent to {user_plain['email']}")
-    
-    response = {
-        "success": True,
-        "message": f"Reset code sent to {identifier}",
-        "identifier": identifier
-    }
-    
+
     if ALLOW_DEV_OTP and not email_sent:
-        response["dev_otp"] = otp_code
-    
-    return response
+        generic_response["dev_otp"] = otp_code
+
+    return generic_response
 
 
 @router.post("/reset-pin", response_model=TokenResponse)
-async def reset_pin(request: ResetPINRequest):
+async def reset_pin(request: ResetPINRequest, http_request: Request):
     """Reset PIN with OTP verification"""
+    enforce_ip_rate(http_request, "reset-pin", limit=10, window_seconds=300)
     id_type, identifier = normalize_identifier(request.identifier)
-    
+
+    lock_key = f"reset-pin:{identifier}"
+    assert_not_locked(lock_key)
+
     if not request.new_pin or len(request.new_pin) < 4 or len(request.new_pin) > 6:
         raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
     
@@ -330,8 +362,10 @@ async def reset_pin(request: ResetPINRequest):
         raise HTTPException(status_code=400, detail="Reset code expired. Please request a new one.")
     
     if otp_record["code"] != request.code:
+        register_failure(lock_key)
         raise HTTPException(status_code=400, detail="Invalid reset code")
-    
+
+    clear_failures(lock_key)
     await db.users.update_one(
         {"id": otp_record["user_id"]},
         {"$set": {"pin_hash": hash_pin(request.new_pin)}}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/theme.dart';
 
 class CountdownTimer extends StatefulWidget {
   final int seconds;
@@ -66,8 +67,10 @@ class _CountdownTimerState extends State<CountdownTimer> {
     final isWarning = _timeLeft <= 30;
     final isCritical = _timeLeft <= 10;
     
-    final color = widget.color ?? 
-        (isCritical ? Colors.red : (isWarning ? Colors.amber : Theme.of(context).colorScheme.primary));
+    final color = widget.color ??
+        (isCritical
+            ? AppColors.error
+            : (isWarning ? AppColors.warning : AppColors.primary));
 
     return Column(
       children: [
@@ -88,10 +91,9 @@ class _CountdownTimerState extends State<CountdownTimer> {
             ),
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 200),
-              style: TextStyle(
+              style: AppTypography.mono(
                 fontSize: isCritical ? 24 : 20,
-                fontWeight: FontWeight.bold,
-                fontFamily: 'monospace',
+                fontWeight: FontWeight.w700,
                 color: color,
               ),
               child: Text(

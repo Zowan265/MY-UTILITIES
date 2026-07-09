@@ -1,94 +1,90 @@
 """
 Real-Time Meter Monitoring Routes
+
+Live behaviour comes from services.meter_engine: readings and recharges are
+stored as events, and balances are projected forward continuously so clients
+can poll ``/monitoring/meters/live`` for an always-fresh view.
 """
-import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Body, UploadFile, File, Form
+from pydantic import BaseModel
 
 from models.schemas import MeterReading, MeterAlert
 from utils.database import db
 from utils.auth import get_current_user
+from services.meter_engine import (
+    record_reading,
+    get_live_snapshot,
+    get_latest_meters,
+    project_meter,
+)
+from services.meter_ocr import extract_meter_from_image, parse_meter_display_text
 
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 
 
-async def check_meter_alerts(user_id: str, meter_number: str, balance_units: float, daily_average: float):
-    """Check and trigger alerts for a meter"""
-    alerts = await db.meter_alerts.find({
-        "user_id": user_id,
-        "meter_number": meter_number,
-        "is_active": True
-    }).to_list(10)
-    
-    for alert in alerts:
-        triggered = False
-        message = ""
-        
-        if alert["alert_type"] == "low_balance" and balance_units:
-            if balance_units < alert["threshold"]:
-                triggered = True
-                message = f"Low balance alert: {balance_units:.1f} units remaining"
-        
-        elif alert["alert_type"] == "high_usage" and daily_average:
-            if daily_average > alert["threshold"]:
-                triggered = True
-                message = f"High usage alert: {daily_average:.1f} units/day"
-        
-        if triggered:
-            # Create notification
-            notification = {
-                "id": str(uuid.uuid4()),
-                "user_id": user_id,
-                "title": f"Meter Alert - {meter_number}",
-                "message": message,
-                "type": "meter_alert",
-                "data": {"meter_number": meter_number, "alert_type": alert["alert_type"]},
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat()
-            }
-            await db.notifications.insert_one(notification)
-            
-            # Update alert last triggered
-            await db.meter_alerts.update_one(
-                {"id": alert["id"]},
-                {"$set": {"last_triggered": datetime.now(timezone.utc).isoformat()}}
-            )
+class MeterIdentity(BaseModel):
+    meter_number: str
+    provider_code: str
+
+
+class ReadingCreate(BaseModel):
+    provider_code: str
+    current_reading: float
+    balance_units: Optional[float] = None
+    balance_amount: Optional[float] = None
+
+
+class AlertCreate(BaseModel):
+    meter_number: str
+    alert_type: str
+    threshold: float
+
+
+class OcrTextParse(BaseModel):
+    text: str
 
 
 @router.get("/meters")
 async def get_monitored_meters(current_user: dict = Depends(get_current_user)):
     """Get all meters being monitored by the user"""
-    meters = await db.meter_readings.find(
-        {"user_id": current_user["id"]},
-        {"_id": 0}
-    ).sort("reading_date", -1).to_list(100)
-    
-    unique_meters = {}
-    for meter in meters:
-        key = f"{meter['meter_number']}_{meter['provider_code']}"
-        if key not in unique_meters:
-            unique_meters[key] = meter
-    
-    return list(unique_meters.values())
+    return await get_latest_meters(current_user["id"])
+
+
+@router.get("/meters/live")
+async def get_live_meters(current_user: dict = Depends(get_current_user)):
+    """Live projected state of all monitored meters.
+
+    Balances decay in real time based on each meter's consumption rate, and
+    low-balance/high-usage alerts are re-evaluated on every call — this is the
+    endpoint clients should poll for live updates.
+    """
+    return await get_live_snapshot(current_user["id"])
 
 
 @router.post("/meters/add")
 async def add_meter_for_monitoring(
-    meter_number: str,
-    provider_code: str,
-    current_user: dict = Depends(get_current_user)
+    payload: Optional[MeterIdentity] = Body(None),
+    meter_number: Optional[str] = None,
+    provider_code: Optional[str] = None,
+    current_user: dict = Depends(get_current_user),
 ):
-    """Add a meter for real-time monitoring"""
+    """Add a meter for real-time monitoring (accepts JSON body or query params)"""
+    meter_number = (payload.meter_number if payload else meter_number)
+    provider_code = (payload.provider_code if payload else provider_code)
+    if not meter_number or not provider_code:
+        raise HTTPException(status_code=422, detail="meter_number and provider_code are required")
+
     existing = await db.meter_readings.find_one({
         "user_id": current_user["id"],
         "meter_number": meter_number,
         "provider_code": provider_code
     })
-    
+
     if existing:
         return {"success": True, "message": "Meter already being monitored"}
-    
+
     reading = MeterReading(
         user_id=current_user["id"],
         meter_number=meter_number,
@@ -98,66 +94,102 @@ async def add_meter_for_monitoring(
         balance_units=0,
         balance_amount=0
     )
-    
+
     await db.meter_readings.insert_one(reading.model_dump())
-    
+
     return {"success": True, "message": "Meter added for monitoring", "meter": reading.model_dump()}
 
 
 @router.post("/meters/{meter_number}/reading")
 async def update_meter_reading(
     meter_number: str,
-    provider_code: str,
-    current_reading: float,
+    payload: Optional[ReadingCreate] = Body(None),
+    provider_code: Optional[str] = None,
+    current_reading: Optional[float] = None,
     balance_units: Optional[float] = None,
     balance_amount: Optional[float] = None,
-    current_user: dict = Depends(get_current_user)
+    current_user: dict = Depends(get_current_user),
 ):
-    """Update meter reading manually or via API"""
-    previous = await db.meter_readings.find_one(
-        {"user_id": current_user["id"], "meter_number": meter_number, "provider_code": provider_code},
-        {"_id": 0},
-        sort=[("reading_date", -1)]
-    )
-    
-    previous_reading = previous["current_reading"] if previous else 0
-    units_used = current_reading - previous_reading if previous_reading > 0 else 0
-    
-    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
-    history = await db.meter_readings.find({
-        "user_id": current_user["id"],
-        "meter_number": meter_number,
-        "reading_date": {"$gte": week_ago}
-    }).to_list(100)
-    
-    daily_average = 0
-    if len(history) > 1:
-        total_units = sum(r.get("units_used", 0) for r in history if r.get("units_used"))
-        days = max(1, len(history))
-        daily_average = total_units / days
-    
-    estimated_days = None
-    if balance_units and daily_average > 0:
-        estimated_days = int(balance_units / daily_average)
-    
-    reading = MeterReading(
+    """Record a meter reading (accepts JSON body or query params)"""
+    if payload:
+        provider_code = payload.provider_code
+        current_reading = payload.current_reading
+        balance_units = payload.balance_units
+        balance_amount = payload.balance_amount
+    if not provider_code or current_reading is None:
+        raise HTTPException(status_code=422, detail="provider_code and current_reading are required")
+
+    reading = await record_reading(
         user_id=current_user["id"],
         meter_number=meter_number,
         provider_code=provider_code,
-        reading_type="electricity" if "escom" in provider_code.lower() else "water",
         current_reading=current_reading,
-        previous_reading=previous_reading,
-        units_used=units_used,
         balance_units=balance_units,
         balance_amount=balance_amount,
-        daily_average=round(daily_average, 2),
-        estimated_days_remaining=estimated_days
+        source="manual",
     )
-    
-    await db.meter_readings.insert_one(reading.model_dump())
-    await check_meter_alerts(current_user["id"], meter_number, balance_units or 0, daily_average)
-    
-    return {"success": True, "reading": reading.model_dump()}
+    return {"success": True, "reading": reading, "live": project_meter(reading)}
+
+
+@router.post("/ocr/parse")
+async def parse_ocr_text(
+    payload: OcrTextParse,
+    current_user: dict = Depends(get_current_user),
+):
+    """Parse client-side OCR text (ML Kit / Tesseract) into meter fields."""
+    detected = parse_meter_display_text(payload.text)
+    detected["method"] = "client_text"
+    return {
+        "success": detected["current_reading"] is not None or detected["balance_units"] is not None,
+        "detected": detected,
+        "requires_confirmation": True,
+    }
+
+
+@router.post("/meters/{meter_number}/ocr")
+async def scan_meter_photo(
+    meter_number: str,
+    provider_code: str = Form(...),
+    file: UploadFile = File(...),
+    extracted_text: Optional[str] = Form(None),
+    current_user: dict = Depends(get_current_user),
+):
+    """Scan a meter photo and return detected readings for confirmation."""
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=400, detail="Upload a photo of the meter display")
+
+    image_bytes = await file.read()
+    if len(image_bytes) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image must be under 8 MB")
+
+    result = await extract_meter_from_image(image_bytes, extracted_text=extracted_text)
+    if not result.get("success"):
+        raise HTTPException(status_code=422, detail=result.get("message", "OCR failed"))
+
+    return {
+        **result,
+        "meter_number": meter_number,
+        "provider_code": provider_code,
+    }
+
+
+@router.post("/meters/{meter_number}/reading/confirm")
+async def confirm_meter_reading(
+    meter_number: str,
+    payload: ReadingCreate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Save a confirmed reading (manual or after OCR review)."""
+    reading = await record_reading(
+        user_id=current_user["id"],
+        meter_number=meter_number,
+        provider_code=payload.provider_code,
+        current_reading=payload.current_reading,
+        balance_units=payload.balance_units,
+        balance_amount=payload.balance_amount,
+        source="ocr",
+    )
+    return {"success": True, "reading": reading, "live": project_meter(reading)}
 
 
 @router.get("/meters/{meter_number}/history")
@@ -174,32 +206,40 @@ async def get_meter_history(
         start_date = datetime.now(timezone.utc) - timedelta(days=30)
     else:
         start_date = datetime.now(timezone.utc) - timedelta(days=365)
-    
+
     readings = await db.meter_readings.find({
         "user_id": current_user["id"],
         "meter_number": meter_number,
         "provider_code": provider_code,
         "reading_date": {"$gte": start_date.isoformat()}
     }, {"_id": 0}).sort("reading_date", 1).to_list(1000)
-    
+
     return {"history": readings, "period": period}
 
 
 @router.post("/alerts")
 async def create_meter_alert(
-    meter_number: str,
-    alert_type: str,
-    threshold: float,
-    current_user: dict = Depends(get_current_user)
+    payload: Optional[AlertCreate] = Body(None),
+    meter_number: Optional[str] = None,
+    alert_type: Optional[str] = None,
+    threshold: Optional[float] = None,
+    current_user: dict = Depends(get_current_user),
 ):
-    """Create a meter alert"""
+    """Create a meter alert (accepts JSON body or query params)"""
+    if payload:
+        meter_number = payload.meter_number
+        alert_type = payload.alert_type
+        threshold = payload.threshold
+    if not meter_number or not alert_type or threshold is None:
+        raise HTTPException(status_code=422, detail="meter_number, alert_type and threshold are required")
+
     alert = MeterAlert(
         user_id=current_user["id"],
         meter_number=meter_number,
         alert_type=alert_type,
         threshold=threshold
     )
-    
+
     await db.meter_alerts.insert_one(alert.model_dump())
     return {"success": True, "alert": alert.model_dump()}
 
@@ -216,34 +256,20 @@ async def get_meter_alerts(current_user: dict = Depends(get_current_user)):
 
 @router.get("/dashboard")
 async def get_monitoring_dashboard(current_user: dict = Depends(get_current_user)):
-    """Get comprehensive monitoring dashboard"""
-    meters = await db.meter_readings.find(
-        {"user_id": current_user["id"]},
-        {"_id": 0}
-    ).sort("reading_date", -1).to_list(100)
-    
-    unique_meters = {}
-    for meter in meters:
-        key = f"{meter['meter_number']}_{meter['provider_code']}"
-        if key not in unique_meters:
-            unique_meters[key] = meter
-    
+    """Get comprehensive monitoring dashboard with live projections"""
+    snapshot = await get_live_snapshot(current_user["id"], evaluate_alerts=False)
+
     alerts = await db.meter_alerts.find(
         {"user_id": current_user["id"], "is_active": True},
         {"_id": 0}
     ).to_list(50)
-    
-    meter_list = list(unique_meters.values())
-    total_balance = sum(m.get("balance_units", 0) or 0 for m in meter_list)
-    low_balance_count = len([m for m in meter_list if (m.get("balance_units", 0) or 0) < 50])
-    
+
     return {
-        "meters": meter_list,
+        "meters": snapshot["meters"],
         "alerts": alerts,
         "summary": {
-            "total_meters": len(meter_list),
-            "total_balance_units": total_balance,
-            "low_balance_count": low_balance_count,
-            "active_alerts": len(alerts)
-        }
+            **snapshot["summary"],
+            "active_alerts": len(alerts),
+        },
+        "generated_at": snapshot["generated_at"],
     }

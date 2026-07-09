@@ -5,7 +5,10 @@ import '../constants/malawi_location.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../models/models.dart' as models;
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import 'payment_screen.dart';
 
 class BuyTokenScreen extends StatefulWidget {
@@ -25,6 +28,11 @@ class BuyTokenScreen extends StatefulWidget {
 class _BuyTokenScreenState extends State<BuyTokenScreen> {
   final _accountController = TextEditingController();
   final _amountController = TextEditingController();
+
+  bool get _isTaxProvider =>
+      widget.provider.type == 'tax' || widget.provider.code == 'MRA';
+
+  static const int _defaultMinAmount = 100;
   
   int _step = 1; // 1: account entry, 2: amount/package, 3: confirm
   bool _loading = false;
@@ -33,6 +41,9 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   
   Map<String, dynamic>? _validationResult;
   List<models.TvPackage> _packages = [];
+  bool _packagesLoading = false;
+  AppError? _packagesError;
+  AppError? _actionError;
   models.TvPackage? _selectedPackage;
   Position? _currentPosition;
   String? _locationAddress;
@@ -51,9 +62,25 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   }
 
   Future<void> _loadPackages() async {
-    final packages = await ApiService.getTvPackages(widget.provider.code);
-    if (mounted) {
-      setState(() => _packages = packages);
+    setState(() {
+      _packagesLoading = true;
+      _packagesError = null;
+    });
+    try {
+      final packages = await ApiService.getTvPackages(widget.provider.code);
+      if (mounted) {
+        setState(() {
+          _packages = packages;
+          _packagesLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _packagesError = e is ApiException ? e.error : AppError.fromException(e);
+          _packagesLoading = false;
+        });
+      }
     }
   }
 
@@ -208,6 +235,30 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     );
   }
 
+  double? _parsedAmount({bool showErrors = true}) {
+    if (widget.provider.type == 'tv') return null;
+
+    final amountText = _amountController.text.trim();
+    if (amountText.isEmpty) {
+      if (showErrors) _showError('Please enter an amount');
+      return null;
+    }
+    final amount = double.tryParse(amountText) ?? 0;
+    if (amount <= 0) {
+      if (showErrors) _showError('Please enter a valid amount');
+      return null;
+    }
+    if (!_isTaxProvider && amount < _defaultMinAmount) {
+      if (showErrors) {
+        _showError(
+          'Minimum amount is MWK ${NumberFormat('#,###').format(_defaultMinAmount)}',
+        );
+      }
+      return null;
+    }
+    return amount;
+  }
+
   Future<void> _validateAccount() async {
     final account = _accountController.text.trim();
     if (account.isEmpty) {
@@ -215,9 +266,28 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
       return;
     }
 
-    setState(() => _validating = true);
+    if (widget.provider.type == 'tv') {
+      if (_selectedPackage == null) {
+        _showError('Please select a package');
+        return;
+      }
+      setState(() => _step = 2);
+      return;
+    }
 
-    final result = await ApiService.validateMeter(widget.provider.code, account);
+    final amount = _parsedAmount();
+    if (amount == null) return;
+
+    setState(() {
+      _validating = true;
+      _actionError = null;
+    });
+
+    final result = await ApiService.validateMeter(
+      widget.provider.code,
+      account,
+      amount: amount,
+    );
 
     if (mounted) {
       setState(() => _validating = false);
@@ -238,7 +308,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           );
         }
       } else {
-        _showError(result['message'] ?? 'Account validation failed');
+        setState(() {
+          _actionError = AppError.fromApiResult(
+            result['message']?.toString(),
+            fallback: 'We could not verify that account/meter number.',
+          );
+        });
       }
     }
   }
@@ -255,19 +330,15 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
       amount = _selectedPackage!.price;
       packageName = _selectedPackage!.name;
     } else {
-      final amountText = _amountController.text.trim();
-      if (amountText.isEmpty) {
-        _showError('Please enter an amount');
-        return;
-      }
-      amount = double.tryParse(amountText) ?? 0;
-      if (amount < 100) {
-        _showError('Minimum amount is MWK 100');
-        return;
-      }
+      final parsed = _parsedAmount();
+      if (parsed == null) return;
+      amount = parsed;
     }
 
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _actionError = null;
+    });
 
     final holderName = ApiService.customerNameFromValidation(_validationResult);
 
@@ -299,7 +370,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           ),
         );
       } else {
-        _showError(result['error'] ?? 'Failed to create transaction');
+        setState(() {
+          _actionError = AppError.fromApiResult(
+            result['error']?.toString(),
+            fallback: 'Failed to create transaction',
+          );
+        });
       }
     }
   }
@@ -323,12 +399,15 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     } else if (widget.provider.type == 'water') {
       providerIcon = Icons.water_drop;
       providerColor = AppColors.water;
+    } else if (_isTaxProvider) {
+      providerIcon = Icons.account_balance;
+      providerColor = AppColors.tax;
     } else {
       providerIcon = Icons.tv;
       providerColor = AppColors.tv;
     }
 
-    return Scaffold(
+    return FintechFlowScaffold(
       appBar: AppBar(
         title: Text(widget.provider.name),
         leading: IconButton(
@@ -347,54 +426,18 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Provider Header
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [providerColor.withAlpha(204), providerColor],
-                ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withAlpha(51),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Icon(providerIcon, color: Colors.white, size: 32),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.provider.name,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          _getProviderTypeLabel(),
-                          style: TextStyle(
-                            color: Colors.white.withAlpha(204),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            FintechProviderHeader(
+              name: widget.provider.name,
+              subtitle: _getProviderTypeLabel(),
+              icon: providerIcon,
+              color: providerColor,
             ),
             const SizedBox(height: 24),
 
-            // Progress Steps
-            _buildProgressIndicator(),
+            FintechStepIndicator(
+              currentStep: _step,
+              labels: const ['Details', 'Confirm', 'Pay'],
+            ),
             const SizedBox(height: 24),
 
             // Step Content
@@ -402,65 +445,6 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
             if (_step == 2) _buildAmountStep(isDark),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildProgressIndicator() {
-    return Row(
-      children: [
-        _buildStepDot(1, 'Account'),
-        Expanded(child: _buildStepLine(1)),
-        _buildStepDot(2, 'Amount'),
-        Expanded(child: _buildStepLine(2)),
-        _buildStepDot(3, 'Pay'),
-      ],
-    );
-  }
-
-  Widget _buildStepDot(int step, String label) {
-    final isActive = _step >= step;
-    return Column(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: isActive ? AppColors.primary : Colors.grey.withAlpha(51),
-            shape: BoxShape.circle,
-          ),
-          child: Center(
-            child: isActive && _step > step
-                ? const Icon(Icons.check, color: Colors.white, size: 18)
-                : Text(
-                    '$step',
-                    style: TextStyle(
-                      color: isActive ? Colors.white : Colors.grey,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: isActive ? AppColors.primary : Colors.grey,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStepLine(int afterStep) {
-    final isActive = _step > afterStep;
-    return Container(
-      height: 3,
-      margin: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: isActive ? AppColors.primary : Colors.grey.withAlpha(51),
-        borderRadius: BorderRadius.circular(2),
       ),
     );
   }
@@ -480,26 +464,26 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         TextField(
           controller: _accountController,
           keyboardType: TextInputType.number,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _validateAccount(),
+          textInputAction: TextInputAction.next,
           decoration: InputDecoration(
             labelText: widget.provider.accountLabel ?? 'Account Number',
-            hintText: 'Enter your meter/account number',
+            hintText: _isTaxProvider
+                ? 'Enter your duty payment reference (PRN)'
+                : 'Enter your meter/account number',
             prefixIcon: const Icon(Icons.numbers),
           ),
         ),
         const SizedBox(height: 16),
 
-        // Location Display
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.cardDark : AppColors.cardLight,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: isDark ? AppColors.borderDark : AppColors.borderLight,
-            ),
-          ),
+        ..._buildAmountOrPackageFields(isDark),
+        const SizedBox(height: 16),
+
+        if (_actionError != null) ...[
+          AppErrorBanner(error: _actionError!),
+          const SizedBox(height: 16),
+        ],
+
+        FintechCard(
           child: Row(
             children: [
               Container(
@@ -567,12 +551,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                   width: 24,
                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                 )
-              : const Row(
+              : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('Validate Account'),
-                    SizedBox(width: 8),
-                    Icon(Icons.arrow_forward),
+                    Text(_isTaxProvider ? 'Validate & continue' : 'Continue'),
+                    const SizedBox(width: 8),
+                    const Icon(Icons.arrow_forward),
                   ],
                 ),
         ),
@@ -580,110 +564,156 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     );
   }
 
+  List<Widget> _buildAmountOrPackageFields(bool isDark) {
+    if (widget.provider.type == 'tv') {
+      return [
+        Text(
+          'Select Package',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_packagesLoading)
+          const Center(child: CircularProgressIndicator())
+        else if (_packagesError != null)
+          AppErrorBanner(error: _packagesError!, onRetry: _loadPackages)
+        else if (_packages.isEmpty)
+          const FintechEmptyState(
+            icon: Icons.tv_off_outlined,
+            title: 'No packages available',
+            subtitle: 'This provider has no packages right now. Please try again later.',
+          )
+        else
+          ..._packages.map<Widget>((pkg) => _buildPackageCard(pkg, isDark)),
+      ];
+    }
+
+    return [
+      Text(
+        _isTaxProvider ? 'Enter payment amount' : 'Enter Amount',
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _amountController,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _validateAccount(),
+        decoration: InputDecoration(
+          labelText: 'Amount (MWK)',
+          hintText: _isTaxProvider
+              ? 'Enter exact amount from your PRN'
+              : 'Minimum MWK ${NumberFormat('#,###').format(_defaultMinAmount)}',
+          prefixIcon: const Icon(Icons.attach_money),
+          prefixText: 'MWK ',
+        ),
+      ),
+      if (_isTaxProvider) ...[
+        const SizedBox(height: 8),
+        Text(
+          'Use the exact duty/tax amount from your MRA PRN. Bank transfer is recommended.',
+          style: TextStyle(
+            fontSize: 12,
+            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+          ),
+        ),
+      ],
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: (_isTaxProvider
+                ? [500, 1000, 5000, 10000, 25000]
+                : [500, 1000, 2000, 5000, 10000])
+            .map<Widget>((amount) {
+          return FintechAmountChip(
+            amount: amount,
+            onSelected: (value) {
+              _amountController.text = value.toString();
+            },
+          );
+        }).toList(),
+      ),
+    ];
+  }
+
   Widget _buildAmountStep(bool isDark) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Customer Info
         if (_validationResult != null)
-          Container(
-            padding: const EdgeInsets.all(16),
-            margin: const EdgeInsets.only(bottom: 16),
-            decoration: BoxDecoration(
-              color: AppColors.success.withAlpha(26),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.success.withAlpha(51)),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: FintechBanner(
+              type: FintechBannerType.success,
+              icon: Icons.check_circle,
+              title: _isTaxProvider ? 'Reference Verified' : 'Account Verified',
+              message: [
+                if (ApiService.customerNameFromValidation(_validationResult) != null)
+                  ApiService.customerNameFromValidation(_validationResult)!,
+                _accountController.text,
+              ].join('\n'),
             ),
-            child: Row(
-              children: [
-                const Icon(Icons.check_circle, color: AppColors.success),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
+          ),
+
+        Text(
+          'Review payment details',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FintechCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildReviewRow('Account', _accountController.text),
+              if (widget.provider.type == 'tv' && _selectedPackage != null)
+                _buildReviewRow('Package', _selectedPackage!.name)
+              else
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Account Verified',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.success,
+                      const SizedBox(
+                        width: 88,
+                        child: Text(
+                          'Amount',
+                          style: TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
-                      if (ApiService.customerNameFromValidation(_validationResult) != null)
-                        Text(
-                          ApiService.customerNameFromValidation(_validationResult)!,
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      Text(
-                        _accountController.text,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      Expanded(
+                        child: FintechMoneyText(
+                          amount: NumberFormat('#,###').format(
+                            _parsedAmount(showErrors: false) ?? 0,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
+        ),
 
-        // Amount or Package Selection
-        if (widget.provider.type == 'tv') ...[
-          Text(
-            'Select Package',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_packages.isEmpty)
-            const Center(child: CircularProgressIndicator())
-          else
-            ..._packages.map<Widget>((pkg) => _buildPackageCard(pkg, isDark)),
-        ] else ...[
-          Text(
-            'Enter Amount',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _amountController,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'Amount (MWK)',
-              hintText: 'Minimum MWK 100',
-              prefixIcon: Icon(Icons.attach_money),
-              prefixText: 'MWK ',
-            ),
-          ),
-          const SizedBox(height: 12),
-          // Quick amount buttons
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [500, 1000, 2000, 5000, 10000].map<Widget>((amount) {
-              return ActionChip(
-                label: Text('MWK ${NumberFormat('#,###').format(amount)}'),
-                onPressed: () {
-                  _amountController.text = amount.toString();
-                },
-              );
-            }).toList(),
-          ),
+        if (_actionError != null) ...[
+          const SizedBox(height: 16),
+          AppErrorBanner(error: _actionError!),
         ],
 
         const SizedBox(height: 24),
 
         ElevatedButton(
-          onPressed: _loading ? null : _proceedToPayment,
+          onPressed: (_loading || _validating) ? null : _proceedToPayment,
           style: ElevatedButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
             backgroundColor: AppColors.success,
           ),
-          child: _loading
+          child: (_loading || _validating)
               ? const SizedBox(
                   height: 24,
                   width: 24,
@@ -699,6 +729,25 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _buildReviewRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 88,
+            child: Text(
+              label,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          Expanded(child: Text(value)),
+        ],
+      ),
     );
   }
 
@@ -788,8 +837,10 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         return 'Water Payment';
       case 'tv':
         return 'TV Subscription';
+      case 'tax':
+        return 'Duty / Tax Payment';
       default:
-        return 'Utility Payment';
+        return widget.provider.code == 'MRA' ? 'Duty / Tax Payment' : 'Utility Payment';
     }
   }
 

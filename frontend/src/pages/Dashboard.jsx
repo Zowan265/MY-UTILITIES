@@ -9,6 +9,8 @@ import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import TransactionItem from '../components/TransactionItem';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import { API_URL, BACKEND_URL } from '../config';
 
 
@@ -18,18 +20,22 @@ const Dashboard = () => {
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => { fetchStats(); }, []);
 
   const fetchStats = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const token = localStorage.getItem("auth_token");
       const response = await axios.get(`${API_URL}/dashboard/stats`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setStats(response.data);
-    } catch (error) {
-      console.error("Failed to fetch stats:", error);
+    } catch (err) {
+      console.error("Failed to fetch stats:", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -53,6 +59,10 @@ const Dashboard = () => {
         </div>
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchStats} />;
   }
 
   return (

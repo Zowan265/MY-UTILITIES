@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import 'buy_token_screen.dart';
 
 class SubscriptionsTab extends StatefulWidget {
@@ -15,6 +18,7 @@ class SubscriptionsTab extends StatefulWidget {
 class _SubscriptionsTabState extends State<SubscriptionsTab> {
   List<Subscription> _subscriptions = [];
   bool _loading = true;
+  AppError? _error;
 
   @override
   void initState() {
@@ -23,13 +27,25 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
   }
 
   Future<void> _loadSubscriptions() async {
-    setState(() => _loading = true);
-    final subscriptions = await ApiService.getSubscriptions();
-    if (mounted) {
-      setState(() {
-        _subscriptions = subscriptions;
-        _loading = false;
-      });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final subscriptions = await ApiService.getSubscriptions();
+      if (mounted) {
+        setState(() {
+          _subscriptions = subscriptions;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException ? e.error : AppError.fromException(e);
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -38,6 +54,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('TV Subscriptions'),
         actions: [
@@ -51,7 +68,16 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
         onRefresh: _loadSubscriptions,
         child: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _subscriptions.isEmpty
+            : _error != null
+                ? ListView(
+                    children: [
+                      SizedBox(
+                        height: MediaQuery.of(context).size.height * 0.65,
+                        child: AppErrorView(error: _error!, onRetry: _loadSubscriptions),
+                      ),
+                    ],
+                  )
+                : _subscriptions.isEmpty
                 ? _buildEmptyState(isDark)
                 : ListView(
                     padding: const EdgeInsets.all(16),
@@ -59,12 +85,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       // Expiring Soon Section
                       ..._buildExpiringSection(isDark),
                       // All Subscriptions
-                      Text(
-                        'Your Subscriptions',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                      const FintechSectionLabel(title: 'Your Subscriptions'),
                       const SizedBox(height: 12),
                       ..._subscriptions
                           .map<Widget>((sub) => _buildSubscriptionCard(sub, isDark)),
@@ -84,35 +105,15 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     if (expiringSoon.isEmpty) return [];
 
     return [
-      Container(
-        padding: const EdgeInsets.all(16),
-        margin: const EdgeInsets.only(bottom: 20),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [AppColors.warning.withAlpha(51), AppColors.warning.withAlpha(26)],
-          ),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.warning.withAlpha(77)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: AppColors.warning),
-                SizedBox(width: 8),
-                Text(
-                  'Expiring Soon',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.warning,
-                    fontSize: 16,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            ...expiringSoon.map<Widget>((sub) => Padding(
+      Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: FintechBanner(
+          type: FintechBannerType.warning,
+          icon: Icons.warning_amber_rounded,
+          title: 'Expiring Soon',
+          message: '${expiringSoon.length} subscription(s) need renewal',
+          child: Column(
+            children: expiringSoon.map<Widget>((sub) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -126,10 +127,7 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                       ),
                       Text(
                         sub.accountNumber,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
                   ),
@@ -139,8 +137,8 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
                   ),
                 ],
               ),
-            )),
-          ],
+            )).toList(),
+          ),
         ),
       ),
     ];
@@ -148,40 +146,15 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
 
   Widget _buildEmptyState(bool isDark) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.cardDark : AppColors.cardLight,
-              borderRadius: BorderRadius.circular(50),
-            ),
-            child: Icon(
-              Icons.tv_off_outlined,
-              size: 64,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            'No subscriptions yet',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Add your DStv or GOtv subscription',
-            style: TextStyle(
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: _showAddSubscription,
-            icon: const Icon(Icons.add),
-            label: const Text('Add Subscription'),
-          ),
-        ],
+      child: FintechEmptyState(
+        icon: Icons.tv_off_outlined,
+        title: 'No subscriptions yet',
+        subtitle: 'Add your DStv or GOtv subscription',
+        action: ElevatedButton.icon(
+          onPressed: _showAddSubscription,
+          icon: const Icon(Icons.add),
+          label: const Text('Add Subscription'),
+        ),
       ),
     );
   }
@@ -190,165 +163,117 @@ class _SubscriptionsTabState extends State<SubscriptionsTab> {
     final isExpired = sub.expiresAt != null && sub.expiresAt!.isBefore(DateTime.now());
     final daysLeft = sub.expiresAt?.difference(DateTime.now()).inDays;
 
-    Color statusColor;
     String statusText;
-    IconData statusIcon;
 
     if (isExpired) {
-      statusColor = AppColors.error;
       statusText = 'Expired';
-      statusIcon = Icons.error_outline;
     } else if (daysLeft != null && daysLeft <= 3) {
-      statusColor = AppColors.error;
       statusText = '$daysLeft days left';
-      statusIcon = Icons.warning_amber_rounded;
     } else if (daysLeft != null && daysLeft <= 7) {
-      statusColor = AppColors.warning;
       statusText = '$daysLeft days left';
-      statusIcon = Icons.schedule;
     } else {
-      statusColor = AppColors.success;
       statusText = 'Active';
-      statusIcon = Icons.check_circle_outline;
     }
 
     final isDstv = sub.providerCode.toLowerCase().contains('dstv');
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.tv.withAlpha(26),
-                    borderRadius: BorderRadius.circular(14),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.tv.withAlpha(26),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: const Icon(
+                      Icons.tv,
+                      color: AppColors.tv,
+                      size: 28,
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.tv,
-                    color: AppColors.tv,
-                    size: 28,
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isDstv ? 'DStv' : 'GOtv',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                      Text(
-                        sub.packageName ?? 'Standard Package',
-                        style: TextStyle(
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: statusColor.withAlpha(26),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(statusIcon, size: 16, color: statusColor),
-                      const SizedBox(width: 4),
-                      Text(
-                        statusText,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Divider(
-            height: 1,
-            color: isDark ? AppColors.borderDark : AppColors.borderLight,
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Smart Card',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        sub.accountNumber,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontFamily: 'monospace',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (sub.expiresAt != null)
+                  const SizedBox(width: 16),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Expires',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                          ),
+                          isDstv ? 'DStv' : 'GOtv',
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        const SizedBox(height: 4),
                         Text(
-                          DateFormat('MMM d, yyyy').format(sub.expiresAt!),
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          sub.packageName ?? 'Standard Package',
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
                     ),
                   ),
-                ElevatedButton(
-                  onPressed: () => _renewSubscription(sub),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isExpired ? AppColors.error : AppColors.primary,
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  ),
-                  child: Text(isExpired ? 'Reactivate' : 'Renew'),
-                ),
-              ],
+                  FintechStatusBadge(status: statusText),
+                ],
+              ),
             ),
-          ),
-        ],
+            Divider(
+              height: 1,
+              color: isDark ? AppColors.borderDark : AppColors.borderLight,
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Smart Card',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          sub.accountNumber,
+                          style: AppTypography.mono(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (sub.expiresAt != null)
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Expires',
+                            style: Theme.of(context).textTheme.labelSmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            DateFormat('MMM d, yyyy').format(sub.expiresAt!),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ElevatedButton(
+                    onPressed: () => _renewSubscription(sub),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: isExpired ? AppColors.error : AppColors.primary,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    ),
+                    child: Text(isExpired ? 'Reactivate' : 'Renew'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -398,8 +323,6 @@ class _AddSubscriptionSheet extends StatefulWidget {
 }
 
 class _AddSubscriptionSheetState extends State<_AddSubscriptionSheet> {
-  Provider? _selectedProvider;
-
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -448,29 +371,20 @@ class _AddSubscriptionSheetState extends State<_AddSubscriptionSheet> {
   }
 
   Widget _buildProviderOption(Provider provider, bool isDark) {
-    final isSelected = _selectedProvider?.code == provider.code;
-
-    return GestureDetector(
-      onTap: () {
-        Navigator.pop(context);
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => BuyTokenScreen(provider: provider),
-          ),
-        );
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary.withAlpha(26) : (isDark ? AppColors.cardDark : AppColors.cardLight),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : (isDark ? AppColors.borderDark : AppColors.borderLight),
-            width: isSelected ? 2 : 1,
-          ),
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        onTap: () {
+          Navigator.pop(context);
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => BuyTokenScreen(provider: provider),
+            ),
+          );
+        },
+        accentColor: AppColors.tv,
+        interactive: true,
         child: Row(
           children: [
             Container(
@@ -485,10 +399,7 @@ class _AddSubscriptionSheetState extends State<_AddSubscriptionSheet> {
             Expanded(
               child: Text(
                 provider.name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
-                ),
+                style: Theme.of(context).textTheme.titleMedium,
               ),
             ),
             Icon(

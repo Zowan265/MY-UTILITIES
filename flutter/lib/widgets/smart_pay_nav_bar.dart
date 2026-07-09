@@ -1,115 +1,178 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
+import '../constants/accent_palettes.dart';
 import '../utils/theme.dart';
 
-/// Floating pill-style bottom navigation shared by iOS and Android.
+/// Floating pill nav with center Pay FAB — matches SmartPay redesign prototype.
 class SmartPayNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
+  final VoidCallback onPayTap;
 
   const SmartPayNavBar({
     super.key,
     required this.currentIndex,
     required this.onTap,
+    required this.onPayTap,
   });
 
-  static const _items = [
-    _NavItem(icon: Icons.home_outlined, label: 'Home'),
-    _NavItem(icon: Icons.grid_view_outlined, label: 'Services', hasDot: true),
-    _NavItem(icon: Icons.receipt_long_outlined, label: 'History'),
-    _NavItem(icon: Icons.smart_toy_outlined, label: 'Smart'),
-    _NavItem(icon: Icons.account_circle_outlined, label: 'Profile'),
+  static const _leftItems = [
+    _NavItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: 'Home', index: 0),
+    _NavItem(icon: Icons.grid_view_outlined, activeIcon: Icons.grid_view, label: 'Pay', index: 1),
+  ];
+
+  static const _rightItems = [
+    _NavItem(icon: Icons.insights_outlined, activeIcon: Icons.insights, label: 'Insights', index: 2),
+    _NavItem(
+      icon: Icons.account_circle_outlined,
+      activeIcon: Icons.account_circle,
+      label: 'Profile',
+      index: 3,
+    ),
   ];
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bottomInset = MediaQuery.of(context).padding.bottom;
-
-    final activeColor = isDark ? AppColors.primaryLight : AppColors.primary;
-    final surface = isDark ? AppColors.surfaceDark : Colors.white;
-    final pillBg = activeColor.withValues(alpha: isDark ? 0.18 : 0.12);
+    final brand = context.brandAccent;
+    final activeColor = brand.main;
     final inactiveColor =
         isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight;
 
     return Container(
-      margin: EdgeInsets.fromLTRB(16, 0, 16, bottomInset > 0 ? bottomInset : 24),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-      decoration: BoxDecoration(
-        color: surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.08)
-              : Colors.black.withValues(alpha: 0.08),
-          width: 0.5,
+      margin: EdgeInsets.fromLTRB(16, 0, 16, bottomInset > 0 ? bottomInset : 20),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.xl),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? AppColors.surfaceDark.withValues(alpha: 0.88)
+                  : Colors.white.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(AppRadius.xl),
+              border: Border.all(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.black.withValues(alpha: 0.06),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                for (final item in _leftItems)
+                  Expanded(child: _NavSlot(item: item, active: currentIndex == item.index, activeColor: activeColor, inactiveColor: inactiveColor, onTap: () => onTap(item.index))),
+                _CenterPayFab(onTap: onPayTap, brand: brand),
+                for (final item in _rightItems)
+                  Expanded(child: _NavSlot(item: item, active: currentIndex == item.index, activeColor: activeColor, inactiveColor: inactiveColor, onTap: () => onTap(item.index))),
+              ],
+            ),
+          ),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.06),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+      ),
+    );
+  }
+}
+
+class _CenterPayFab extends StatelessWidget {
+  const _CenterPayFab({required this.onTap, required this.brand});
+
+  final VoidCallback onTap;
+  final AccentPalette brand;
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.translate(
+      offset: const Offset(0, -14),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: brand.gradient,
+              ),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: brand.main.withValues(alpha: 0.45),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.bolt, color: Colors.white, size: 28),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavSlot extends StatelessWidget {
+  const _NavSlot({
+    required this.item,
+    required this.active,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.onTap,
+  });
+
+  final _NavItem item;
+  final bool active;
+  final Color activeColor;
+  final Color inactiveColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            width: 40,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: active ? activeColor.withValues(alpha: 0.12) : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              active ? item.activeIcon : item.icon,
+              size: 20,
+              color: active ? activeColor : inactiveColor,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            item.label,
+            style: AppTypography.jakarta(
+              fontSize: 10,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? activeColor : inactiveColor,
+            ),
           ),
         ],
-      ),
-      child: Row(
-        children: List.generate(_items.length, (i) {
-          final item = _items[i];
-          final active = i == currentIndex;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () => onTap(i),
-              behavior: HitTestBehavior.opaque,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOut,
-                        width: 36,
-                        height: 28,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: active ? pillBg : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          item.icon,
-                          size: 20,
-                          color: active ? activeColor : inactiveColor,
-                        ),
-                      ),
-                      if (item.hasDot)
-                        Positioned(
-                          top: -1,
-                          right: -2,
-                          child: Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: activeColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.label,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                      color: active ? activeColor : inactiveColor,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
       ),
     );
   }
@@ -117,7 +180,13 @@ class SmartPayNavBar extends StatelessWidget {
 
 class _NavItem {
   final IconData icon;
+  final IconData activeIcon;
   final String label;
-  final bool hasDot;
-  const _NavItem({required this.icon, required this.label, this.hasDot = false});
+  final int index;
+  const _NavItem({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+    required this.index,
+  });
 }

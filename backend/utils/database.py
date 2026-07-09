@@ -10,9 +10,11 @@ if DB_BACKEND == "supabase":
 
     _store = SupabaseDocumentStore(SUPABASE_DB_CONNECTION_STRING or "")
     db = MongoLikeDB(_store)
+    client = None
 else:
     # Legacy MongoDB backend (dev / fallback)
     from motor.motor_asyncio import AsyncIOMotorClient
 
     _client = AsyncIOMotorClient(MONGO_URL)
     db = _client[DB_NAME]
+    client = _client

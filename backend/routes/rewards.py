@@ -21,8 +21,7 @@ from utils.database import db
 router = APIRouter(prefix="/rewards", tags=["Rewards"])
 
 # JWT Config
-JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
-JWT_ALGORITHM = "HS256"
+from utils.config import JWT_SECRET, JWT_ALGORITHM
 
 # Rewards Configuration
 POINTS_PER_100_MWK = 2  # 2% rewards = 2 points per K1

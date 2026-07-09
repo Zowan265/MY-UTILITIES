@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 
 class HistoryTab extends StatefulWidget {
   const HistoryTab({super.key});
@@ -14,6 +17,7 @@ class HistoryTab extends StatefulWidget {
 class _HistoryTabState extends State<HistoryTab> {
   List<Transaction> _transactions = [];
   bool _loading = true;
+  AppError? _error;
   String _statusFilter = 'all';
   String _providerFilter = 'all';
   String _searchQuery = '';
@@ -43,19 +47,31 @@ class _HistoryTabState extends State<HistoryTab> {
   }
 
   Future<void> _loadTransactions() async {
-    setState(() => _loading = true);
-    
-    final transactions = await ApiService.getTransactionsFiltered(
-      search: _searchQuery.isNotEmpty ? _searchQuery : null,
-      status: _statusFilter != 'all' ? _statusFilter : null,
-      providerCode: _providerFilter != 'all' ? _providerFilter : null,
-    );
-    
-    if (mounted) {
-      setState(() {
-        _transactions = transactions;
-        _loading = false;
-      });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final transactions = await ApiService.getTransactionsFiltered(
+        search: _searchQuery.isNotEmpty ? _searchQuery : null,
+        status: _statusFilter != 'all' ? _statusFilter : null,
+        providerCode: _providerFilter != 'all' ? _providerFilter : null,
+      );
+
+      if (mounted) {
+        setState(() {
+          _transactions = transactions;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException ? e.error : AppError.fromException(e);
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -232,7 +248,16 @@ class _HistoryTabState extends State<HistoryTab> {
               color: AppColors.primary,
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : _transactions.isEmpty
+                  : _error != null
+                      ? ListView(
+                          children: [
+                            SizedBox(
+                              height: MediaQuery.of(context).size.height * 0.6,
+                              child: AppErrorView(error: _error!, onRetry: _loadTransactions),
+                            ),
+                          ],
+                        )
+                      : _transactions.isEmpty
                       ? _buildEmptyState(isDark, hasActiveFilters)
                       : ListView.builder(
                           padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
@@ -252,42 +277,19 @@ class _HistoryTabState extends State<HistoryTab> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              hasFilters ? Icons.search_off : Icons.receipt_long_outlined,
-              size: 80,
-              color: Colors.grey[400],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              hasFilters ? 'No matching transactions' : 'No transactions yet',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: isDark ? Colors.white70 : Colors.grey[700],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              hasFilters
-                  ? 'Try adjusting your search or filters'
-                  : 'Your transaction history will appear here',
-              style: TextStyle(
-                color: Colors.grey[500],
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (hasFilters) ...[
-              const SizedBox(height: 16),
-              TextButton.icon(
-                onPressed: _clearFilters,
-                icon: const Icon(Icons.clear_all),
-                label: const Text('Clear Filters'),
-              ),
-            ],
-          ],
+        child: FintechEmptyState(
+          icon: hasFilters ? Icons.search_off : Icons.receipt_long_outlined,
+          title: hasFilters ? 'No matching transactions' : 'No transactions yet',
+          subtitle: hasFilters
+              ? 'Try adjusting your search or filters'
+              : 'Your transaction history will appear here',
+          action: hasFilters
+              ? TextButton.icon(
+                  onPressed: _clearFilters,
+                  icon: const Icon(Icons.clear_all),
+                  label: const Text('Clear Filters'),
+                )
+              : null,
         ),
       ),
     );
@@ -297,107 +299,55 @@ class _HistoryTabState extends State<HistoryTab> {
     final dateFormat = DateFormat('MMM d, yyyy • h:mm a');
     final providerIcon = _getProviderIcon(transaction.providerCode);
     final providerColor = _getProviderColor(transaction.providerCode);
-    final statusColor = _getStatusColor(transaction.status);
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => _showTransactionDetails(transaction, isDark),
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        onTap: () => _showTransactionDetails(transaction, isDark),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: providerColor.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(providerIcon, color: providerColor, size: 24),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    transaction.providerCode,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 15),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    transaction.accountNumber,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    dateFormat.format(transaction.createdAt),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                // Provider Icon
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: providerColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(providerIcon, color: providerColor, size: 24),
+                FintechMoneyText(
+                  amount: NumberFormat('#,###').format(transaction.amount),
+                  fontSize: 16,
                 ),
-                
-                const SizedBox(width: 12),
-                
-                // Details
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        transaction.providerCode,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        transaction.accountNumber,
-                        style: TextStyle(
-                          color: Colors.grey[600],
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        dateFormat.format(transaction.createdAt),
-                        style: TextStyle(
-                          color: Colors.grey[500],
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                
-                // Amount & Status
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'MWK ${NumberFormat('#,###').format(transaction.amount)}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        transaction.status.toUpperCase(),
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                const SizedBox(height: 4),
+                FintechStatusBadge(status: transaction.status),
               ],
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -410,7 +360,7 @@ class _HistoryTabState extends State<HistoryTab> {
       backgroundColor: Colors.transparent,
       builder: (context) => Container(
         decoration: BoxDecoration(
-          color: isDark ? AppColors.surfaceDark : Colors.white,
+          color: isDark ? AppColors.cardDark : AppColors.cardLight,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
         ),
         child: DraggableScrollableSheet(
@@ -430,7 +380,7 @@ class _HistoryTabState extends State<HistoryTab> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: Colors.grey[400],
+                      color: isDark ? AppColors.borderDark : AppColors.borderLight,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -467,53 +417,30 @@ class _HistoryTabState extends State<HistoryTab> {
                           ),
                           Text(
                             transaction.accountNumber,
-                            style: TextStyle(color: Colors.grey[600]),
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: _getStatusColor(transaction.status).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        transaction.status.toUpperCase(),
-                        style: TextStyle(
-                          color: _getStatusColor(transaction.status),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
+                    FintechStatusBadge(status: transaction.status),
                   ],
                 ),
                 
                 const SizedBox(height: 24),
                 
-                // Amount
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.backgroundDark : Colors.grey[50],
-                    borderRadius: BorderRadius.circular(16),
-                  ),
+                FintechCard(
+                  accentColor: AppColors.primary,
                   child: Column(
                     children: [
-                      const Text(
-                        'Amount',
-                        style: TextStyle(color: Colors.grey),
+                      Text(
+                        'AMOUNT',
+                        style: Theme.of(context).textTheme.labelSmall,
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        'MWK ${NumberFormat('#,###').format(transaction.amount)}',
-                        style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.primary,
-                        ),
+                      FintechMoneyText(
+                        amount: NumberFormat('#,###').format(transaction.amount),
+                        fontSize: 32,
+                        color: AppColors.primary,
                       ),
                     ],
                   ),
@@ -568,7 +495,7 @@ class _HistoryTabState extends State<HistoryTab> {
             width: 100,
             child: Text(
               label,
-              style: TextStyle(color: Colors.grey[600]),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
           Expanded(
@@ -576,7 +503,7 @@ class _HistoryTabState extends State<HistoryTab> {
                 ? Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isDark ? AppColors.backgroundDark : Colors.grey[100],
+                      color: isDark ? AppColors.inputDark : AppColors.inputLight,
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: SelectableText(
@@ -606,25 +533,12 @@ class _HistoryTabState extends State<HistoryTab> {
   }
 
   Color _getProviderColor(String providerCode) {
-    if (providerCode.contains('ESCOM')) return Colors.yellow[700]!;
-    if (providerCode.contains('WATER') || providerCode.contains('WB')) return Colors.blue;
-    if (providerCode.contains('DSTV')) return Colors.purple;
-    if (providerCode.contains('GOTV')) return Colors.green;
-    return AppColors.primary;
-  }
-
-  Color _getStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'completed':
-      case 'success':
-        return Colors.green;
-      case 'pending':
-        return Colors.orange;
-      case 'failed':
-        return Colors.red;
-      default:
-        return Colors.grey;
+    if (providerCode.contains('ESCOM')) return AppColors.electricity;
+    if (providerCode.contains('WATER') || providerCode.contains('WB')) return AppColors.water;
+    if (providerCode.contains('DSTV') || providerCode.contains('GOTV') || providerCode.contains('TV')) {
+      return AppColors.tv;
     }
+    return AppColors.primary;
   }
 
   @override

@@ -1,12 +1,16 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL } from '../config';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
-  Plus, TrendingUp, Loader2, ChevronDown
+  Plus, TrendingUp, Loader2, ChevronDown, Activity, Camera
 } from "lucide-react";
+
+const LIVE_POLL_MS = 30000;
 
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
@@ -50,17 +54,45 @@ function computeStatistics(historyData, period) {
   return { total_units_consumed, average_daily_usage, reading_count };
 }
 
+// Decay the server-side projection locally so the balance visibly ticks
+// between polls: projected - usage_per_hour * hours since the projection.
+function tickedBalance(meter, nowMs) {
+  const base = meter?.projected_balance_units ?? meter?.balance_units;
+  if (base == null) return null;
+  const projectedAt = meter?.projection_at ? Date.parse(meter.projection_at) : nowMs;
+  const hours = Math.max((nowMs - projectedAt) / 3600000, 0);
+  return Math.max(base - (meter?.usage_per_hour || 0) * hours, 0);
+}
+
+function formatDepletion(meter) {
+  if (meter?.projected_days_remaining == null) return null;
+  const days = meter.projected_days_remaining;
+  if (days < 1) return "less than a day left";
+  if (days < 2) return "~1 day left";
+  return `~${Math.round(days)} days left`;
+}
+
 export default function RealTimeMonitoringPage() {
   const [dashboard, setDashboard] = useState(null);
   const [providers, setProviders] = useState([]);
   const [savedAccounts, setSavedAccounts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectingMeter, setSelectingMeter] = useState(false);
   const [selectedMeter, setSelectedMeter] = useState(null);
   const [meterHistory, setMeterHistory] = useState(null);
   const [historyPeriod, setHistoryPeriod] = useState("week");
   const [showAddAlert, setShowAddAlert] = useState(false);
   const [alertForm, setAlertForm] = useState({ alert_type: "low_balance", threshold: 50 });
+  const [liveSummary, setLiveSummary] = useState(null);
+  const [nowMs, setNowMs] = useState(Date.now());
+  const liveMetersRef = useRef(new Map());
+  const seenAlertIdsRef = useRef(new Set());
+  const fileInputRef = useRef(null);
+  const [scanning, setScanning] = useState(false);
+  const [ocrResult, setOcrResult] = useState(null);
+  const [ocrForm, setOcrForm] = useState({ current_reading: "", balance_units: "" });
+  const [confirmingReading, setConfirmingReading] = useState(false);
 
   const meterOptions = useMemo(
     () => buildMeterOptions(savedAccounts, providers, dashboard?.meters),
@@ -73,8 +105,62 @@ export default function RealTimeMonitoringPage() {
 
   useEffect(() => { fetchInitialData(); }, []);
 
+  useEffect(() => {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+  }, []);
+
+  // Live loop: poll the projection endpoint, and tick the display each second
+  useEffect(() => {
+    const poll = setInterval(() => {
+      fetchLiveMeters();
+      fetchMeterAlerts();
+    }, LIVE_POLL_MS);
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    fetchLiveMeters();
+    fetchMeterAlerts();
+    return () => { clearInterval(poll); clearInterval(tick); };
+  }, []);
+
+  const fetchMeterAlerts = async () => {
+    try {
+      const response = await api.get("/notifications", { params: { unread_only: true, limit: 10 } });
+      const items = response.data?.notifications || [];
+      for (const item of items) {
+        if (item.type !== "meter_alert" || seenAlertIdsRef.current.has(item.id)) continue;
+        seenAlertIdsRef.current.add(item.id);
+        toast.warning(item.message, { description: item.title });
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification(item.title, { body: item.message, tag: item.id });
+        }
+      }
+    } catch (error) {
+      console.error("Meter alert poll failed:", error);
+    }
+  };
+
+  const fetchLiveMeters = async () => {
+    try {
+      const response = await api.get("/monitoring/meters/live");
+      const meters = response.data?.meters || [];
+      const map = new Map(meters.map((m) => [meterKey(m.meter_number, m.provider_code), m]));
+      liveMetersRef.current = map;
+      setLiveSummary(response.data?.summary || null);
+      setSelectedMeter((current) => {
+        if (!current) return current;
+        const fresh = map.get(meterKey(current.meter_number, current.provider_code));
+        return fresh ? { ...current, ...fresh } : current;
+      });
+    } catch (error) {
+      // Keep showing the last projection; next poll will retry
+      console.error("Live meter poll failed:", error);
+    }
+  };
+
   const fetchInitialData = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [dashboardRes, accountsRes, providersRes] = await Promise.all([
         api.get("/monitoring/dashboard"),
@@ -84,9 +170,9 @@ export default function RealTimeMonitoringPage() {
       setDashboard(dashboardRes.data);
       setSavedAccounts(accountsRes.data || []);
       setProviders(providersRes.data || []);
-    } catch (error) {
-      console.error("Failed to load monitoring data:", error);
-      toast.error("Failed to load monitoring");
+    } catch (err) {
+      console.error("Failed to load monitoring data:", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -108,9 +194,10 @@ export default function RealTimeMonitoringPage() {
         ...response.data,
         statistics: computeStatistics(response.data, period),
       });
-    } catch (error) {
-      console.error("Failed to load meter history:", error);
+    } catch (err) {
+      console.error("Failed to load meter history:", err);
       setMeterHistory(null);
+      toast.error(`Could not load usage history: ${classifyError(err).message}`);
     }
   };
 
@@ -144,9 +231,9 @@ export default function RealTimeMonitoringPage() {
 
       setSelectedMeter(meter);
       await fetchMeterHistory(meter);
-    } catch (error) {
-      console.error("Failed to select meter:", error);
-      toast.error("Could not start monitoring this meter");
+    } catch (err) {
+      console.error("Failed to select meter:", err);
+      toast.error(`Could not start monitoring this meter: ${classifyError(err).message}`);
     } finally {
       setSelectingMeter(false);
     }
@@ -165,8 +252,64 @@ export default function RealTimeMonitoringPage() {
       toast.success("Alert created successfully");
       setShowAddAlert(false);
       await fetchDashboard();
-    } catch (error) {
-      toast.error("Failed to create alert");
+    } catch (err) {
+      toast.error(classifyError(err).message);
+    }
+  };
+
+  const handleScanPhoto = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !selectedMeter) return;
+
+    setScanning(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("provider_code", selectedMeter.provider_code);
+      const response = await api.post(
+        `/monitoring/meters/${selectedMeter.meter_number}/ocr`,
+        form,
+        { headers: { "Content-Type": "multipart/form-data" } }
+      );
+      const detected = response.data?.detected || {};
+      setOcrResult(response.data);
+      setOcrForm({
+        current_reading: detected.current_reading != null ? String(detected.current_reading) : "",
+        balance_units: detected.balance_units != null ? String(detected.balance_units) : "",
+      });
+    } catch (err) {
+      toast.error(classifyError(err).message || "Could not read meter photo");
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const confirmOcrReading = async () => {
+    if (!selectedMeter) return;
+    const currentReading = parseFloat(ocrForm.current_reading);
+    if (Number.isNaN(currentReading)) {
+      toast.error("Enter a valid meter reading");
+      return;
+    }
+    const balanceUnits = ocrForm.balance_units ? parseFloat(ocrForm.balance_units) : null;
+
+    setConfirmingReading(true);
+    try {
+      await api.post(`/monitoring/meters/${selectedMeter.meter_number}/reading/confirm`, {
+        provider_code: selectedMeter.provider_code,
+        current_reading: currentReading,
+        balance_units: Number.isNaN(balanceUnits) ? null : balanceUnits,
+      });
+      toast.success("Meter reading saved");
+      setOcrResult(null);
+      await fetchLiveMeters();
+      await fetchDashboard();
+      await fetchMeterHistory(selectedMeter);
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to save reading");
+    } finally {
+      setConfirmingReading(false);
     }
   };
 
@@ -178,11 +321,24 @@ export default function RealTimeMonitoringPage() {
     );
   }
 
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchInitialData} />;
+  }
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6" data-testid="monitoring-dashboard">
-      <div>
-        <h1 className="text-2xl font-bold">Real-Time Monitoring</h1>
-        <p className="text-muted-foreground">Choose a meter to track usage, balance, and alerts</p>
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Real-Time Monitoring</h1>
+          <p className="text-muted-foreground">Choose a meter to track usage, balance, and alerts</p>
+        </div>
+        <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 text-xs font-medium">
+          <span className="relative flex h-2 w-2">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+          </span>
+          LIVE
+        </span>
       </div>
 
       {/* Meter selector */}
@@ -240,7 +396,9 @@ export default function RealTimeMonitoringPage() {
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Total Balance (units)</p>
-              <p className="text-xl font-bold">{(dashboard?.summary?.total_balance_units || 0).toLocaleString()}</p>
+              <p className="text-xl font-bold">
+                {((liveSummary?.total_balance_units ?? dashboard?.summary?.total_balance_units) || 0).toLocaleString()}
+              </p>
             </div>
           </div>
         </div>
@@ -284,9 +442,37 @@ export default function RealTimeMonitoringPage() {
                   <p className="text-sm text-muted-foreground">{selectedMeter.provider_code}</p>
                 </div>
                 <div className="ml-auto text-right text-sm">
-                  <p className="text-muted-foreground">Balance</p>
-                  <p className="font-medium">{(selectedMeter.balance_units ?? 0).toFixed(1)} units</p>
+                  <p className="text-muted-foreground flex items-center justify-end gap-1">
+                    <Activity className="w-3 h-3 text-emerald-500" /> Live balance
+                  </p>
+                  <p className="font-semibold text-base tabular-nums">
+                    {(tickedBalance(selectedMeter, nowMs) ?? 0).toFixed(2)} units
+                  </p>
+                  {formatDepletion(selectedMeter) && (
+                    <p className="text-xs text-muted-foreground">{formatDepletion(selectedMeter)}</p>
+                  )}
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 mb-4 pb-4 border-b border-border/40">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={handleScanPhoto}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={scanning}
+                  className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 disabled:opacity-50"
+                >
+                  {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
+                  {scanning ? "Scanning…" : "Scan meter photo"}
+                </button>
+                <p className="text-xs text-muted-foreground">Snap the display to update readings via OCR</p>
               </div>
 
               <div className="flex justify-between items-center mb-4">
@@ -377,6 +563,48 @@ export default function RealTimeMonitoringPage() {
               <div className="flex gap-2 mt-6">
                 <button onClick={() => setShowAddAlert(false)} className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
                 <button onClick={createAlert} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all">Create Alert</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+        {ocrResult && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-2">Confirm meter reading</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                Review detected values before saving. Method: {ocrResult.detected?.method || "ocr"}
+              </p>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium mb-1">Cumulative reading (kWh)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={ocrForm.current_reading}
+                    onChange={(e) => setOcrForm({ ...ocrForm, current_reading: e.target.value })}
+                    className="w-full p-2 bg-background border border-border/50 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium mb-1">Prepaid balance (units)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={ocrForm.balance_units}
+                    onChange={(e) => setOcrForm({ ...ocrForm, balance_units: e.target.value })}
+                    className="w-full p-2 bg-background border border-border/50 rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setOcrResult(null)} className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
+                <button
+                  onClick={confirmOcrReading}
+                  disabled={confirmingReading}
+                  className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all disabled:opacity-50"
+                >
+                  {confirmingReading ? "Saving…" : "Save reading"}
+                </button>
               </div>
             </motion.div>
           </motion.div>

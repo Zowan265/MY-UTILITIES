@@ -413,8 +413,12 @@ For local development:
 
 ## Test Credentials
 
-- **Admin**: Phone `0984664723`, PIN `7575`
-- **Test User**: Phone `0888123456`, PIN `1234`
+- Real account credentials are never documented. Test credentials come from
+  environment variables and are never committed to the repo.
+- **Offline demo (mock, debug builds only)**: supply credentials at build time via
+  `--dart-define=DEMO_ADMIN_PHONE=... --dart-define=DEMO_ADMIN_PIN=...`
+  (and the `DEMO_USER_*` equivalents). With no dart-defines set, the offline demo
+  login card is hidden and no PINs are embedded in the app.
 
 ---
 

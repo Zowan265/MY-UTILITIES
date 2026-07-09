@@ -3,7 +3,9 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
-import { 
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
+import {
   TrendingUp, TrendingDown, PieChart, BarChart3, Target, Lightbulb,
   RefreshCw, DollarSign, Calendar, ChevronRight, AlertCircle
 } from "lucide-react";
@@ -16,6 +18,7 @@ export default function InsightsPage() {
   const [tips, setTips] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [budgetCategory, setBudgetCategory] = useState("total");
   const [budgetLimit, setBudgetLimit] = useState("");
@@ -28,6 +31,8 @@ export default function InsightsPage() {
   }, []);
 
   const fetchData = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [dashRes, trendRes, predRes, tipsRes, budgetRes] = await Promise.all([
         axios.get(`${API_URL}/insights/dashboard`, { headers }),
@@ -41,8 +46,9 @@ export default function InsightsPage() {
       setPredictions(predRes.data);
       setTips(tipsRes.data);
       setBudgets(budgetRes.data);
-    } catch (error) {
-      console.error("Failed to load insights");
+    } catch (err) {
+      console.error("Failed to load insights", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -75,6 +81,10 @@ export default function InsightsPage() {
         <RefreshCw className="w-8 h-8 animate-spin text-emerald-500" />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchData} />;
   }
 
   const summary = dashboard?.summary || {};

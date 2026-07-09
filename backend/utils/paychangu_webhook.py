@@ -52,13 +52,18 @@ def parse_payment_status(payload: dict) -> tuple[str | None, str]:
     data = raw_data if isinstance(raw_data, dict) else {}
     nested_tx = data.get("transaction") if isinstance(data.get("transaction"), dict) else {}
 
+    # charge_id: mobile money direct charge webhooks (event_type api.charge.payment)
+    # — we set charge_id to our transaction reference when initiating.
     reference = (
         data.get("tx_ref")
         or nested_tx.get("tx_ref")
         or data.get("reference")
         or nested_tx.get("reference")
+        or data.get("charge_id")
+        or nested_tx.get("charge_id")
         or payload.get("tx_ref")
         or payload.get("reference")
+        or payload.get("charge_id")
     )
     status = (
         data.get("status")

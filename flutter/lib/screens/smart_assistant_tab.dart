@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 
 class SmartAssistantTab extends StatefulWidget {
   const SmartAssistantTab({super.key});
@@ -19,6 +22,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
   List<Map<String, dynamic>> _fraudAlerts = [];
   Map<String, dynamic> _securitySettings = {};
   bool _loading = true;
+  AppError? _error;
 
   @override
   void initState() {
@@ -34,30 +38,42 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
   }
 
   Future<void> _loadData() async {
-    setState(() => _loading = true);
-    
-    final results = await Future.wait([
-      ApiService.getAutoPayRules(),
-      ApiService.getInsightsDashboard(),
-      ApiService.getPaymentGroups(),
-      ApiService.getTrustedBeneficiaries(),
-      ApiService.getFraudAlerts(),
-      ApiService.getSecuritySettings(),
-    ]);
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
 
-    if (mounted) {
-      setState(() {
-        _autoPayRules = List<Map<String, dynamic>>.from(results[0] as List? ?? []);
-        _insights = results[1] as Map<String, dynamic>?;
-        _groups = List<Map<String, dynamic>>.from(results[2] as List? ?? []);
-        _beneficiaries = List<Map<String, dynamic>>.from(results[3] as List? ?? []);
-        _fraudAlerts = (results[4] as List? ?? [])
-            .where((a) => a['is_resolved'] != true && a['dismissed'] != true)
-            .toList()
-            .cast<Map<String, dynamic>>();
-        _securitySettings = results[5] as Map<String, dynamic>? ?? {};
-        _loading = false;
-      });
+    try {
+      final results = await Future.wait([
+        ApiService.getAutoPayRules(),
+        ApiService.getInsightsDashboard(),
+        ApiService.getPaymentGroups(),
+        ApiService.getTrustedBeneficiaries(),
+        ApiService.getFraudAlerts(),
+        ApiService.getSecuritySettings(),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _autoPayRules = List<Map<String, dynamic>>.from(results[0] as List? ?? []);
+          _insights = results[1] as Map<String, dynamic>?;
+          _groups = List<Map<String, dynamic>>.from(results[2] as List? ?? []);
+          _beneficiaries = List<Map<String, dynamic>>.from(results[3] as List? ?? []);
+          _fraudAlerts = (results[4] as List? ?? [])
+              .where((a) => a['is_resolved'] != true && a['dismissed'] != true)
+              .toList()
+              .cast<Map<String, dynamic>>();
+          _securitySettings = results[5] as Map<String, dynamic>? ?? {};
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e is ApiException ? e.error : AppError.fromException(e);
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -68,6 +84,14 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     if (_loading) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_error != null) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Smart Assistant')),
+        body: AppErrorView(error: _error!, onRetry: _loadData),
       );
     }
 
@@ -126,45 +150,20 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
         children: [
           // Fraud Alerts Banner
           if (_fraudAlerts.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.all(16),
-              margin: const EdgeInsets.only(bottom: 16),
-              decoration: BoxDecoration(
-                color: AppColors.error.withAlpha(26),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.error.withAlpha(77)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.warning_amber_rounded, color: AppColors.error),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${_fraudAlerts.length} Security Alert(s)',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.error,
-                          ),
-                        ),
-                        Text(
-                          _fraudAlerts.first['description'] ?? '',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                          ),
-                          maxLines: 2,
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: FintechBanner(
+                type: FintechBannerType.error,
+                icon: Icons.warning_amber_rounded,
+                title: '${_fraudAlerts.length} Security Alert(s)',
+                message: _fraudAlerts.first['description'] ?? '',
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
                     onPressed: () => _tabController.animateTo(2),
                     child: const Text('Review'),
                   ),
-                ],
+                ),
               ),
             ),
 
@@ -254,29 +253,10 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           const SizedBox(height: 12),
           
           if (_fraudAlerts.isEmpty)
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: AppColors.success.withAlpha(26),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Column(
-                children: [
-                  const Icon(Icons.check_circle, size: 48, color: AppColors.success),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'All Clear!',
-                    style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.success),
-                  ),
-                  Text(
-                    'No security issues detected',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                    ),
-                  ),
-                ],
-              ),
+            FintechEmptyState(
+              icon: Icons.check_circle,
+              title: 'All Clear!',
+              subtitle: 'No security issues detected',
             )
           else
             ..._fraudAlerts.map<Widget>((alert) => _buildFraudAlertCard(alert, isDark)),
@@ -389,19 +369,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(width: 8),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
+        Expanded(child: FintechSectionLabel(title: title)),
         if (onAdd != null)
           IconButton(
             icon: const Icon(Icons.add_circle_outline),
@@ -413,51 +381,18 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
   }
 
   Widget _buildEmptyState(String title, String subtitle, IconData icon) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.all(32),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        children: [
-          Icon(
-            icon,
-            size: 48,
-            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-          ),
-        ],
-      ),
+    return FintechEmptyState(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
     );
   }
 
   Widget _buildAutoPayRuleCard(Map<String, dynamic> rule, bool isDark) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        child: Row(
         children: [
           Container(
             width: 12,
@@ -497,6 +432,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -528,33 +464,26 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
   }
 
   Widget _buildStatCard(String label, String value, Color color, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
+    final isMoney = value.startsWith('MWK');
+    return FintechCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              color: color,
-            ),
-          ),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-            ),
-          ),
+          isMoney
+              ? FintechMoneyText(
+                  amount: value.replaceFirst('MWK ', ''),
+                  fontSize: 20,
+                  color: color,
+                )
+              : Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: color,
+                  ),
+                ),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
         ],
       ),
     );
@@ -562,59 +491,28 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
 
   Widget _buildTipCard(dynamic tip, bool isDark) {
     final type = tip['type'] ?? 'info';
-    final color = type == 'warning' ? AppColors.warning : type == 'success' ? AppColors.success : AppColors.error;
+    final bannerType = switch (type) {
+      'warning' => FintechBannerType.warning,
+      'success' => FintechBannerType.success,
+      _ => FintechBannerType.info,
+    };
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withAlpha(26),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            type == 'success' ? Icons.trending_down : Icons.warning_amber_rounded,
-            color: color,
-            size: 20,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tip['title'] ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
-                ),
-                Text(
-                  tip['description'] ?? '',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechBanner(
+        type: bannerType,
+        icon: type == 'success' ? Icons.trending_down : Icons.warning_amber_rounded,
+        title: tip['title'] ?? '',
+        message: tip['description'] ?? '',
       ),
     );
   }
 
   Widget _buildGroupCard(Map<String, dynamic> group, bool isDark) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -624,17 +522,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
                 group['name'] ?? 'Group',
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withAlpha(26),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Text(
-                  'Active',
-                  style: TextStyle(fontSize: 10, color: AppColors.success),
-                ),
-              ),
+                const FintechStatusBadge(status: 'Active'),
             ],
           ),
           const SizedBox(height: 4),
@@ -677,6 +565,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -732,18 +621,14 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
         color = AppColors.warning;
         break;
       default:
-        color = Colors.yellow.shade700;
+        color = AppColors.electricity;
     }
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: color.withAlpha(26),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withAlpha(77)),
-      ),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        accentColor: color,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -776,19 +661,12 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           ),
         ],
       ),
+    ),
     );
   }
 
   Widget _buildSecuritySettingsCard(bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
+    return FintechCard(
       child: Column(
         children: [
           _buildSettingRow(
@@ -839,15 +717,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
   }
 
   Widget _buildQuickStatsCard(Map<String, dynamic> summary, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
+    return FintechCard(
       child: Column(
         children: [
           _buildSettingRow('Total Spent (All Time)', 'MWK ${NumberFormat('#,###').format(summary['total_spent_all_time'] ?? 0)}', isDark),
@@ -862,17 +732,10 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
 
   Widget _buildProviderStatCard(String provider, dynamic data, bool isDark) {
     final isElectricity = provider.toLowerCase().contains('escom');
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.cardDark : AppColors.cardLight,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
-      ),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        child: Row(
         children: [
           Container(
             padding: const EdgeInsets.all(10),
@@ -895,33 +758,28 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                'MWK ${NumberFormat('#,###').format(data['total'] ?? 0)}',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              FintechMoneyText(
+                amount: NumberFormat('#,###').format(data['total'] ?? 0),
+                fontSize: 14,
               ),
               Text(
                 '${data['count'] ?? 0} payments',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ],
           ),
         ],
       ),
+    ),
     );
   }
 
   Widget _buildLowBalanceMeterCard(dynamic meter, bool isDark) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.warning.withAlpha(26),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        accentColor: AppColors.warning,
+        child: Row(
         children: [
           Expanded(
             child: Column(
@@ -962,6 +820,7 @@ class _SmartAssistantTabState extends State<SmartAssistantTab> with SingleTicker
           ),
         ],
       ),
+    ),
     );
   }
 

@@ -17,14 +17,6 @@ These HTML files can be opened directly in your browser without any server.
 2. Double-click `index.html` to open in your browser
 3. Click "Login" or "Get Started" to navigate between pages
 
-## Demo Credentials
-
-For the login page, use these demo credentials:
-- **Phone:** 0984664723
-- **PIN:** 7575
-
-(Click on the demo box to auto-fill credentials)
-
 ## Notes
 
 - These are **static demonstration pages** for viewing the UI offline

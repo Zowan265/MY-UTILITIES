@@ -3,9 +3,11 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../services/app_unlock_service.dart';
+import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
-import '../widgets/ios_components.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import 'app_unlock_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
@@ -24,6 +26,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   Map<String, dynamic>? _analytics;
   List<Map<String, dynamic>> _users = [];
   List<Map<String, dynamic>> _transactions = [];
+  Map<String, dynamic>? _earnings;
+  bool _earningsLoading = false;
   Map<String, dynamic>? _stuckPayments;
   Map<String, dynamic>? _settlements;
   String _settlementFilter = 'not_settled';
@@ -47,17 +51,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _tabController = TabController(length: 6, vsync: this);
     _tabController.addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
   void _onTabChanged() {
     if (!_tabController.indexIsChanging) return;
-    if (_tabController.index == 3 && _stuckPayments == null) {
+    if (_tabController.index == 1 && _earnings == null) {
+      _loadEarnings();
+    }
+    if (_tabController.index == 4 && _stuckPayments == null) {
       _loadStuck();
     }
-    if (_tabController.index == 4 && _settlements == null) {
+    if (_tabController.index == 5 && _settlements == null) {
       _loadSettlements();
     }
   }
@@ -106,6 +113,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     });
   }
 
+  Future<void> _loadEarnings() async {
+    setState(() => _earningsLoading = true);
+    final data = await ApiService.getAdminEarnings(limit: 100);
+    if (!mounted) return;
+    setState(() {
+      _earnings = data.containsKey('error') ? null : data;
+      _earningsLoading = false;
+    });
+  }
+
   Future<void> _loadStuck() async {
     setState(() => _stuckLoading = true);
     final data = await ApiService.getStuckPayments();
@@ -130,14 +147,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
 
   Future<void> _loadAll() async {
     await _loadCore();
-    if (_tabController.index == 3) await _loadStuck();
-    if (_tabController.index == 4) await _loadSettlements();
+    if (_tabController.index == 1) await _loadEarnings();
+    if (_tabController.index == 4) await _loadStuck();
+    if (_tabController.index == 5) await _loadSettlements();
   }
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: AppColors.error),
     );
+  }
+
+  void _showApiError(Map<String, dynamic> result, String fallback) {
+    _showError(AppError.fromApiResult(result['error']?.toString(), fallback: fallback).message);
   }
 
   void _showSuccess(String msg) {
@@ -179,7 +201,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       );
       await _loadAll();
     } else {
-      _showError(res['error']?.toString() ?? 'Failed to update user');
+      _showApiError(res, 'Failed to update user');
     }
   }
 
@@ -192,7 +214,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _showSuccess('Token: ${res['token'] ?? 'generated'}');
       await _loadAll();
     } else {
-      _showError(res['error']?.toString() ?? 'Failed to complete');
+      _showApiError(res, 'Failed to complete');
     }
   }
 
@@ -216,7 +238,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _showSuccess('Completed ${res['completed_count'] ?? 0} transaction(s)');
       await _loadAll();
     } else {
-      _showError(res['error']?.toString() ?? 'Failed');
+      _showApiError(res, 'Failed');
     }
   }
 
@@ -230,7 +252,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       await _loadStuck();
       await _loadCore();
     } else {
-      _showError(res['error']?.toString() ?? 'Retry failed');
+      _showApiError(res, 'Retry failed');
     }
   }
 
@@ -243,14 +265,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _showSuccess('Token synced');
       await _loadStuck();
     } else {
-      _showError(res['error']?.toString() ?? 'Sync failed');
+      _showApiError(res, 'Sync failed');
     }
   }
 
   Future<void> _closeStuckRefunded(String txId) async {
     final confirmed = await _confirm(
-      'Close as refunded?',
-      'Mark this payment as refunded and close the stuck case.',
+      'Refund to customer wallet?',
+      'Credit the customer wallet and close this stuck payment. No token will be issued.',
     );
     if (confirmed != true) return;
     setState(() => _actionLoading = true);
@@ -261,7 +283,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _showSuccess('Closed as refunded');
       await _loadStuck();
     } else {
-      _showError(res['error']?.toString() ?? 'Failed');
+      _showApiError(res, 'Failed');
     }
   }
 
@@ -274,7 +296,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       _showSuccess('Charges synced from PayChangu');
       await _loadSettlements();
     } else {
-      _showError(res['error']?.toString() ?? 'Sync failed');
+      _showApiError(res, 'Sync failed');
     }
   }
 
@@ -305,7 +327,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       await _loadSettlements();
       await _loadCore();
     } else {
-      _showError(res['error']?.toString() ?? 'Failed');
+      _showApiError(res, 'Failed');
     }
   }
 
@@ -335,6 +357,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           tabAlignment: TabAlignment.start,
           tabs: [
             const Tab(text: 'Overview'),
+            const Tab(text: 'Earnings'),
             const Tab(text: 'Users'),
             const Tab(text: 'Txns'),
             Tab(
@@ -369,6 +392,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                   controller: _tabController,
                   children: [
                     _buildOverview(isDark),
+                    _buildEarnings(isDark),
                     _buildUsers(isDark),
                     _buildTransactions(isDark),
                     _buildStuck(isDark),
@@ -379,30 +403,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
   }
 
   Widget _buildErrorState() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(_error!, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            if (_error!.toLowerCase().contains('locked'))
-              ElevatedButton(
-                onPressed: () async {
-                  final unlocked = await AppNavigation.push<bool>(
-                    context,
-                    const AppUnlockScreen(),
-                  );
-                  if (unlocked == true && mounted) await _loadAll();
-                },
-                child: const Text('Unlock admin access'),
-              ),
-            const SizedBox(height: 8),
-            OutlinedButton(onPressed: _loadAll, child: const Text('Retry')),
-          ],
-        ),
-      ),
+    final err = AppError.fromApiResult(_error, fallback: 'Could not load admin data.');
+    final isLocked = _error!.toLowerCase().contains('locked');
+    return AppErrorView(
+      error: err,
+      onRetry: isLocked
+          ? () async {
+              final unlocked = await AppNavigation.push<bool>(
+                context,
+                const AppUnlockScreen(),
+              );
+              if (unlocked == true && mounted) await _loadAll();
+            }
+          : _loadAll,
+      retryLabel: isLocked ? 'Unlock Admin Access' : 'Try Again',
+      secondaryActionLabel: isLocked ? 'Retry' : null,
+      onSecondaryAction: isLocked ? _loadAll : null,
     );
   }
 
@@ -420,44 +436,50 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           if (_stuckCount > 0)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: IosAlertBanner(
-                message:
-                    '$_stuckCount paid — token not issued. Open Stuck tab.',
+              child: FintechBanner(
+                type: FintechBannerType.warning,
                 icon: Icons.warning_amber_rounded,
-                color: AppColors.warning,
-                actionLabel: 'Open',
-                onTap: () => _tabController.animateTo(3),
+                message: '$_stuckCount paid — token not issued. Open Stuck tab.',
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => _tabController.animateTo(4),
+                    child: const Text('Open'),
+                  ),
+                ),
               ),
             ),
           if (_notSettledCount > 0)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
-              child: IosAlertBanner(
-                message:
-                    '$_notSettledCount awaiting bank settlement. Reconcile.',
+              child: FintechBanner(
+                type: FintechBannerType.info,
                 icon: Icons.account_balance_outlined,
-                color: AppColors.info,
-                actionLabel: 'Open',
-                onTap: () => _tabController.animateTo(4),
+                message: '$_notSettledCount awaiting bank settlement. Reconcile.',
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => _tabController.animateTo(5),
+                    child: const Text('Open'),
+                  ),
+                ),
               ),
             ),
           Row(
             children: [
               Expanded(
-                child: IosStatTile(
+                child: FintechMetricTile(
                   label: 'Users',
                   value: '${users['total'] ?? 0}',
-                  subtitle: '${users['admins'] ?? 0} admins',
                   icon: Icons.people,
                   color: AppColors.primary,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: IosStatTile(
+                child: FintechMetricTile(
                   label: 'Transactions',
                   value: '${tx['total'] ?? 0}',
-                  subtitle: '${tx['pending'] ?? 0} pending',
                   icon: Icons.receipt_long,
                   color: AppColors.info,
                 ),
@@ -465,12 +487,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             ],
           ),
           const SizedBox(height: 12),
-          IosStatTile(
+          FintechMetricTile(
             label: 'Revenue',
-            value: _currency.format(totalRev),
-            subtitle: '${tx['successful'] ?? 0} successful',
+            value: totalRev.toStringAsFixed(0),
             icon: Icons.payments,
             color: AppColors.success,
+            isMoney: true,
           ),
           const SizedBox(height: 20),
           SizedBox(
@@ -487,7 +509,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             ),
           ),
           const SizedBox(height: 20),
-          const IosSectionHeader(title: 'Recent transactions'),
+          const FintechSectionLabel(title: 'Recent transactions'),
           const SizedBox(height: 8),
           ...(_analytics?['recent_transactions'] as List<dynamic>? ?? [])
               .take(5)
@@ -503,6 +525,101 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     );
   }
 
+  Widget _buildEarnings(bool isDark) {
+    final summary =
+        _earnings?['summary']?['successful_only'] as Map<String, dynamic>? ??
+            {};
+    final fees = (summary['platform_fees_mwk'] as num?)?.toDouble() ?? 0;
+    final volume = (summary['utility_volume_mwk'] as num?)?.toDouble() ?? 0;
+    final charged = (summary['total_charged_mwk'] as num?)?.toDouble() ?? 0;
+    final txRows = List<Map<String, dynamic>>.from(
+      _earnings?['transactions'] ?? [],
+    );
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        await _loadEarnings();
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_earningsLoading && _earnings == null)
+            const Center(child: CircularProgressIndicator())
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: FintechMetricTile(
+                    label: 'Platform fees',
+                    value: fees.toStringAsFixed(0),
+                    icon: Icons.payments_outlined,
+                    color: AppColors.success,
+                    isMoney: true,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FintechMetricTile(
+                    label: 'Utility volume',
+                    value: volume.toStringAsFixed(0),
+                    icon: Icons.receipt_long,
+                    color: AppColors.primary,
+                    isMoney: true,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            FintechMetricTile(
+              label: 'Total charged',
+              value: charged.toStringAsFixed(0),
+              icon: Icons.account_balance_wallet_outlined,
+              color: AppColors.info,
+              isMoney: true,
+            ),
+            const SizedBox(height: 20),
+            const FintechSectionLabel(title: 'All transactions'),
+            const SizedBox(height: 8),
+            if (txRows.isEmpty)
+              const FintechEmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'No transactions in this period',
+              )
+            else
+              ...txRows.map(
+                (tx) => Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: FintechCard(
+                    child: ListTile(
+                      title: Text(tx['provider_code']?.toString() ?? '—'),
+                      subtitle: Text(
+                        '${tx['reference'] ?? ''}\n'
+                        'Utility: ${_currency.format((tx['utility_amount_mwk'] as num?)?.toDouble() ?? 0)} • '
+                        'Fee: ${_currency.format((tx['platform_fee_mwk'] as num?)?.toDouble() ?? 0)}',
+                      ),
+                      isThreeLine: true,
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          FintechMoneyText(
+                            amount: ((tx['total_charged_mwk'] as num?)?.toDouble() ?? 0)
+                                .toStringAsFixed(0),
+                            fontSize: 14,
+                          ),
+                          FintechStatusBadge(status: tx['status']?.toString() ?? ''),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildUsers(bool isDark) {
     return RefreshIndicator(
       onRefresh: _loadAll,
@@ -512,9 +629,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
         itemBuilder: (context, index) {
           final u = _users[index];
           final isAdmin = u['is_admin'] == true;
-          return IosCard(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: Row(
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: FintechCard(
+              child: Row(
               children: [
                 CircleAvatar(
                   backgroundColor: isAdmin
@@ -553,7 +671,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
                 ),
               ],
             ),
-          );
+          ),
+        );
         },
       ),
     );
@@ -625,43 +744,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
             Row(
               children: [
                 Expanded(
-                  child: IosStatTile(
+                  child: FintechMetricTile(
                     label: 'Main wallet',
-                    value: _currency.format(
-                      (wallet['main_balance'] as num?)?.toDouble() ?? 0,
-                    ),
+                    value: ((wallet['main_balance'] as num?)?.toDouble() ?? 0)
+                        .toStringAsFixed(0),
                     icon: Icons.account_balance_wallet,
                     color: wallet['negative_main'] == true
                         ? AppColors.error
                         : AppColors.success,
+                    isMoney: true,
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: IosStatTile(
+                  child: FintechMetricTile(
                     label: 'Collection',
-                    value: _currency.format(
-                      (wallet['collection_balance'] as num?)?.toDouble() ?? 0,
-                    ),
+                    value: ((wallet['collection_balance'] as num?)?.toDouble() ?? 0)
+                        .toStringAsFixed(0),
                     icon: Icons.savings_outlined,
                     color: AppColors.info,
+                    isMoney: true,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
           ],
-          IosSectionHeader(
+          FintechSectionLabel(
             title: 'Stuck payments (${_stuckPayments?['count'] ?? txs.length})',
-            subtitle: 'Paid but token not issued — retry or sync',
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Paid but token not issued — retry or sync',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 8),
           if (txs.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(
-                child: Text('No stuck payments — all tokens issued.'),
-              ),
+            const FintechEmptyState(
+              icon: Icons.check_circle_outline,
+              title: 'No stuck payments',
+              subtitle: 'All tokens issued.',
             )
           else
             ...txs.map((t) => _stuckTile(t, isDark)),
@@ -674,27 +796,30 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     final id = t['id']?.toString() ?? '';
     final amount = (t['amount'] as num?)?.toDouble() ?? 0;
 
-    return IosCard(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  t['provider_code']?.toString() ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: FintechCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t['provider_code']?.toString() ?? '',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
-              IosStatusChip(
-                label: t['status']?.toString() ?? 'stuck',
-                color: AppColors.warning,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text('${t['account_number']} · ${_currency.format(amount)}'),
+                FintechStatusBadge(status: t['status']?.toString() ?? 'stuck'),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(child: Text('${t['account_number']}')),
+                FintechMoneyText(amount: amount.toStringAsFixed(0), fontSize: 14),
+              ],
+            ),
           if (t['reference'] != null)
             Text(t['reference'].toString(), style: const TextStyle(fontSize: 12)),
           const SizedBox(height: 10),
@@ -719,6 +844,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -738,33 +864,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const IosSectionHeader(
-            title: 'Bank settlement',
-            subtitle: 'Reconcile PayChangu charges with your bank',
+          const FintechSectionLabel(title: 'Bank settlement'),
+          const SizedBox(height: 4),
+          Text(
+            'Reconcile PayChangu charges with your bank',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
-                child: IosStatTile(
+                child: FintechMetricTile(
                   label: 'Not settled',
                   value: '${recon['not_settled_count'] ?? 0}',
-                  subtitle: _currency.format(
-                    (recon['not_settled_charged_mwk'] as num?)?.toDouble() ??
-                        0,
-                  ),
                   icon: Icons.pending_outlined,
                   color: AppColors.warning,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: IosStatTile(
+                child: FintechMetricTile(
                   label: 'Settled',
                   value: '${recon['settled_count'] ?? 0}',
-                  subtitle: _currency.format(
-                    (recon['settled_charged_mwk'] as num?)?.toDouble() ?? 0,
-                  ),
                   icon: Icons.check_circle_outline,
                   color: AppColors.success,
                 ),
@@ -825,37 +946,47 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
           ),
           const SizedBox(height: 16),
           if (txs.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: Text('No transactions for this filter.')),
+            const FintechEmptyState(
+              icon: Icons.receipt_long_outlined,
+              title: 'No transactions for this filter',
             )
           else
             ...txs.map((t) {
               final status = t['settlement_status']?.toString() ?? '';
-              Color c = AppColors.warning;
-              if (status == 'settled') c = AppColors.success;
-              if (status == 'settlement_failed') c = AppColors.error;
-              return IosCard(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            t['provider_code']?.toString() ?? '',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            '${t['reference'] ?? t['id']} · ${_currency.format((t['amount'] as num?)?.toDouble() ?? 0)}',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ],
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: FintechCard(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t['provider_code']?.toString() ?? '',
+                              style: const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${t['reference'] ?? t['id']} · ',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                                FintechMoneyText(
+                                  amount: ((t['amount'] as num?)?.toDouble() ?? 0)
+                                      .toStringAsFixed(0),
+                                  fontSize: 12,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    IosStatusChip(label: status, color: c),
-                  ],
+                      FintechStatusBadge(status: status),
+                    ],
+                  ),
                 ),
               );
             }),
@@ -873,44 +1004,30 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
     final amount = (t['amount'] as num?)?.toDouble() ?? 0;
     final isPending = status == 'pending';
 
-    Color statusColor;
-    switch (status) {
-      case 'success':
-        statusColor = AppColors.success;
-        break;
-      case 'failed':
-        statusColor = AppColors.error;
-        break;
-      default:
-        statusColor = AppColors.warning;
-    }
-
-    return IosCard(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  t['provider_code']?.toString() ?? '',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: FintechCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t['provider_code']?.toString() ?? '',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
-              IosStatusChip(label: status, color: statusColor),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${t['account_number']} · ${_currency.format(amount)}',
-            style: TextStyle(
-              fontSize: 13,
-              color: isDark
-                  ? AppColors.textSecondaryDark
-                  : AppColors.textSecondaryLight,
+                FintechStatusBadge(status: status),
+              ],
             ),
-          ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(child: Text('${t['account_number']}')),
+                FintechMoneyText(amount: amount.toStringAsFixed(0), fontSize: 14),
+              ],
+            ),
           if (t['token'] != null) ...[
             const SizedBox(height: 6),
             SelectableText(
@@ -938,7 +1055,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen>
               ),
             ),
           ],
-        ],
+          ],
+        ),
       ),
     );
   }

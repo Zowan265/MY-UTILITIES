@@ -3,7 +3,9 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
-import { 
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
+import {
   QrCode, Scan, Download, Share2, Copy, RefreshCw,
   ChevronRight, Zap, Check, X
 } from "lucide-react";
@@ -12,6 +14,7 @@ import {
 export default function QRCodePage() {
   const [myQRCodes, setMyQRCodes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showGenerate, setShowGenerate] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
   const [providerCode, setProviderCode] = useState("ESCOM");
@@ -30,11 +33,14 @@ export default function QRCodePage() {
   }, []);
 
   const fetchQRCodes = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const res = await axios.get(`${API_URL}/qr/my-codes`, { headers });
       setMyQRCodes(res.data);
-    } catch (error) {
-      console.error("Failed to load QR codes");
+    } catch (err) {
+      console.error("Failed to load QR codes", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -57,8 +63,8 @@ export default function QRCodePage() {
       setGeneratedQR(res.data);
       toast.success("QR Code generated!");
       fetchQRCodes();
-    } catch (error) {
-      toast.error(error.response?.data?.detail || "Failed to generate QR");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to generate QR");
     } finally {
       setProcessing(false);
     }
@@ -71,8 +77,8 @@ export default function QRCodePage() {
       }, { headers });
       setScannedData(res.data);
       toast.success("QR Code scanned!");
-    } catch (error) {
-      toast.error("Invalid QR code");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Invalid QR code");
     }
   };
 
@@ -97,6 +103,10 @@ export default function QRCodePage() {
         <RefreshCw className="w-8 h-8 animate-spin text-indigo-500" />
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchQRCodes} />;
   }
 
   return (

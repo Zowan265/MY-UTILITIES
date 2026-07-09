@@ -6,27 +6,34 @@ Digital Wallet Routes
 - Wallet transactions
 - Auto top-up settings
 """
-from fastapi import APIRouter, HTTPException, Depends
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
-from typing import Optional
-from datetime import datetime, timezone
+import logging
+import time
 import uuid
-import os
-from jose import jwt, JWTError
+from datetime import datetime, timezone
+from typing import Optional
+
+import httpx
+from fastapi import APIRouter, HTTPException, Depends, Query
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/wallet", tags=["Wallet"])
+logger = logging.getLogger(__name__)
 
 from utils.database import db
-
-# JWT Config
-JWT_SECRET = os.environ.get('JWT_SECRET', 'myutilities_secret_key_2024')
-JWT_ALGORITHM = "HS256"
-
+from utils.auth import get_current_user
+from utils.config import (
+    DEMO_MODE,
+    PAYCHANGU_SECRET_KEY,
+    PAYCHANGU_BASE_URL,
+    IS_PRODUCTION,
+    FRONTEND_URL,
+    BUSINESS_EMAIL,
+    SITE_DISPLAY_NAME,
+)
 from utils.fees import PLATFORM_FEE_PERCENT, calculate_platform_fee, calculate_total_with_fee
-from services.paychangu_service import fulfill_utility_purchase
+from services.paychangu_service import fulfill_utility_purchase, verify_payment_by_tx_ref
 
-security = HTTPBearer(auto_error=False)
+_PAID_STATUSES = {"success", "successful", "completed", "paid", "approved"}
 
 # Models
 class AddFundsRequest(BaseModel):
@@ -37,6 +44,10 @@ class WalletPayRequest(BaseModel):
     provider_code: str
     account_number: str
     amount: float
+    # In-app payment PIN (or a token from /security/transaction-pin/verify) —
+    # required whenever wallet funds are spent.
+    payment_pin: Optional[str] = None
+    pin_verification_token: Optional[str] = None
 
 class TransferRequest(BaseModel):
     recipient_phone: str
@@ -48,22 +59,6 @@ class AutoTopUpSettings(BaseModel):
     threshold: float = 1000
     amount: float = 5000
     payment_method: str = "paychangu"
-
-# Auth dependency
-async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    if not credentials:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    try:
-        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
-        user_id = payload.get("sub")
-        if not user_id:
-            raise HTTPException(status_code=401, detail="Invalid token")
-        user = await db.users.find_one({"id": user_id}, {"_id": 0})
-        if not user:
-            raise HTTPException(status_code=401, detail="User not found")
-        return user
-    except JWTError:
-        raise HTTPException(status_code=401, detail="Invalid token")
 
 # Helper functions
 async def get_or_create_wallet(user_id: str):
@@ -163,93 +158,346 @@ async def add_funds_to_wallet(
         "message": f"Pay MWK {total:,.0f} (includes {PLATFORM_FEE_PERCENT}% platform fee)"
     }
 
+
+async def _finalize_wallet_topup(txn_id: str, user_id: str) -> dict:
+    """Credit wallet after PayChangu payment is verified (idempotent)."""
+    txn = await db.wallet_topups.find_one({
+        "id": txn_id,
+        "user_id": user_id,
+    }, {"_id": 0})
+
+    if not txn:
+        raise HTTPException(status_code=404, detail="Top-up not found")
+
+    if txn.get("status") == "completed":
+        wallet = await get_or_create_wallet(user_id)
+        return {
+            "success": True,
+            "status": "completed",
+            "new_balance": wallet.get("balance", 0),
+            "amount": txn["amount"],
+            "reference": txn.get("reference"),
+            "message": "Top-up already completed",
+        }
+
+    if txn.get("status") != "pending":
+        raise HTTPException(status_code=400, detail="Top-up is not pending")
+
+    if not DEMO_MODE and PAYCHANGU_SECRET_KEY:
+        verification = await verify_payment_by_tx_ref(txn.get("reference", ""))
+        status = str(verification.get("paychangu_status", "")).lower()
+        if not verification.get("success") or status not in _PAID_STATUSES:
+            return {
+                "success": False,
+                "status": "pending",
+                "message": "Payment not confirmed yet. Complete payment and try again.",
+            }
+
+    claimed = await db.atomic_set_status("wallet_topups", txn_id, "pending", "completed")
+    if not claimed:
+        wallet = await get_or_create_wallet(user_id)
+        return {
+            "success": True,
+            "status": "completed",
+            "new_balance": wallet.get("balance", 0),
+            "amount": txn["amount"],
+            "reference": txn.get("reference"),
+            "message": "Top-up already processed",
+        }
+
+    await get_or_create_wallet(user_id)
+    new_balance = await db.atomic_balance_delta(
+        "wallets", user_id, float(txn["amount"])
+    )
+
+    await add_wallet_transaction(
+        user_id, "credit", txn["amount"],
+        f"Wallet top-up via {txn.get('payment_method', 'paychangu')}",
+        txn.get("reference"), txn.get("fee", 0),
+    )
+
+    return {
+        "success": True,
+        "status": "completed",
+        "new_balance": new_balance,
+        "amount": txn["amount"],
+        "reference": txn.get("reference"),
+        "message": f"Added MWK {txn['amount']:,.0f} to wallet.",
+    }
+
+
+@router.post("/add-funds/{txn_id}/initiate")
+async def initiate_wallet_topup_payment(
+    txn_id: str,
+    client: Optional[str] = Query(
+        None,
+        description="Set to app for Flutter/mobile (HTTPS app-return → myutilities:// deep link)",
+    ),
+    current_user: dict = Depends(get_current_user),
+):
+    """Create PayChangu checkout for a pending wallet top-up."""
+    txn = await db.wallet_topups.find_one({
+        "id": txn_id,
+        "user_id": current_user["id"],
+        "status": "pending",
+    }, {"_id": 0})
+
+    if not txn:
+        raise HTTPException(status_code=404, detail="Pending top-up not found")
+
+    if txn.get("payment_url"):
+        return {
+            "success": True,
+            "payment_url": txn["payment_url"],
+            "checkout_url": txn["payment_url"],
+            "reference": txn["reference"],
+            "transaction_id": txn_id,
+        }
+
+    if not PAYCHANGU_SECRET_KEY:
+        if IS_PRODUCTION:
+            raise HTTPException(status_code=503, detail="Payment provider is not configured.")
+        raise HTTPException(
+            status_code=503,
+            detail="PayChangu is not configured. Set PAYCHANGU_SECRET_KEY for live top-ups.",
+        )
+
+    if DEMO_MODE:
+        raise HTTPException(
+            status_code=503,
+            detail="Demo mode cannot open live PayChangu checkout. Set DEMO_MODE=false for real top-ups.",
+        )
+
+    from routes.transactions import _paychangu_browser_urls
+
+    pay_return, pay_cancel = _paychangu_browser_urls(txn["reference"], client=client)
+    charge_total = int(txn.get("total") or calculate_total_with_fee(txn["amount"]))
+    full_name = current_user.get("full_name") or "Customer"
+    name_parts = full_name.split()
+
+    payload = {
+        "amount": str(charge_total),
+        "currency": "MWK",
+        "email": current_user.get("email") or BUSINESS_EMAIL,
+        "first_name": name_parts[0] if name_parts else "Customer",
+        "last_name": name_parts[-1] if name_parts else "User",
+        "callback_url": pay_return,
+        "return_url": pay_cancel,
+        "tx_ref": txn["reference"],
+        "customization": {
+            "title": SITE_DISPLAY_NAME,
+            "description": f"SmartPay Wallet top-up — MWK {txn['amount']:,.0f}",
+        },
+        "meta": {
+            "wallet_topup_id": txn_id,
+            "user_id": current_user["id"],
+            "topup_amount_mwk": int(txn["amount"]),
+            "platform_fee_mwk": int(txn.get("fee") or calculate_platform_fee(txn["amount"])),
+            "total_charged_mwk": charge_total,
+            "type": "wallet_topup",
+        },
+    }
+
+    try:
+        call_started = time.perf_counter()
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.post(
+                f"{PAYCHANGU_BASE_URL}/payment",
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {PAYCHANGU_SECRET_KEY}",
+                    "Content-Type": "application/json",
+                    "Accept": "application/json",
+                },
+                timeout=30.0,
+            )
+        call_ms = (time.perf_counter() - call_started) * 1000
+        logger.info(
+            "PayChangu wallet top-up /payment call %.0fms (status %s) ref %s",
+            call_ms,
+            response.status_code,
+            txn["reference"],
+        )
+
+        if response.status_code not in (200, 201):
+            logger.error("PayChangu wallet top-up error: %s", response.text)
+            raise HTTPException(status_code=response.status_code, detail="Payment initiation failed")
+
+        data = response.json()
+        payment_url = (
+            data.get("data", {}).get("checkout_url")
+            or data.get("data", {}).get("link")
+            or data.get("link")
+        )
+        if not payment_url:
+            raise HTTPException(status_code=500, detail="No payment URL received")
+
+        await db.wallet_topups.update_one(
+            {"id": txn_id},
+            {"$set": {"payment_url": payment_url, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        )
+
+        return {
+            "success": True,
+            "payment_url": payment_url,
+            "checkout_url": payment_url,
+            "reference": txn["reference"],
+            "transaction_id": txn_id,
+            "total": charge_total,
+            "message": "Redirecting to PayChangu…",
+        }
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="Payment service timeout")
+    except httpx.RequestError as e:
+        logger.error("PayChangu wallet top-up request error: %s", e)
+        raise HTTPException(status_code=500, detail="Payment service unavailable")
+
+
+@router.get("/add-funds/{txn_id}/status")
+async def wallet_topup_status(
+    txn_id: str,
+    sync: bool = Query(False, description="Verify with PayChangu and credit wallet if paid"),
+    current_user: dict = Depends(get_current_user),
+):
+    """Poll wallet top-up status; optionally sync from PayChangu."""
+    txn = await db.wallet_topups.find_one({
+        "id": txn_id,
+        "user_id": current_user["id"],
+    }, {"_id": 0})
+
+    if not txn:
+        raise HTTPException(status_code=404, detail="Top-up not found")
+
+    if sync and txn.get("status") == "pending":
+        result = await _finalize_wallet_topup(txn_id, current_user["id"])
+        if result.get("success") and result.get("status") == "completed":
+            return result
+        txn = await db.wallet_topups.find_one({"id": txn_id, "user_id": current_user["id"]}, {"_id": 0}) or txn
+
+    return {
+        "success": True,
+        "status": txn.get("status", "pending"),
+        "transaction_id": txn_id,
+        "reference": txn.get("reference"),
+        "amount": txn.get("amount"),
+        "total": txn.get("total"),
+        "fee": txn.get("fee"),
+    }
+
+
+@router.get("/add-funds/status/ref/{reference}")
+async def wallet_topup_status_by_reference(
+    reference: str,
+    sync: bool = Query(True),
+    current_user: dict = Depends(get_current_user),
+):
+    """Sync wallet top-up by PayChangu reference (WAL…). Used after deep-link return."""
+    txn = await db.wallet_topups.find_one({
+        "reference": reference,
+        "user_id": current_user["id"],
+    }, {"_id": 0})
+
+    if not txn:
+        raise HTTPException(status_code=404, detail="Top-up not found")
+
+    if sync and txn.get("status") == "pending":
+        result = await _finalize_wallet_topup(txn["id"], current_user["id"])
+        return result
+
+    wallet = await get_or_create_wallet(current_user["id"])
+    return {
+        "success": txn.get("status") == "completed",
+        "status": txn.get("status", "pending"),
+        "transaction_id": txn["id"],
+        "reference": reference,
+        "amount": txn.get("amount"),
+        "new_balance": wallet.get("balance"),
+    }
+
+
+async def try_complete_wallet_topup_from_webhook(reference: str, paychangu_status: str) -> bool:
+    """Called from PayChangu webhook when reference is a wallet top-up (WAL…)."""
+    if not reference.startswith("WAL"):
+        return False
+    txn = await db.wallet_topups.find_one({"reference": reference, "status": "pending"}, {"_id": 0})
+    if not txn:
+        return False
+    if str(paychangu_status).lower() not in _PAID_STATUSES:
+        return False
+    await _finalize_wallet_topup(txn["id"], txn["user_id"])
+    return True
+
 @router.post("/add-funds/{txn_id}/complete")
 async def complete_wallet_topup(
     txn_id: str,
     current_user: dict = Depends(get_current_user)
 ):
-    """Complete wallet top-up after payment confirmation"""
-    txn = await db.wallet_topups.find_one({
-        "id": txn_id, 
-        "user_id": current_user["id"],
-        "status": "pending"
-    }, {"_id": 0})
-    
-    if not txn:
-        raise HTTPException(status_code=404, detail="Transaction not found or already completed")
-    
-    wallet = await get_or_create_wallet(current_user["id"])
-    new_balance = wallet["balance"] + txn["amount"]
-    
-    await db.wallets.update_one(
-        {"user_id": current_user["id"]},
-        {"$set": {
-            "balance": new_balance,
-            "updated_at": datetime.now(timezone.utc).isoformat()
-        }}
-    )
-    
-    await db.wallet_topups.update_one(
-        {"id": txn_id},
-        {"$set": {"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat()}}
-    )
-    
-    await add_wallet_transaction(
-        current_user["id"], "credit", txn["amount"],
-        f"Wallet top-up via {txn['payment_method']}",
-        txn["reference"], txn["fee"]
-    )
-    
-    return {
-        "success": True,
-        "new_balance": new_balance,
-        "message": f"Added MWK {txn['amount']:,.0f} to wallet."
-    }
+    """Complete wallet top-up after PayChangu payment is confirmed."""
+    result = await _finalize_wallet_topup(txn_id, current_user["id"])
+    if not result.get("success"):
+        raise HTTPException(status_code=402, detail=result.get("message", "Payment not confirmed"))
+    return result
 
 @router.post("/pay")
 async def pay_from_wallet(
     request: WalletPayRequest,
     current_user: dict = Depends(get_current_user)
 ):
-    """Pay for utility directly from wallet balance (issues real token via PayChangu bills/pay)."""
+    """Pay for utility directly from wallet balance (issues real token via PayChangu bills/pay).
+
+    Requires the in-app payment PIN: spending funded wallet balance is a
+    one-tap action, so the PIN is the second factor.
+    """
+    from routes.security import require_transaction_pin
+
+    await require_transaction_pin(
+        current_user["id"],
+        pin=request.payment_pin,
+        verification_token=request.pin_verification_token,
+    )
+
     wallet = await get_or_create_wallet(current_user["id"])
     
     fee = calculate_platform_fee(request.amount)
     total = calculate_total_with_fee(request.amount)
-    
-    if wallet["balance"] < total:
-        raise HTTPException(
-            status_code=400, 
-            detail=f"Insufficient balance. Need MWK {total:,.0f} (includes {PLATFORM_FEE_PERCENT}% fee), have MWK {wallet['balance']:,.0f}"
-        )
-    
+
     txn_id = str(uuid.uuid4())
     reference = f"WP{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:8].upper()}"
 
-    fulfillment = await fulfill_utility_purchase(
-        provider_code=request.provider_code,
-        account_number=request.account_number,
-        amount=request.amount,
-        reference=reference,
-        customer_name=current_user.get("full_name"),
+    # Reserve funds atomically BEFORE issuing the token. The DB only debits when
+    # the balance stays non-negative, so concurrent requests cannot double-spend.
+    new_balance = await db.atomic_balance_delta(
+        "wallets", current_user["id"], -total, require_non_negative=True
     )
+    if new_balance is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Insufficient balance. Need MWK {total:,.0f} (includes {PLATFORM_FEE_PERCENT}% fee), have MWK {wallet['balance']:,.0f}"
+        )
+
+    try:
+        fulfillment = await fulfill_utility_purchase(
+            provider_code=request.provider_code,
+            account_number=request.account_number,
+            amount=request.amount,
+            reference=reference,
+            customer_name=current_user.get("full_name"),
+        )
+    except Exception:
+        # Refund the reserved amount if the provider call blows up.
+        await db.atomic_balance_delta("wallets", current_user["id"], total)
+        raise
+
     if not fulfillment.get("success") or not fulfillment.get("token"):
+        # Provider did not issue a token — refund the reservation.
+        await db.atomic_balance_delta("wallets", current_user["id"], total)
         raise HTTPException(
             status_code=502,
             detail=fulfillment.get("message", "Could not issue utility token from provider"),
         )
 
     token = fulfillment["token"]
-    new_balance = wallet["balance"] - total
-    
-    await db.wallets.update_one(
-        {"user_id": current_user["id"]},
-        {"$set": {
-            "balance": new_balance,
-            "updated_at": datetime.now(timezone.utc).isoformat()
-        }}
-    )
-    
+
     transaction = {
         "id": txn_id,
         "user_id": current_user["id"],
@@ -327,25 +575,21 @@ async def transfer_to_user(
     total = calculate_total_with_fee(request.amount)
     
     sender_wallet = await get_or_create_wallet(current_user["id"])
-    if sender_wallet["balance"] < total:
+
+    # Atomic debit that only applies while the balance stays non-negative.
+    sender_balance = await db.atomic_balance_delta(
+        "wallets", current_user["id"], -total, require_non_negative=True
+    )
+    if sender_balance is None:
         raise HTTPException(
             status_code=400, 
             detail=f"Insufficient balance. Need MWK {total:,.0f}, have MWK {sender_wallet['balance']:,.0f}"
         )
-    
-    # Deduct from sender
-    await db.wallets.update_one(
-        {"user_id": current_user["id"]},
-        {"$inc": {"balance": -total}, "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}}
-    )
-    
+
     # Add to recipient (they receive the full amount, no fee deducted)
     await get_or_create_wallet(recipient["id"])
-    await db.wallets.update_one(
-        {"user_id": recipient["id"]},
-        {"$inc": {"balance": request.amount}, "$set": {"updated_at": datetime.now(timezone.utc).isoformat()}}
-    )
-    
+    await db.atomic_balance_delta("wallets", recipient["id"], float(request.amount))
+
     reference = f"TRF{datetime.now().strftime('%Y%m%d%H%M%S')}{str(uuid.uuid4())[:6].upper()}"
     
     await add_wallet_transaction(
@@ -379,7 +623,7 @@ async def transfer_to_user(
         "fee_percent": PLATFORM_FEE_PERCENT,
         "total": total,
         "recipient": recipient["full_name"],
-        "new_balance": sender_wallet["balance"] - total,
+        "new_balance": sender_balance,
         "reference": reference
     }
 

@@ -152,3 +152,13 @@ export async function fetchSettlementHistory(token, { limit = 30 } = {}) {
   });
   return response.data;
 }
+
+export async function fetchAdminEarnings(token, { days = 90, limit = 100, skip = 0, status } = {}) {
+  const params = { days, limit, skip };
+  if (status) params.status = status;
+  const response = await axios.get(`${API_URL}/admin/earnings`, {
+    params,
+    headers: getAdminApiHeaders(token),
+  });
+  return response.data;
+}

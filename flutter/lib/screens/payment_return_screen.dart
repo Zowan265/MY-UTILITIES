@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../services/payment_deep_link_service.dart';
+import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 import 'main_screen.dart';
 
 /// Shown when PayChangu redirects back via myutilities:// deep link.
@@ -24,8 +27,11 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
   String? _customerName;
   String? _errorDetail;
   String? _txId;
+  double? _walletBalance;
   Timer? _pollTimer;
   int _attempts = 0;
+
+  bool get _isWalletTopUp => widget.params.txRef?.startsWith('WAL') == true;
 
   @override
   void initState() {
@@ -58,7 +64,9 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
 
     Map<String, dynamic> data;
     final txRef = widget.params.txRef;
-    if (txRef != null && txRef.isNotEmpty) {
+    if (_isWalletTopUp && txRef != null && txRef.isNotEmpty) {
+      data = await ApiService.syncWalletTopUpByReference(txRef);
+    } else if (txRef != null && txRef.isNotEmpty) {
       data = await ApiService.syncPaymentByReference(txRef);
     } else if (_txId != null) {
       data = await ApiService.syncPaymentByTransactionId(_txId!);
@@ -74,6 +82,23 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
           _phase = 'error';
           _errorDetail = data['error'].toString();
         });
+      }
+      return;
+    }
+
+    if (_isWalletTopUp) {
+      final status = data['status']?.toString();
+      if (status == 'completed' || data['success'] == true) {
+        _pollTimer?.cancel();
+        setState(() {
+          _phase = 'wallet_success';
+          _walletBalance = (data['new_balance'] as num?)?.toDouble();
+        });
+      } else if (status == 'failed' || status == 'expired') {
+        _pollTimer?.cancel();
+        setState(() => _phase = 'failed');
+      } else if (!silent) {
+        setState(() => _phase = status == 'pending' ? 'pending' : 'checking');
       }
       return;
     }
@@ -155,7 +180,7 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return FintechFlowScaffold(
       appBar: AppBar(
         title: const Text('Payment'),
         automaticallyImplyLeading: _phase != 'checking',
@@ -181,26 +206,15 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
           ],
         );
       case 'processing':
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            const Text(
-              'Issuing your token…',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Payment confirmed. Utility token delivery in progress.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: () => _sync(),
-              child: const Text('Refresh'),
-            ),
-          ],
+        return FintechBanner(
+          type: FintechBannerType.warning,
+          icon: Icons.hourglass_top,
+          title: 'Issuing your token…',
+          message: 'Payment confirmed. Utility token delivery in progress.',
+          child: OutlinedButton(
+            onPressed: () => _sync(),
+            child: const Text('Refresh'),
+          ),
         );
       case 'success':
         return Column(
@@ -208,9 +222,12 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
           children: [
             const Icon(Icons.check_circle, color: AppColors.success, size: 72),
             const SizedBox(height: 16),
-            const Text(
+            Text(
               'Payment Successful!',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              style: AppTypography.jakarta(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             if (_customerName != null) ...[
               const SizedBox(height: 8),
@@ -218,33 +235,14 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
             ],
             if (_token != null) ...[
               const SizedBox(height: 24),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withAlpha(26),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.success.withAlpha(80)),
-                ),
-                child: SelectableText(
-                  _token!,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    fontFamily: 'monospace',
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () {
+              FintechTokenDisplay(
+                token: _token!,
+                onCopy: () {
                   Clipboard.setData(ClipboardData(text: _token!));
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(content: Text('Token copied!')),
                   );
                 },
-                icon: const Icon(Icons.copy),
-                label: const Text('Copy token'),
               ),
             ],
             const SizedBox(height: 16),
@@ -259,63 +257,73 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
             ),
           ],
         );
-      case 'fulfillment_failed':
+      case 'wallet_success':
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.warning_amber, color: AppColors.warning, size: 64),
+            const Icon(Icons.account_balance_wallet, color: AppColors.success, size: 72),
             const SizedBox(height: 16),
-            const Text(
-              'Token not issued yet',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            Text(
+              'Wallet Topped Up',
+              style: AppTypography.jakarta(fontSize: 22, fontWeight: FontWeight.w700),
             ),
-            if (_errorDetail != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(_errorDetail!, textAlign: TextAlign.center),
+            if (_walletBalance != null) ...[
+              const SizedBox(height: 12),
+              Text('New balance', style: Theme.of(context).textTheme.bodySmall),
+              FintechMoneyText(amount: _walletBalance!.toStringAsFixed(0), fontSize: 24),
+            ],
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () {
+                  AppNavigation.popToRootAndPush(context, const MainScreen());
+                },
+                child: const Text('Go to Home'),
               ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: _retryFulfillment,
-              child: const Text('Retry token delivery'),
             ),
           ],
+        );
+      case 'fulfillment_failed':
+        return FintechBanner(
+          type: FintechBannerType.warning,
+          icon: Icons.warning_amber,
+          title: 'Token not issued yet',
+          message: _errorDetail ?? 'Token delivery is still in progress.',
+          child: ElevatedButton(
+            onPressed: _retryFulfillment,
+            child: const Text('Retry token delivery'),
+          ),
         );
       case 'pending':
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.hourglass_top, color: AppColors.warning, size: 56),
-            const SizedBox(height: 16),
-            const Text('Payment still pending'),
-            const SizedBox(height: 16),
-            ElevatedButton(onPressed: () => _sync(), child: const Text('Check again')),
-          ],
+        return FintechBanner(
+          type: FintechBannerType.warning,
+          icon: Icons.hourglass_top,
+          title: 'Payment still pending',
+          message: 'We are waiting for payment confirmation.',
+          child: ElevatedButton(
+            onPressed: () => _sync(),
+            child: const Text('Check again'),
+          ),
         );
       case 'failed':
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.cancel, color: AppColors.error, size: 64),
-            const SizedBox(height: 16),
-            const Text('Payment failed or cancelled'),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
+        return FintechBanner(
+          type: FintechBannerType.error,
+          icon: Icons.cancel,
+          title: 'Payment failed or cancelled',
+          message: 'The payment could not be completed.',
+          child: ElevatedButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
         );
       default:
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, color: AppColors.error, size: 56),
-            const SizedBox(height: 12),
-            Text(_errorDetail ?? 'Could not confirm payment'),
-            const SizedBox(height: 16),
-            ElevatedButton(onPressed: () => _sync(), child: const Text('Retry')),
-          ],
+        final err = AppError.fromApiResult(_errorDetail, fallback: 'Could not confirm your payment.');
+        return AppErrorView(
+          error: err,
+          onRetry: err.isRetryable ? () => _sync() : null,
+          secondaryActionLabel: 'Close',
+          onSecondaryAction: () => Navigator.pop(context),
         );
     }
   }

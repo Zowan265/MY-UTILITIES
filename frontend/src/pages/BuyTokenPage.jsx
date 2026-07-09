@@ -4,8 +4,10 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
+import { ErrorState, ErrorBanner } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
-  Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy
+  Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy, Smartphone, Landmark
 } from "lucide-react";
 
 const api = axios.create({ baseURL: API_URL });
@@ -15,7 +17,9 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-const PAYMENT_TIMEOUT_SECONDS = 120;
+// Full payment window: confirm screen → PayChangu checkout → return (min 5 minutes,
+// keep in sync with backend PAYMENT_TIMEOUT_MINUTES)
+const PAYMENT_TIMEOUT_SECONDS = 300;
 
 function validatedCustomerName(validation) {
   if (!validation) return null;
@@ -41,7 +45,35 @@ function validatedCustomerName(validation) {
 function holderLabel(provider) {
   if (provider?.type === "electricity") return "Meter holder";
   if (provider?.type === "water") return "Account holder";
+  if (provider?.type === "tax" || provider?.code === "MRA") return "Taxpayer";
   return "Account holder";
+}
+
+function isTaxProvider(provider) {
+  return provider?.type === "tax" || provider?.code === "MRA";
+}
+
+function flowCopy(provider) {
+  if (isTaxProvider(provider)) {
+    return {
+      progress: ["Provider", "Details", "Pay", "Done"],
+      continueBtn: "Validate & continue",
+      validatingBtn: "Validating reference...",
+      confirmTitle: "Confirm payment",
+      verifiedTitle: "Payment reference verified (PayChangu)",
+      amountHint: "Enter the exact duty/tax amount from your MRA PRN",
+      referencePlaceholder: "Enter your duty payment reference (PRN)",
+    };
+  }
+  return {
+    progress: ["Provider", "Details", "Confirm", "Done"],
+    continueBtn: "Continue",
+    validatingBtn: "Validating Account...",
+    confirmTitle: "Confirm Purchase",
+    verifiedTitle: "Account verified (PayChangu)",
+    amountHint: null,
+    referencePlaceholder: null,
+  };
 }
 
 const CountdownTimer = ({ seconds, onExpire, label }) => {
@@ -70,6 +102,8 @@ export default function BuyTokenPage() {
   const [savedAccounts, setSavedAccounts] = useState([]);
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [submitError, setSubmitError] = useState(null);
   const [processing, setProcessing] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
@@ -82,13 +116,30 @@ export default function BuyTokenPage() {
     customer_name: null,
   });
   const [transaction, setTransaction] = useState(null);
+  // Mobile money direct charge (instant, in-app) vs hosted checkout redirect
+  const [paymentMethod, setPaymentMethod] = useState("momo");
+  const [momoNumber, setMomoNumber] = useState("");
+  const [bankDetails, setBankDetails] = useState(null);
+  const [awaitingApproval, setAwaitingApproval] = useState(false);
+  const [awaitingBankTransfer, setAwaitingBankTransfer] = useState(false);
+  const pollCancelled = React.useRef(false);
   const navigate = useNavigate();
+
+  useEffect(() => () => { pollCancelled.current = true; }, []);
+
+  useEffect(() => {
+    if (selectedProvider?.type === "tax" || selectedProvider?.code === "MRA") {
+      setPaymentMethod("bank");
+    }
+  }, [selectedProvider]);
 
   const billerMapping = { "ESCOM": "escom", "LWB": "llwb", "BWB": "blwb", "NRWB": "nrwb", "MRA": "mra", "MASM": "masm" };
 
   useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const [providersRes, accountsRes] = await Promise.all([api.get("/providers"), api.get("/accounts")]);
       setProviders(providersRes.data);
@@ -100,7 +151,9 @@ export default function BuyTokenPage() {
         if (provider) { setSelectedProvider(provider); setStep(2); }
       }
     } catch (error) {
-      toast.error("Failed to load data");
+      const classified = classifyError(error);
+      setLoadError(classified);
+      toast.error(classified.message);
     } finally {
       setLoading(false);
     }
@@ -145,23 +198,29 @@ export default function BuyTokenPage() {
       );
       return response.data;
     } catch (error) {
-      return { success: false, message: error.response?.data?.detail || "Validation failed" };
+      return { success: false, message: classifyError(error).message || "Validation failed" };
     }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!formData.account_number || !formData.amount) { toast.error("Please fill all required fields"); return; }
     if (selectedProvider?.type === "tv" && !formData.package) { toast.error("Please select a package"); return; }
     const billerId = billerMapping[selectedProvider.code];
+    const taxFlow = isTaxProvider(selectedProvider);
     if (billerId && selectedProvider.type !== "tv") {
+      if (taxFlow && (!formData.amount || parseFloat(formData.amount) <= 0)) {
+        toast.error("Amount is required to validate MRA duty payments");
+        return;
+      }
       setValidating(true);
       const validation = await validateAccount();
       setValidating(false);
       if (!validation.skipped) {
         setValidationResult(validation);
         if (!validation.success && !validation.valid) {
-          toast.error(validation.message || "Account validation failed");
+          setSubmitError({ kind: 'validation', message: validation.message || 'We could not verify that account/meter number.' });
           return;
         }
         const holderName = validatedCustomerName(validation);
@@ -171,43 +230,134 @@ export default function BuyTokenPage() {
         if (validation.validation_degraded) {
           toast.warning(validation.message || "PayChangu validation timed out — you can still continue.");
         } else if (validation.valid && holderName) {
-          toast.success(`Account verified: ${holderName}`);
+          toast.success(taxFlow ? `Reference verified: ${holderName}` : `Account verified: ${holderName}`);
         } else if (validation.valid) {
-          toast.success("Account verified with PayChangu");
+          toast.success(taxFlow ? "Payment reference verified with PayChangu" : "Account verified with PayChangu");
         }
       }
     }
     setStep(3);
   };
 
-  const handleConfirmPayment = async () => {
-    setProcessing(true);
-    try {
-      const holderName =
-        formData.customer_name || validatedCustomerName(validationResult);
-      const txRes = await api.post("/transactions", {
-        provider_code: selectedProvider.code,
-        account_number: formData.account_number,
-        amount: parseFloat(formData.amount),
-        location: formData.location,
-        package_name: formData.package?.name || null,
-        ...(holderName ? { customer_name: holderName } : {}),
-      });
-      const payRes = await api.post(`/payments/initiate?transaction_id=${txRes.data.id}`);
-      if (payRes.data.payment_url) {
-        if (txRes.data.reference) {
-          sessionStorage.setItem("pending_payment_ref", txRes.data.reference);
+  const createTransaction = async () => {
+    const holderName =
+      formData.customer_name || validatedCustomerName(validationResult);
+    const txRes = await api.post("/transactions", {
+      provider_code: selectedProvider.code,
+      account_number: formData.account_number,
+      amount: parseFloat(formData.amount),
+      location: formData.location,
+      package_name: formData.package?.name || null,
+      ...(holderName ? { customer_name: holderName } : {}),
+    });
+    return txRes.data;
+  };
+
+  const pollPaymentStatus = async (txId) => {
+    // Poll until the customer approves on their phone and the token is issued.
+    // Bounded by the 5-minute payment window (backend expires the transaction).
+    const startedAt = Date.now();
+    const POLL_MS = 3000;
+    const MAX_MS = 5 * 60 * 1000;
+    while (!pollCancelled.current && Date.now() - startedAt < MAX_MS) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      try {
+        const res = await api.get(`/payments/status/${txId}`);
+        const { status, token } = res.data;
+        if (status === "success" && token) {
+          setTransaction(res.data);
+          setAwaitingApproval(false);
+          setAwaitingBankTransfer(false);
+          setStep(4);
+          toast.success("Payment confirmed — receipt ready!");
+          return;
         }
-        toast.success("Redirecting to payment...");
-        window.location.href = payRes.data.payment_url;
-      } else if (payRes.data.success && payRes.data.transaction) {
-        setTransaction(payRes.data.transaction);
-        setStep(4);
-        toast.success("Payment successful!");
+        if (["failed", "expired"].includes(status)) {
+          setAwaitingApproval(false);
+          setAwaitingBankTransfer(false);
+          setProcessing(false);
+          toast.error(status === "expired" ? "Payment session expired." : "Payment was not completed.");
+          return;
+        }
+        if (status === "fulfillment_failed") {
+          setAwaitingApproval(false);
+          setAwaitingBankTransfer(false);
+          setProcessing(false);
+          toast.error(res.data.fulfillment_error || "Payment received but delivery failed — check History to retry.");
+          return;
+        }
+        if (res.data.bank_account && !bankDetails) {
+          setBankDetails(res.data.bank_account);
+        }
+      } catch {
+        // transient poll error — keep trying within the window
+      }
+    }
+    if (!pollCancelled.current) {
+      setAwaitingApproval(false);
+      setAwaitingBankTransfer(false);
+      setProcessing(false);
+      toast.error("Payment not confirmed yet. If you paid, check History — your receipt may still arrive.");
+    }
+  };
+
+  const copyToClipboard = (text, label) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} copied`);
+  };
+
+  const handleConfirmPayment = async () => {
+    if (paymentMethod === "momo") {
+      const digits = momoNumber.replace(/\D/g, "");
+      if (!(digits.length === 10 && digits.startsWith("0")) && !(digits.length === 12 && digits.startsWith("265"))) {
+        toast.error("Enter your mobile money number, e.g. 0991234567");
+        return;
+      }
+    }
+    setProcessing(true);
+    setSubmitError(null);
+    try {
+      const tx = await createTransaction();
+      if (paymentMethod === "momo") {
+        const chargeRes = await api.post("/payments/direct-charge", {
+          transaction_id: tx.id,
+          mobile: momoNumber,
+        });
+        if (chargeRes.data.success) {
+          setAwaitingApproval(true);
+          toast.success(`Approve the ${chargeRes.data.operator || "mobile money"} prompt on your phone`);
+          pollPaymentStatus(tx.id);
+        }
+      } else if (paymentMethod === "bank") {
+        const bankRes = await api.post("/payments/bank-transfer-charge", {
+          transaction_id: tx.id,
+        });
+        if (bankRes.data.success) {
+          setBankDetails(bankRes.data.bank_account);
+          setAwaitingBankTransfer(true);
+          toast.success("Transfer the exact amount to the bank account shown");
+          pollPaymentStatus(tx.id);
+        }
+      } else {
+        const payRes = await api.post(`/payments/initiate?transaction_id=${tx.id}`);
+        if (payRes.data.payment_url) {
+          if (tx.reference) {
+            sessionStorage.setItem("pending_payment_ref", tx.reference);
+          }
+          toast.success("Redirecting to payment...");
+          window.location.href = payRes.data.payment_url;
+        } else if (payRes.data.success && payRes.data.transaction) {
+          setTransaction(payRes.data.transaction);
+          setStep(4);
+          toast.success("Payment successful!");
+        }
       }
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Payment failed");
+      const classified = classifyError(error);
+      setSubmitError({ ...classified, message: classified.message || 'Failed to create transaction' });
       setProcessing(false);
+      setAwaitingApproval(false);
+      setAwaitingBankTransfer(false);
     }
   };
 
@@ -215,6 +365,7 @@ export default function BuyTokenPage() {
     if (provider.type === "electricity") return <Zap className="w-6 h-6 text-yellow-500" />;
     if (provider.type === "water") return <Droplets className="w-6 h-6 text-cyan-500" />;
     if (provider.type === "tv") return <Tv className="w-6 h-6 text-blue-500" />;
+    if (provider.type === "tax" || provider.code === "MRA") return <Landmark className="w-6 h-6 text-violet-500" />;
     return <CreditCard className="w-6 h-6 text-gray-500" />;
   };
 
@@ -222,16 +373,21 @@ export default function BuyTokenPage() {
     if (provider.type === "electricity") return "bg-yellow-500/20";
     if (provider.type === "water") return "bg-cyan-500/20";
     if (provider.type === "tv") return "bg-blue-500/20";
+    if (provider.type === "tax" || provider.code === "MRA") return "bg-violet-500/20";
     return "bg-gray-500/20";
   };
 
   if (loading) return <div className="space-y-6"><div className="h-8 w-48 loading-shimmer rounded" /></div>;
 
+  if (loadError) return <ErrorState error={loadError} onRetry={fetchData} />;
+
+  const copy = flowCopy(selectedProvider);
+
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto" data-testid="buy-token-page">
       {/* Progress */}
       <div className="flex items-center gap-2 mb-8">
-        {["Provider", "Details", "Confirm", "Done"].map((label, idx) => (
+        {copy.progress.map((label, idx) => (
           <React.Fragment key={idx}>
             <div className={`flex items-center gap-2 ${step > idx ? "text-primary" : "text-muted-foreground"}`}>
               <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${step > idx ? "bg-primary text-white" : step === idx + 1 ? "bg-primary/20 text-primary" : "bg-muted"}`}>
@@ -248,7 +404,7 @@ export default function BuyTokenPage() {
       {step === 1 && (
         <div className="space-y-6">
           <h2 className="text-xl font-semibold">Select Service Provider</h2>
-          {["electricity", "water", "tv"].map(type => {
+          {["electricity", "water", "tv", "tax"].map(type => {
             const typeProviders = providers.filter(p => p.type === type);
             if (typeProviders.length === 0) return null;
             return (
@@ -257,6 +413,7 @@ export default function BuyTokenPage() {
                   {type === "electricity" && <><Zap className="w-4 h-4 text-yellow-500" /> Electricity</>}
                   {type === "water" && <><Droplets className="w-4 h-4 text-cyan-500" /> Water</>}
                   {type === "tv" && <><Tv className="w-4 h-4 text-blue-500" /> TV Subscriptions</>}
+                  {type === "tax" && <><Landmark className="w-4 h-4 text-violet-500" /> Tax & Government</>}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {typeProviders.map((provider) => (
@@ -315,7 +472,7 @@ export default function BuyTokenPage() {
                   setFormData((prev) => ({ ...prev, account_number: e.target.value, customer_name: null }));
                   setValidationResult(null);
                 }}
-                placeholder={`Enter ${(selectedProvider.account_label || "meter number").toLowerCase()}`}
+                placeholder={copy.referencePlaceholder || `Enter ${(selectedProvider.account_label || "meter number").toLowerCase()}`}
                 className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="meter-input" />
             </div>
             {selectedProvider.type === "tv" && selectedProvider.packages && (
@@ -336,10 +493,15 @@ export default function BuyTokenPage() {
               <div>
                 <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
                 <input type="number" value={formData.amount} onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
-                  placeholder="Enter amount" min="100" step="100"
+                  placeholder="Enter amount"
+                  min={isTaxProvider(selectedProvider) ? undefined : (selectedProvider.min_amount || 100)}
+                  step={isTaxProvider(selectedProvider) ? "any" : "100"}
                   className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="amount-input" />
+                {copy.amountHint && (
+                  <p className="text-xs text-violet-600 dark:text-violet-400 mt-2">{copy.amountHint}</p>
+                )}
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {[1000, 2000, 5000, 10000].map((amt) => (
+                  {(isTaxProvider(selectedProvider) ? [500, 1000, 5000, 10000, 25000] : [1000, 2000, 5000, 10000]).map((amt) => (
                     <button key={amt} type="button" onClick={() => setFormData((prev) => ({ ...prev, amount: amt.toString() }))} className="px-3 py-1 text-sm bg-muted rounded-lg hover:bg-muted/80 transition-all">
                       MWK {amt.toLocaleString()}
                     </button>
@@ -363,8 +525,9 @@ export default function BuyTokenPage() {
                 {formData.location && <p className="text-sm text-emerald-500 mt-2 flex items-center gap-1"><MapPin className="w-4 h-4" />{formData.useGPS ? "GPS: " : ""}{formData.location.name}</p>}
               </div>
             )}
+            {submitError && <ErrorBanner error={submitError} />}
             <button type="submit" disabled={validating} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
-              {validating ? <><Loader2 className="w-5 h-5 animate-spin" />Validating Account...</> : "Continue"}
+              {validating ? <><Loader2 className="w-5 h-5 animate-spin" />{copy.validatingBtn}</> : copy.continueBtn}
             </button>
           </form>
         </div>
@@ -383,7 +546,7 @@ export default function BuyTokenPage() {
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
-          <h2 className="text-xl font-semibold">Confirm Purchase</h2>
+          <h2 className="text-xl font-semibold">{copy.confirmTitle}</h2>
           <div className="p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl">
             <CountdownTimer seconds={PAYMENT_TIMEOUT_SECONDS} onExpire={() => { toast.error("Payment session expired. Please try again."); setStep(2); setValidationResult(null); }} label="Complete payment within" />
           </div>
@@ -391,7 +554,7 @@ export default function BuyTokenPage() {
             <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex items-center gap-3">
               <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center"><Check className="w-5 h-5 text-emerald-500" /></div>
               <div>
-                <p className="font-medium text-emerald-400">Account verified (PayChangu)</p>
+                <p className="font-medium text-emerald-400">{copy.verifiedTitle}</p>
                 {(formData.customer_name || validatedCustomerName(validationResult)) && (
                   <p className="text-lg font-semibold text-foreground mt-1">
                     {formData.customer_name || validatedCustomerName(validationResult)}
@@ -445,9 +608,112 @@ export default function BuyTokenPage() {
               <span className="text-2xl font-bold text-primary">MWK {(parseFloat(formData.amount) * 1.04).toLocaleString()}</span>
             </div>
           </div>
-          <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
-            {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
-          </button>
+          {/* Payment method */}
+          <div className="space-y-3">
+            <h3 className="text-sm font-medium text-muted-foreground">Payment Method</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("momo")}
+                disabled={awaitingApproval || awaitingBankTransfer}
+                className={`p-4 rounded-xl border text-left transition-all ${paymentMethod === "momo" ? "bg-emerald-500/10 border-emerald-500 text-emerald-500" : "bg-card border-border hover:border-emerald-500/50"}`}
+                data-testid="method-momo"
+              >
+                <div className="flex items-center gap-2 font-medium"><Smartphone className="w-5 h-5" /> Mobile Money</div>
+                <p className="text-xs mt-1 text-muted-foreground">Airtel / TNM — approve on your phone, instant token.</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("bank")}
+                disabled={awaitingApproval || awaitingBankTransfer}
+                className={`p-4 rounded-xl border text-left transition-all ${paymentMethod === "bank" ? "bg-violet-500/10 border-violet-500 text-violet-500" : "bg-card border-border hover:border-violet-500/50"}`}
+                data-testid="method-bank"
+              >
+                <div className="flex items-center gap-2 font-medium"><Landmark className="w-5 h-5" /> Bank Transfer</div>
+                <p className="text-xs mt-1 text-muted-foreground">Instant transfer to a generated account — recommended for MRA tax payments.</p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("checkout")}
+                disabled={awaitingApproval || awaitingBankTransfer}
+                className={`p-4 rounded-xl border text-left transition-all ${paymentMethod === "checkout" ? "bg-primary/10 border-primary text-primary" : "bg-card border-border hover:border-primary/50"}`}
+                data-testid="method-checkout"
+              >
+                <div className="flex items-center gap-2 font-medium"><CreditCard className="w-5 h-5" /> Card / Other</div>
+                <p className="text-xs mt-1 text-muted-foreground">PayChangu secure checkout (card, bank, mobile money).</p>
+              </button>
+            </div>
+            {(selectedProvider?.type === "tax" || selectedProvider?.code === "MRA") && paymentMethod !== "bank" && (
+              <p className="text-xs text-violet-600 dark:text-violet-400">MRA tax payments work best via Bank Transfer.</p>
+            )}
+            {paymentMethod === "momo" && !awaitingApproval && (
+              <div>
+                <label className="block text-sm font-medium mb-2">Mobile Money Number</label>
+                <input
+                  type="tel"
+                  value={momoNumber}
+                  onChange={(e) => setMomoNumber(e.target.value)}
+                  placeholder="e.g. 0991234567 (Airtel) or 0881234567 (TNM)"
+                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+                  data-testid="momo-number-input"
+                />
+              </div>
+            )}
+          </div>
+
+          {awaitingBankTransfer && bankDetails ? (
+            <div className="p-6 bg-violet-500/10 border border-violet-500/30 rounded-xl space-y-4" data-testid="awaiting-bank-transfer">
+              <div className="text-center">
+                <Loader2 className="w-8 h-8 animate-spin text-violet-500 mx-auto mb-3" />
+                <p className="font-semibold text-violet-500">Complete the bank transfer</p>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Open your bank app and use <strong>Instant Transfer</strong> to send the exact amount below.
+                </p>
+              </div>
+              <div className="bg-card border border-border/50 rounded-xl p-4 space-y-3 text-sm">
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-muted-foreground">Bank</span>
+                  <span className="font-medium">{bankDetails.bank_name}</span>
+                </div>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-muted-foreground">Account name</span>
+                  <span className="font-medium">{bankDetails.account_name}</span>
+                </div>
+                <div className="flex justify-between items-center gap-2">
+                  <span className="text-muted-foreground">Account number</span>
+                  <button type="button" onClick={() => copyToClipboard(bankDetails.account_number, "Account number")} className="font-mono font-bold flex items-center gap-1 hover:text-primary">
+                    {bankDetails.account_number} <Copy className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="flex justify-between items-center gap-2 pt-2 border-t border-border/50">
+                  <span className="text-muted-foreground">Amount</span>
+                  <button type="button" onClick={() => copyToClipboard(String(bankDetails.amount), "Amount")} className="text-lg font-bold text-primary flex items-center gap-1">
+                    MWK {Number(bankDetails.amount).toLocaleString()} <Copy className="w-4 h-4" />
+                  </button>
+                </div>
+                {bankDetails.expires_at && (
+                  <p className="text-xs text-amber-600">Account expires {new Date(bankDetails.expires_at).toLocaleString()}</p>
+                )}
+              </div>
+              <p className="text-xs text-center text-muted-foreground">We&apos;ll confirm automatically once PayChangu receives your transfer.</p>
+            </div>
+          ) : awaitingApproval ? (
+            <div className="p-6 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-center space-y-3" data-testid="awaiting-approval">
+              <Loader2 className="w-8 h-8 animate-spin text-emerald-500 mx-auto" />
+              <p className="font-semibold text-emerald-500">Approve the payment on your phone</p>
+              <p className="text-sm text-muted-foreground">
+                We sent a payment request to <span className="font-mono">{momoNumber}</span>.
+                Enter your mobile money PIN on the prompt — {isTaxProvider(selectedProvider) ? "your receipt reference" : "your token"} will appear here the moment payment is confirmed.
+              </p>
+            </div>
+          ) : (
+            <>
+              {submitError && <div className="mb-4"><ErrorBanner error={submitError} /></div>}
+              <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
+                {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -460,11 +726,19 @@ export default function BuyTokenPage() {
             {transaction.customer_name && (
               <p className="text-muted-foreground">Account: {transaction.customer_name}</p>
             )}
-            <p className="text-muted-foreground">{selectedProvider?.type === "tv" ? "Your subscription has been renewed" : "Your token has been generated"}</p>
+            <p className="text-muted-foreground">
+              {selectedProvider?.type === "tv"
+                ? "Your subscription has been renewed"
+                : selectedProvider?.type === "tax" || selectedProvider?.code === "MRA"
+                  ? "Your MRA payment has been processed"
+                  : "Your token has been generated"}
+            </p>
           </div>
           <div className="bg-gradient-to-br from-emerald-500/20 to-blue-500/20 border border-emerald-500/30 rounded-2xl p-6 space-y-4">
             <div className="text-center">
-              <p className="text-sm text-muted-foreground mb-2">{selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}</p>
+              <p className="text-sm text-muted-foreground mb-2">
+                {isTaxProvider(selectedProvider) ? "Receipt Reference" : selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}
+              </p>
               <p className="font-mono text-xl font-bold text-emerald-400 break-all" data-testid="token-value">{transaction.token}</p>
             </div>
             {transaction.token_units && (
@@ -478,8 +752,8 @@ export default function BuyTokenPage() {
               <span className="font-mono text-xs">{transaction.reference}</span>
             </div>
           </div>
-          <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success("Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
-            <Copy className="w-4 h-4" /> Copy Token
+          <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success(isTaxProvider(selectedProvider) ? "Reference copied!" : "Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
+            <Copy className="w-4 h-4" /> {isTaxProvider(selectedProvider) ? "Copy Reference" : "Copy Token"}
           </button>
           <button onClick={() => navigate("/")} className="text-primary hover:underline">Back to Dashboard</button>
         </div>

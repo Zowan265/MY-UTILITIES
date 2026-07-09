@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Wallet, Plus, Zap, Droplets, Tv, CreditCard, MapPin, Trash2, X, Loader2 } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import { API_URL, BACKEND_URL } from '../config';
 
 
@@ -13,11 +15,14 @@ const SavedAccountsPage = () => {
   const [accounts, setAccounts] = useState([]);
   const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
 
   useEffect(() => { fetchData(); }, []);
 
   const fetchData = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const token = localStorage.getItem("auth_token");
       const [accountsRes, providersRes] = await Promise.all([
@@ -26,8 +31,10 @@ const SavedAccountsPage = () => {
       ]);
       setAccounts(accountsRes.data);
       setProviders(providersRes.data);
-    } catch (error) {
-      toast.error("Failed to load accounts");
+    } catch (err) {
+      const classified = classifyError(err);
+      setError(classified);
+      toast.error(classified.message);
     } finally {
       setLoading(false);
     }
@@ -42,8 +49,8 @@ const SavedAccountsPage = () => {
       });
       setAccounts(prev => prev.filter(a => a.id !== accountId));
       toast.success("Account deleted");
-    } catch (error) {
-      toast.error("Failed to delete account");
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to delete account");
     }
   };
 
@@ -56,6 +63,8 @@ const SavedAccountsPage = () => {
   };
 
   if (loading) return <div className="space-y-4"><div className="h-8 w-48 loading-shimmer rounded" /></div>;
+
+  if (error) return <ErrorState error={error} onRetry={fetchData} />;
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">

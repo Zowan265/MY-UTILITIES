@@ -7,24 +7,31 @@ import { History } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import TransactionItem from '../components/TransactionItem';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import { API_URL, BACKEND_URL } from '../config';
 
 
 const HistoryPage = () => {
   const [transactions, setTransactions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => { fetchTransactions(); }, []);
 
   const fetchTransactions = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const token = localStorage.getItem("auth_token");
       const response = await axios.get(`${API_URL}/transactions`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       setTransactions(response.data);
-    } catch (error) {
-      toast.error("Failed to load transactions");
+    } catch (err) {
+      const classified = classifyError(err);
+      setError(classified);
+      toast.error(classified.message);
     } finally {
       setLoading(false);
     }
@@ -37,6 +44,10 @@ const HistoryPage = () => {
         {[1, 2, 3].map((i) => <div key={i} className="h-20 loading-shimmer rounded-xl" />)}
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchTransactions} />;
   }
 
   return (

@@ -37,8 +37,9 @@ For self-hosted / CI, copy `supabase/.env.example` → `supabase/.env`.
 | Function | Auth mode | `verify_jwt` | Description |
 |----------|-----------|--------------|-------------|
 | `health` | `none` | `false` | Public health check |
-| `user-session` | `user` | `true` (default) | RLS-scoped `ctx.supabase` |
-| `internal` | `secret` | `false` | Admin `ctx.supabaseAdmin` |
+| `user-session` | `user` | `true` | RLS-scoped `ctx.supabase` (user JWT) |
+| `public-data` | `publishable` | `false` | RLS-scoped `ctx.supabase` (publishable key) |
+| `internal` | `secret` | `false` | Admin `ctx.supabaseAdmin` (secret key) |
 
 Config: `supabase/config.toml`
 
@@ -52,6 +53,9 @@ supabase functions serve
 # Test public health
 curl http://localhost:54321/functions/v1/health
 
+# Test publishable key (RLS-scoped)
+curl -H "apikey: $SUPABASE_PUBLISHABLE_KEY" http://localhost:54321/functions/v1/public-data
+
 # Test internal (secret key)
 curl -H "apikey: $SUPABASE_SECRET_KEY" http://localhost:54321/functions/v1/internal
 ```
@@ -62,6 +66,7 @@ curl -H "apikey: $SUPABASE_SECRET_KEY" http://localhost:54321/functions/v1/inter
 supabase link --project-ref YOUR_PROJECT_REF
 supabase functions deploy health
 supabase functions deploy user-session
+supabase functions deploy public-data
 supabase functions deploy internal
 
 # Or deploy all

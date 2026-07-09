@@ -12,6 +12,13 @@ from utils.app_guard import (
     verify_master_passphrase,
 )
 from utils.config import APP_GUARD_ENABLED
+from utils.rate_limit import (
+    assert_not_locked,
+    clear_failures,
+    client_ip,
+    enforce_ip_rate,
+    register_failure,
+)
 
 router = APIRouter(prefix="/app", tags=["App Security"])
 
@@ -42,7 +49,7 @@ async def app_guard_status(request: Request):
 
 
 @router.post("/unlock", response_model=AppUnlockResponse)
-async def unlock_app(request: AppUnlockRequest):
+async def unlock_app(request: AppUnlockRequest, http_request: Request):
     if not APP_GUARD_ENABLED:
         return AppUnlockResponse(
             success=True,
@@ -50,8 +57,13 @@ async def unlock_app(request: AppUnlockRequest):
             expires_in_minutes=APP_UNLOCK_EXPIRATION_MINUTES,
             message="App guard disabled in this environment.",
         )
+    enforce_ip_rate(http_request, "app-unlock", limit=10, window_seconds=300)
+    lock_key = f"app-unlock:{client_ip(http_request)}"
+    assert_not_locked(lock_key)
     if not verify_master_passphrase(request.passphrase):
+        register_failure(lock_key)
         raise HTTPException(status_code=401, detail="Invalid master security passphrase")
+    clear_failures(lock_key)
     return AppUnlockResponse(
         success=True,
         unlock_token=create_app_unlock_token(),

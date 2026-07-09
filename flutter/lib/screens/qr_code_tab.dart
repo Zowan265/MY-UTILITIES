@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
 import '../utils/platform_utils.dart';
 import '../utils/theme.dart';
+import '../widgets/fintech_components.dart';
 
 class QRCodeTab extends StatefulWidget {
   const QRCodeTab({super.key});
@@ -21,9 +22,9 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
   bool _isScanning = false;
 
   final List<Map<String, dynamic>> _providers = [
-    {'code': 'ESCOM', 'name': 'ESCOM', 'icon': Icons.bolt, 'color': Colors.yellow},
-    {'code': 'LLWB', 'name': 'Lilongwe Water', 'icon': Icons.water_drop, 'color': Colors.blue},
-    {'code': 'BWB', 'name': 'Blantyre Water', 'icon': Icons.water_drop, 'color': Colors.cyan},
+    {'code': 'ESCOM', 'name': 'ESCOM', 'icon': Icons.bolt, 'color': AppColors.electricity},
+    {'code': 'LLWB', 'name': 'Lilongwe Water', 'icon': Icons.water_drop, 'color': AppColors.water},
+    {'code': 'BWB', 'name': 'Blantyre Water', 'icon': Icons.water_drop, 'color': AppColors.info},
   ];
 
   @override
@@ -99,7 +100,7 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
             _buildDetailRow('Provider', provider ?? 'Unknown'),
             _buildDetailRow('Meter', meter ?? 'Unknown'),
             if (amount != null && amount != '0')
-              _buildDetailRow('Amount', 'MWK $amount'),
+              _buildDetailRow('Amount', 'MWK $amount', isMoney: true),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -134,14 +135,19 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
     );
   }
 
-  Widget _buildDetailRow(String label, String value) {
+  Widget _buildDetailRow(String label, String value, {bool isMoney = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(color: Colors.grey[600])),
-          Text(value, style: const TextStyle(fontWeight: FontWeight.w500)),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          isMoney
+              ? FintechMoneyText(
+                  amount: value.replaceFirst('MWK ', ''),
+                  fontSize: 14,
+                )
+              : Text(value, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 14)),
         ],
       ),
     );
@@ -149,9 +155,8 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('QR Codes'),
         centerTitle: true,
@@ -172,49 +177,30 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Provider Selection
-                Text(
-                  'Select Provider',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+                const FintechSectionLabel(title: 'Select Provider'),
                 const SizedBox(height: 12),
                 Row(
                   children: _providers.map<Widget>((provider) {
                     final isSelected = _selectedProvider == provider['code'];
+                    final color = provider['color'] as Color;
                     return Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() => _selectedProvider = provider['code']),
-                        child: Container(
-                          margin: const EdgeInsets.only(right: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: FintechCard(
                           padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? (provider['color'] as Color).withValues(alpha: 0.1)
-                                : (isDark ? AppColors.surfaceDark : Colors.white),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isSelected
-                                  ? provider['color']
-                                  : (isDark ? Colors.grey[700]! : Colors.grey[300]!),
-                              width: isSelected ? 2 : 1,
-                            ),
-                          ),
+                          onTap: () => setState(() => _selectedProvider = provider['code']),
+                          accentColor: isSelected ? color : null,
+                          interactive: isSelected,
                           child: Column(
                             children: [
-                              Icon(
-                                provider['icon'],
-                                color: provider['color'],
-                                size: 24,
-                              ),
+                              Icon(provider['icon'], color: color, size: 24),
                               const SizedBox(height: 4),
                               Text(
                                 provider['name'],
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                ),
+                                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                      color: isSelected ? color : null,
+                                    ),
                                 textAlign: TextAlign.center,
                               ),
                             ],
@@ -278,19 +264,8 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
                 if (_generatedQRData != null) ...[
                   const SizedBox(height: 24),
                   Center(
-                    child: Container(
+                    child: FintechCard(
                       padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 20,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
-                      ),
                       child: QrImageView(
                         data: _generatedQRData!,
                         version: QrVersions.auto,
@@ -327,52 +302,34 @@ class _QRCodeTabState extends State<QRCodeTab> with SingleTickerProviderStateMix
                       },
                     )
                   : Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.qr_code_scanner,
-                            size: 100,
-                            color: Colors.grey[400],
-                          ),
-                          const SizedBox(height: 24),
-                          Text(
-                            'Scan QR Code',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Scan a payment QR code to pay instantly',
-                            style: TextStyle(color: Colors.grey[600]),
-                          ),
-                          const SizedBox(height: 32),
-                          ElevatedButton.icon(
-                            onPressed: () => setState(() => _isScanning = true),
-                            icon: const Icon(Icons.camera_alt),
-                            label: const Text('Start Scanning'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 32,
-                                vertical: 16,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
+                      child: FintechEmptyState(
+                        icon: Icons.qr_code_scanner,
+                        title: 'Scan QR Code',
+                        subtitle: 'Scan a payment QR code to pay instantly',
+                        action: ElevatedButton.icon(
+                          onPressed: () => setState(() => _isScanning = true),
+                          icon: const Icon(Icons.camera_alt),
+                          label: const Text('Start Scanning'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 32,
+                              vertical: 16,
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ))
               : Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text(
-                      'QR scanning is available on iOS and Android. '
-                      'On macOS, use Generate to create a QR code or paste a payment link.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey[600]),
+                    child: FintechEmptyState(
+                      icon: Icons.qr_code,
+                      title: 'QR scanning unavailable',
+                      subtitle:
+                          'QR scanning is available on iOS and Android. '
+                          'On macOS, use Generate to create a QR code or paste a payment link.',
                     ),
                   ),
                 ),

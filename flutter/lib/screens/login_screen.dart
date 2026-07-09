@@ -64,7 +64,14 @@ class _LoginScreenState extends State<LoginScreen> {
     
     if (authenticated) {
       final credentials = await ApiService.getBiometricCredentials();
-      if (!mounted || credentials == null) return;
+      if (!mounted) return;
+      if (credentials == null) {
+        _showError(
+          '$_biometricLabel login is enabled but no saved credentials were found. '
+          'Sign in with your PIN once to set it up.',
+        );
+        return;
+      }
 
       setState(() => _loading = true);
 
@@ -165,153 +172,133 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 40),
               
               const AppBrandLogo(banner: true),
-              const SizedBox(height: 32),
-              
-              // Title
+              const SizedBox(height: 28),
+
               Text(
-                'Welcome back!',
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
+                'Welcome back',
+                style: Theme.of(context).textTheme.headlineMedium,
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
               Text(
-                'Sign in to manage your utilities',
-                style: TextStyle(
-                  fontSize: 16,
-                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                ),
+                'Pay utilities securely, in seconds',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: isDark
+                          ? AppColors.textSecondaryDark
+                          : AppColors.textSecondaryLight,
+                    ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 40),
-              
-              // Phone/Email field
-              TextField(
-                controller: _identifierController,
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText: 'Phone or Email',
-                  hintText: '0984664723 or email@example.com',
-                  prefixIcon: const Icon(Icons.person_outline),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              
-              // PIN field
-              TextField(
-                controller: _pinController,
-                obscureText: _obscurePin,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _login(),
-                decoration: InputDecoration(
-                  labelText: 'PIN',
-                  hintText: 'Enter your PIN',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  counterText: '',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  suffixIcon: IconButton(
-                    icon: Icon(_obscurePin ? Icons.visibility_off : Icons.visibility),
-                    onPressed: () => setState(() => _obscurePin = !_obscurePin),
-                  ),
-                ),
-              ),
-              
-              // Forgot PIN link
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const ForgotPinScreen()),
-                    );
-                  },
-                  child: const Text('Forgot PIN?'),
-                ),
-              ),
-              const SizedBox(height: 16),
-              
-              // Login button
-              ElevatedButton(
-                onPressed: _loading ? null : _login,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                ),
-                child: _loading
-                    ? const SizedBox(
-                        height: 24,
-                        width: 24,
-                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                      )
-                    : const Text('Sign In', style: TextStyle(fontSize: 16)),
-              ),
-              
-              // Biometric button
-              if (_biometricAvailable && _biometricEnabled) ...[
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: _loading ? null : _loginWithBiometric,
-                  icon: Icon(
-                    _biometricLabel == 'Face ID' ? Icons.face : Icons.fingerprint,
-                  ),
-                  label: Text('Login with $_biometricLabel'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                  ),
-                ),
-              ],
-              
-              const SizedBox(height: 32),
-              
-              // Divider
-              Row(
-                children: [
-                  Expanded(child: Divider(color: isDark ? AppColors.borderDark : AppColors.borderLight)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      'New to My Utilities?',
-                      style: TextStyle(
-                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+              const SizedBox(height: 28),
+
+              AuthFormCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      controller: _identifierController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'Phone or Email',
+                        hintText: '0984664723 or email@example.com',
+                        prefixIcon: Icon(Icons.person_outline),
                       ),
                     ),
-                  ),
-                  Expanded(child: Divider(color: isDark ? AppColors.borderDark : AppColors.borderLight)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              
-              // Register button
-              OutlinedButton(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                  );
-                },
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: _pinController,
+                      obscureText: _obscurePin,
+                      keyboardType: TextInputType.number,
+                      maxLength: 6,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _login(),
+                      decoration: InputDecoration(
+                        labelText: 'PIN',
+                        hintText: 'Enter your PIN',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        counterText: '',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            _obscurePin ? Icons.visibility_off : Icons.visibility,
+                          ),
+                          onPressed: () => setState(() => _obscurePin = !_obscurePin),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const ForgotPinScreen()),
+                          );
+                        },
+                        child: const Text('Forgot PIN?'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton(
+                      onPressed: _loading ? null : _login,
+                      child: _loading
+                          ? const SizedBox(
+                              height: 24,
+                              width: 24,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Text('Sign In'),
+                    ),
+                    if (_biometricAvailable && _biometricEnabled) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _loading ? null : _loginWithBiometric,
+                        icon: Icon(
+                          _biometricLabel == 'Face ID' ? Icons.face : Icons.fingerprint,
+                        ),
+                        label: Text('Login with $_biometricLabel'),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    Row(
+                      children: [
+                        Expanded(child: Divider(color: Theme.of(context).dividerColor)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Text(
+                            'New here?',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                        Expanded(child: Divider(color: Theme.of(context).dividerColor)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const RegisterScreen()),
+                        );
+                      },
+                      child: const Text('Create Account'),
+                    ),
+                    if (kDebugMode) ...[
+                      const SizedBox(height: 16),
+                      _buildApiTargetBanner(isDark),
+                    ],
+                    if (kDebugMode &&
+                        DemoCredentials.isConfigured &&
+                        (ApiService.offlineMode || ApiService.useLocalBackend)) ...[
+                      const SizedBox(height: 16),
+                      _buildDemoCredentialsCard(isDark),
+                    ],
+                  ],
                 ),
-                child: const Text('Create Account'),
               ),
-              
-              if (kDebugMode) ...[
-                const SizedBox(height: 16),
-                _buildApiTargetBanner(isDark),
-              ],
-              if (kDebugMode && (ApiService.offlineMode || ApiService.useLocalBackend)) ...[
-                const SizedBox(height: 16),
-                _buildDemoCredentialsCard(isDark),
-              ],
             ],
           ),
         );

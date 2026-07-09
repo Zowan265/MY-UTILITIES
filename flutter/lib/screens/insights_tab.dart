@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../providers/auth_provider.dart';
+import '../constants/accent_palettes.dart';
 import '../services/api_service.dart';
+import '../utils/app_error.dart';
 import '../utils/theme.dart';
+import '../widgets/error_states.dart';
+import '../widgets/fintech_components.dart';
 
 class InsightsTab extends StatefulWidget {
   const InsightsTab({super.key});
@@ -14,7 +16,9 @@ class InsightsTab extends StatefulWidget {
 
 class _InsightsTabState extends State<InsightsTab> {
   Map<String, dynamic>? _insightsData;
+  double _monthlyBudget = 60000;
   bool _isLoading = true;
+  AppError? _error;
 
   @override
   void initState() {
@@ -23,257 +27,155 @@ class _InsightsTabState extends State<InsightsTab> {
   }
 
   Future<void> _loadInsights() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
     try {
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final data = await ApiService.getInsights(authProvider.token!);
+      final results = await Future.wait([
+        ApiService.getInsightsDashboard(),
+        ApiService.getMonthlyBudget(),
+      ]);
       setState(() {
-        _insightsData = data;
+        _insightsData = results[0] as Map<String, dynamic>;
+        _monthlyBudget = results[1] as double;
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load insights: $e')),
-        );
-      }
+      if (!mounted) return;
+      setState(() {
+        _error = e is ApiException ? e.error : AppError.fromException(e);
+        _isLoading = false;
+      });
     }
   }
 
+  double get _monthSpent {
+    final summary = _insightsData?['summary'] as Map<String, dynamic>? ?? {};
+    return (summary['this_month_total'] as num?)?.toDouble() ??
+        (_insightsData?['total_spent_this_month'] as num?)?.toDouble() ??
+        0;
+  }
+
+  int get _budgetPercent =>
+      _monthlyBudget <= 0 ? 0 : (_monthSpent / _monthlyBudget * 100).round().clamp(0, 100);
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
+    final brand = context.brandAccent;
+
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Insights')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
     }
 
-    final summary = _insightsData?['summary'] ?? {};
-    final byProvider = _insightsData?['by_provider'] ?? {};
+    if (_error != null) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Insights')),
+        body: ListView(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
+          children: [
+            SizedBox(
+              height: MediaQuery.of(context).size.height * 0.55,
+              child: AppErrorView(error: _error!, onRetry: _loadInsights),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final summary = _insightsData?['summary'] as Map<String, dynamic>? ?? {};
+    final byProvider = _insightsData?['by_provider'] as Map<String, dynamic>? ?? {};
+    final byCategory = _insightsData?['by_category'] as Map<String, dynamic>? ?? {};
     final tips = List<dynamic>.from(_insightsData?['tips'] as List? ?? []);
+    final trendMonths = _buildTrendData();
 
     return Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const Text('Insights'),
-        centerTitle: true,
+        actions: [
+          IconButton(icon: const Icon(Icons.tune), onPressed: _editBudget),
+        ],
       ),
       body: RefreshIndicator(
         onRefresh: _loadInsights,
+        color: brand.main,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPad),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Spending Overview
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.primary,
-                      AppColors.primary.withValues(alpha: 0.7),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'This Month',
-                      style: TextStyle(color: Colors.white70, fontSize: 14),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'MWK ${(summary['this_month_total'] ?? 0).toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 32,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        _buildComparisonItem(
-                          'Last Month',
-                          'MWK ${(summary['last_month_total'] ?? 0).toStringAsFixed(0)}',
-                        ),
-                        const SizedBox(width: 24),
-                        _buildComparisonItem(
-                          'Change',
-                          '${(summary['change_percentage'] ?? 0) >= 0 ? '+' : ''}${(summary['change_percentage'] ?? 0).toStringAsFixed(1)}%',
-                          color: (summary['change_percentage'] ?? 0) > 0
-                              ? Colors.red[300]
-                              : Colors.green[300],
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              
-              const SizedBox(height: 24),
-              
-              // Category Breakdown
-              Text(
-                'Spending by Provider',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 16),
-              
-              if (byProvider.isNotEmpty)
-                Container(
-                  height: 200,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceDark : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-                    ),
-                  ),
-                  child: PieChart(
-                    PieChartData(
-                      sectionsSpace: 2,
-                      centerSpaceRadius: 40,
-                      sections: _buildPieChartSections(byProvider),
-                    ),
-                  ),
-                )
+              _buildBudgetRingCard(brand, summary),
+              const SizedBox(height: AppSpacing.xl),
+              const FintechSectionLabel(title: '6-Month Trend'),
+              const SizedBox(height: AppSpacing.md),
+              _buildTrendChart(trendMonths, brand),
+              const SizedBox(height: AppSpacing.xl),
+              const FintechSectionLabel(title: 'Spending by Category'),
+              const SizedBox(height: AppSpacing.md),
+              if (byCategory.isNotEmpty)
+                _buildCategoryBreakdown(byCategory)
+              else if (byProvider.isNotEmpty)
+                _buildProviderPie(byProvider)
               else
-                Container(
-                  padding: const EdgeInsets.all(32),
-                  decoration: BoxDecoration(
-                    color: isDark ? AppColors.surfaceDark : Colors.grey[100],
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'No spending data yet',
-                      style: TextStyle(color: Colors.grey[600]),
-                    ),
-                  ),
+                const FintechEmptyState(
+                  icon: Icons.pie_chart_outline,
+                  title: 'No spending data yet',
                 ),
-              
-              const SizedBox(height: 16),
-              
-              // Provider Legend
-              if (byProvider.isNotEmpty)
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  children: byProvider.entries.map<Widget>((entry) {
-                    return Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: _getProviderColor(entry.key),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '${entry.key}: MWK ${(entry.value['total'] ?? 0).toStringAsFixed(0)}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ],
-                    );
-                  }).toList(),
-                ),
-              
-              const SizedBox(height: 24),
-              
-              // Quick Stats
+              const SizedBox(height: AppSpacing.xl),
               Row(
                 children: [
                   Expanded(
-                    child: _buildStatCard(
-                      'Transactions',
-                      '${summary['transaction_count'] ?? 0}',
-                      Icons.receipt_long,
-                      Colors.blue,
-                      isDark,
+                    child: FintechMetricTile(
+                      label: 'Transactions',
+                      value: '${summary['transaction_count'] ?? 0}',
+                      icon: Icons.receipt_long,
+                      color: AppColors.info,
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: _buildStatCard(
-                      'Avg Transaction',
-                      'MWK ${(summary['average_transaction'] ?? 0).toStringAsFixed(0)}',
-                      Icons.trending_up,
-                      Colors.green,
-                      isDark,
+                    child: FintechMetricTile(
+                      label: 'Forecast',
+                      value: (_insightsData?['prediction_next_month'] as num?)?.toStringAsFixed(0) ??
+                          (summary['average_transaction'] as num?)?.toStringAsFixed(0) ??
+                          '0',
+                      icon: Icons.trending_up,
+                      color: AppColors.success,
+                      isMoney: true,
                     ),
                   ),
                 ],
               ),
-              
-              const SizedBox(height: 24),
-              
-              // Tips
               if (tips.isNotEmpty) ...[
-                Text(
-                  'Smart Tips',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                
-                ...tips.map<Widget>((tip) => Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: _getTipColor(tip['type']).withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: _getTipColor(tip['type']).withValues(alpha: 0.3),
+                const SizedBox(height: AppSpacing.xl),
+                const FintechSectionLabel(title: 'Tips'),
+                const SizedBox(height: AppSpacing.md),
+                ...tips.map<Widget>((tip) {
+                  final tipType = tip['type']?.toString() ?? 'info';
+                  final bannerType = switch (tipType) {
+                    'warning' => FintechBannerType.warning,
+                    'success' => FintechBannerType.success,
+                    'danger' => FintechBannerType.error,
+                    _ => FintechBannerType.info,
+                  };
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: FintechBanner(
+                      type: bannerType,
+                      icon: _getTipIcon(tipType),
+                      title: tip['title'] ?? '',
+                      message: tip['description'] ?? '',
                     ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        _getTipIcon(tip['type']),
-                        color: _getTipColor(tip['type']),
-                        size: 24,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              tip['title'] ?? '',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: _getTipColor(tip['type']),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              tip['description'] ?? '',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: isDark ? Colors.grey[300] : Colors.grey[700],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                )),
+                  );
+                }),
               ],
             ],
           ),
@@ -282,50 +184,72 @@ class _InsightsTabState extends State<InsightsTab> {
     );
   }
 
-  Widget _buildComparisonItem(String label, String value, {Color? color}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-        Text(
-          value,
-          style: TextStyle(
-            color: color ?? Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildBudgetRingCard(AccentPalette brand, Map<String, dynamic> summary) {
+    final pct = _budgetPercent;
+    final left = (_monthlyBudget - _monthSpent).clamp(0, _monthlyBudget);
 
-  Widget _buildStatCard(String label, String value, IconData icon, Color color, bool isDark) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.surfaceDark : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? Colors.grey[800]! : Colors.grey[200]!,
-        ),
-      ),
-      child: Column(
+    return FintechCard(
+      accentColor: brand.main,
+      child: Row(
         children: [
-          Icon(icon, color: color, size: 28),
-          const SizedBox(height: 8),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              color: color,
+          SizedBox(
+            width: 88,
+            height: 88,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox(
+                  width: 88,
+                  height: 88,
+                  child: CircularProgressIndicator(
+                    value: pct / 100,
+                    strokeWidth: 10,
+                    backgroundColor: Theme.of(context).dividerColor.withValues(alpha: 0.25),
+                    color: brand.main,
+                    strokeCap: StrokeCap.round,
+                  ),
+                ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('$pct%', style: AppTypography.jakarta(fontSize: 18, fontWeight: FontWeight.w800)),
+                    Text('used', style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              ],
             ),
           ),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: Colors.grey[600],
+          const SizedBox(width: 20),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'THIS MONTH',
+                  style: AppTypography.jakarta(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1.2,
+                    color: brand.main,
+                  ),
+                ),
+                FintechMoneyText(
+                  amount: _monthSpent.toStringAsFixed(0),
+                  fontSize: 28,
+                  color: brand.main,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'MWK ${left.toStringAsFixed(0)} left of ${_monthlyBudget.toStringAsFixed(0)} budget',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                _buildComparisonItem(
+                  'Last month',
+                  (summary['last_month_total'] ?? 0).toStringAsFixed(0),
+                  isMoney: true,
+                ),
+              ],
             ),
           ),
         ],
@@ -333,59 +257,183 @@ class _InsightsTabState extends State<InsightsTab> {
     );
   }
 
-  List<PieChartSectionData> _buildPieChartSections(Map<String, dynamic> byProvider) {
-    final total = byProvider.values.fold<double>(
-      0,
-      (sum, item) => sum + ((item['total'] ?? 0) as num).toDouble(),
-    );
+  List<Map<String, dynamic>> _buildTrendData() {
+    final monthSpent = _monthSpent;
+    final labels = ['Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'];
+    final demoValues = [31000.0, 44000.0, 38000.0, 52000.0, 41000.0, monthSpent];
+    return List.generate(labels.length, (i) => {'label': labels[i], 'value': demoValues[i]});
+  }
 
+  Widget _buildTrendChart(List<Map<String, dynamic>> months, AccentPalette brand) {
+    final maxVal = months.fold<double>(0, (m, e) {
+      final v = (e['value'] as num).toDouble();
+      return v > m ? v : m;
+    });
+
+    return FintechCard(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+      child: SizedBox(
+        height: 140,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: months.map((m) {
+            final value = (m['value'] as num).toDouble();
+            final heightPct = maxVal > 0 ? value / maxVal : 0.0;
+            final isCurrent = m == months.last;
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: FractionallySizedBox(
+                          heightFactor: heightPct.clamp(0.08, 1.0),
+                          widthFactor: 1,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? brand.main
+                                  : brand.main.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      m['label'] as String,
+                      style: AppTypography.jakarta(
+                        fontSize: 10,
+                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                        color: isCurrent
+                            ? Theme.of(context).colorScheme.onSurface
+                            : Theme.of(context).textTheme.bodySmall?.color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryBreakdown(Map<String, dynamic> byCategory) {
+    final entries = byCategory.entries.toList()
+      ..sort((a, b) => ((b.value as num?) ?? 0).compareTo((a.value as num?) ?? 0));
+
+    return FintechCard(
+      child: Column(
+        children: entries.map((e) {
+          final color = _categoryColor(e.key);
+          final total = byCategory.values.fold<double>(
+            0,
+            (s, v) => s + ((v as num?)?.toDouble() ?? 0),
+          );
+          final val = (e.value as num?)?.toDouble() ?? 0;
+          final pct = total > 0 ? (val / total * 100).round() : 0;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3)),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: Text(e.key.toString().toUpperCase(), style: Theme.of(context).textTheme.bodySmall)),
+                Text('$pct%', style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(width: 12),
+                FintechMoneyText(amount: val.toStringAsFixed(0), fontSize: 13),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildProviderPie(Map<String, dynamic> byProvider) {
+    return FintechCard(
+      child: SizedBox(
+        height: 200,
+        child: PieChart(
+          PieChartData(
+            sectionsSpace: 2,
+            centerSpaceRadius: 40,
+            sections: _buildPieChartSections(byProvider),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComparisonItem(String label, String value, {bool isMoney = false}) {
+    return Row(
+      children: [
+        Text('$label: ', style: Theme.of(context).textTheme.labelSmall),
+        isMoney
+            ? FintechMoneyText(amount: value, fontSize: 12)
+            : Text(value, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    );
+  }
+
+  List<PieChartSectionData> _buildPieChartSections(Map<String, dynamic> byProvider) {
+    double itemTotal(dynamic item) {
+      if (item is Map) return ((item['total'] ?? 0) as num).toDouble();
+      return ((item as num?) ?? 0).toDouble();
+    }
+
+    final total = byProvider.values.fold<double>(0, (sum, item) => sum + itemTotal(item));
     if (total == 0) return [];
 
     return byProvider.entries.map((entry) {
-      final value = ((entry.value['total'] ?? 0) as num).toDouble();
-      final percentage = (value / total * 100);
-      
+      final raw = entry.value;
+      final value = raw is Map
+          ? ((raw['total'] ?? 0) as num).toDouble()
+          : ((raw as num?) ?? 0).toDouble();
+      final percentage = value / total * 100;
+
       return PieChartSectionData(
         color: _getProviderColor(entry.key),
         value: value,
         title: '${percentage.toStringAsFixed(0)}%',
         radius: 50,
-        titleStyle: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.bold,
-          color: Colors.white,
-        ),
+        titleStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
       );
     }).toList();
   }
 
+  Color _categoryColor(String key) => switch (key.toLowerCase()) {
+        'electricity' => AppColors.electricity,
+        'water' => AppColors.water,
+        'tv' => AppColors.tv,
+        'tax' => AppColors.tax,
+        _ => context.brandAccent.main,
+      };
+
   Color _getProviderColor(String provider) {
     switch (provider.toUpperCase()) {
       case 'ESCOM':
-        return Colors.yellow[700]!;
+        return AppColors.electricity;
       case 'LLWB':
       case 'BWB':
       case 'NRW':
-        return Colors.blue;
+        return AppColors.water;
       case 'DSTV':
-        return Colors.purple;
+        return AppColors.tv;
       case 'GOTV':
-        return Colors.green;
+        return AppColors.success;
       default:
-        return Colors.grey;
-    }
-  }
-
-  Color _getTipColor(String? type) {
-    switch (type) {
-      case 'warning':
-        return Colors.orange;
-      case 'success':
-        return Colors.green;
-      case 'danger':
-        return Colors.red;
-      default:
-        return Colors.blue;
+        return context.brandAccent.main;
     }
   }
 
@@ -400,5 +448,34 @@ class _InsightsTabState extends State<InsightsTab> {
       default:
         return Icons.lightbulb;
     }
+  }
+
+  void _editBudget() {
+    final controller = TextEditingController(text: _monthlyBudget.toStringAsFixed(0));
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Monthly Budget'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Budget (MWK)', prefixText: 'MWK '),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              final v = double.tryParse(controller.text.trim());
+              if (v != null && v > 0) {
+                await ApiService.setMonthlyBudget(v);
+                if (mounted) setState(() => _monthlyBudget = v);
+              }
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
   }
 }

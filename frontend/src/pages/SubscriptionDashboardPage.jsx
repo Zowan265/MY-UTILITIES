@@ -4,6 +4,8 @@ import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
+import { ErrorState } from '../components/ErrorState';
+import { classifyError } from '../lib/apiError';
 import {
   Tv, Check, Clock, AlertTriangle, Activity, BarChart3,
   PieChart, Lightbulb, BellRing, Monitor, Download
@@ -55,6 +57,7 @@ const TransactionItem = ({ transaction, showDownload = false }) => {
 export default function SubscriptionDashboardPage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [selectedAccount, setSelectedAccount] = useState(null);
   const [accountHistory, setAccountHistory] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -63,14 +66,17 @@ export default function SubscriptionDashboardPage() {
   useEffect(() => { fetchSubscriptions(); }, []);
 
   const fetchSubscriptions = async () => {
+    setLoading(true);
+    setError(null);
     try {
       const response = await api.get("/subscriptions/dashboard");
       setData(response.data);
       if (response.data.subscriptions?.length > 0) {
         loadAccountHistory(response.data.subscriptions[0]);
       }
-    } catch (error) {
-      console.error("Failed to load subscriptions:", error);
+    } catch (err) {
+      console.error("Failed to load subscriptions:", err);
+      setError(classifyError(err));
     } finally {
       setLoading(false);
     }
@@ -82,8 +88,8 @@ export default function SubscriptionDashboardPage() {
     try {
       const response = await api.get(`/subscriptions/${subscription.account_number}/history`);
       setAccountHistory(response.data);
-    } catch (error) {
-      toast.error("Failed to load subscription history");
+    } catch (err) {
+      toast.error(`Could not load subscription history: ${classifyError(err).message}`);
     } finally {
       setHistoryLoading(false);
     }
@@ -110,6 +116,10 @@ export default function SubscriptionDashboardPage() {
         </div>
       </div>
     );
+  }
+
+  if (error) {
+    return <ErrorState error={error} onRetry={fetchSubscriptions} />;
   }
 
   if (!data || data.subscriptions.length === 0) {
