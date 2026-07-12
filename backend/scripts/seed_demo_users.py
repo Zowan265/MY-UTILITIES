@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from utils.config import IS_PRODUCTION
 from utils.database import db
 from utils.pin import hash_pin
+from utils.user_crypto import find_user_by_identifier, prepare_user_for_storage
 
 
 def _random_pin() -> str:
@@ -32,7 +33,7 @@ DEMO_USERS = [
         "id": "demo-admin-001",
         "phone": "+265984664723",
         "email": "info.utilities.mw@gmail.com",
-        "full_name": "Demo Admin",
+        "full_name": "Bilal Luwemba",
         "is_admin": True,
         "is_verified": True,
     },
@@ -57,9 +58,25 @@ async def main() -> None:
 
     for user in DEMO_USERS:
         pin = _random_pin()
-        doc = {**user, "pin_hash": hash_pin(pin), "created_at": now}
-        key = {"phone": user["phone"]} if user.get("phone") else {"email": user["email"]}
-        await db.users.update_one(key, {"$set": doc}, upsert=True)
+        base = {
+            **user,
+            "pin_hash": hash_pin(pin),
+            "created_at": now,
+        }
+        encrypted = prepare_user_for_storage(base)
+
+        existing = None
+        if user.get("phone"):
+            existing = await find_user_by_identifier("phone", user["phone"])
+        if not existing and user.get("email"):
+            existing = await find_user_by_identifier("email", user["email"])
+
+        if existing:
+            encrypted["created_at"] = existing.get("created_at", now)
+            await db.users.update_one({"id": existing["id"]}, {"$set": encrypted})
+        else:
+            await db.users.insert_one(encrypted)
+
         label = user["phone"] or user["email"]
         printed.append((user["full_name"], label, pin))
         print(f"Seeded user: {user['full_name']} ({label})")

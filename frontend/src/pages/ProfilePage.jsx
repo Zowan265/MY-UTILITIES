@@ -13,7 +13,11 @@ import { API_URL } from '../config';
 const ProfilePage = () => {
   const { user, updateUser, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const [formData, setFormData] = useState({ full_name: user?.full_name || "", email: user?.email || "" });
+  const [formData, setFormData] = useState({
+    full_name: user?.full_name || "",
+    email: user?.email || "",
+    phone: user?.phone || "",
+  });
   const [loading, setLoading] = useState(false);
   const [showChangePIN, setShowChangePIN] = useState(false);
   const [pinData, setPinData] = useState({ newPin: "", confirmPin: "" });
@@ -24,6 +28,16 @@ const ProfilePage = () => {
     biometricEnabled: localStorage.getItem("biometric_enabled") === "true"
   });
   const [biometricSupported, setBiometricSupported] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setFormData({
+        full_name: user.full_name || "",
+        email: user.email || "",
+        phone: user.phone || "",
+      });
+    }
+  }, [user]);
 
   useEffect(() => {
     if (window.PublicKeyCredential) {
@@ -54,6 +68,7 @@ const ProfilePage = () => {
       const params = new URLSearchParams();
       if (formData.full_name) params.append("full_name", formData.full_name);
       if (formData.email) params.append("email", formData.email);
+      if (formData.phone) params.append("phone", formData.phone);
       const response = await axios.put(`${API_URL}/auth/profile?${params.toString()}`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
@@ -163,7 +178,7 @@ const ProfilePage = () => {
           </div>
           <div>
             <p className="font-semibold text-lg">{user?.full_name || "User"}</p>
-            <p className="text-muted-foreground">{user?.phone}</p>
+            <p className="text-muted-foreground">{user?.phone || user?.email || "No phone added yet"}</p>
             {user?.is_admin && <span className="inline-block mt-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded">Admin</span>}
           </div>
         </div>
@@ -178,6 +193,12 @@ const ProfilePage = () => {
             <label className="block text-sm font-medium mb-2">Email</label>
             <input type="email" value={formData.email} onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
               placeholder="Enter your email" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-2">Phone Number</label>
+            <input type="tel" value={formData.phone} onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
+              placeholder="0984664723" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
+            <p className="text-xs text-muted-foreground mt-1">Add your phone to log in with phone + PIN (SMS not required until Twilio is live).</p>
           </div>
           <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Update Profile"}

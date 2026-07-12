@@ -195,7 +195,9 @@ class _HomeTabState extends State<HomeTab> {
 
     return FintechHeroCard(
       greeting: 'Welcome back,',
-      name: (fullName != null && fullName.isNotEmpty) ? fullName : 'Guest',
+      name: (fullName != null && fullName.isNotEmpty)
+          ? fullName.trim().split(RegExp(r'\s+')).first
+          : 'User',
       avatar: Container(
         width: 48,
         height: 48,

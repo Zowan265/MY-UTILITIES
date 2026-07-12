@@ -11,7 +11,7 @@ const LandingPage = () => {
 
   const welcomeName = user?.full_name?.trim()
     ? user.full_name.trim().split(/\s+/)[0]
-    : 'there';
+    : 'User';
 
   const services = [
     {

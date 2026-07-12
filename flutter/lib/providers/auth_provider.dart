@@ -126,6 +126,23 @@ class AuthProvider extends ChangeNotifier {
     _error = null;
     notifyListeners();
   }
+
+  Future<Map<String, dynamic>> updateProfile({
+    String? fullName,
+    String? email,
+    String? phone,
+  }) async {
+    final result = await ApiService.updateProfile(
+      fullName: fullName,
+      email: email,
+      phone: phone,
+    );
+    if (result['success'] == true) {
+      _user = result['user'];
+      notifyListeners();
+    }
+    return result;
+  }
   
   void clearError() {
     _error = null;
