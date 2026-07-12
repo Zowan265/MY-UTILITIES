@@ -33,6 +33,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y \
     nginx \
     supervisor \
+    gettext-base \
     && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt ./backend/
@@ -42,15 +43,17 @@ COPY backend/ ./backend/
 
 COPY --from=frontend-builder /app/frontend/build ./frontend/build
 
-COPY deployment/nginx.conf /etc/nginx/sites-available/default
+COPY deployment/nginx.conf.template /etc/nginx/sites-available/default.template
 COPY deployment/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY deployment/start.sh /app/deployment/start.sh
+RUN chmod +x /app/deployment/start.sh
 
 ENV ENV=production
 ENV PYTHONPATH=/app/backend
 
-EXPOSE 80
+EXPOSE 10000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1/health')" || exit 1
+  CMD sh -c 'python -c "import os,urllib.request; p=os.environ.get(\"PORT\",\"80\"); urllib.request.urlopen(f\"http://127.0.0.1:{p}/health\")"' || exit 1
 
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
+CMD ["/app/deployment/start.sh"]

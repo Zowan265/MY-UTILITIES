@@ -1,0 +1,93 @@
+# Render Blueprint — SmartPay Utilities (utilities.mw)
+# Apply: Render Dashboard → Blueprints → New Blueprint Instance → connect this repo.
+# Secrets (sync: false) are prompted on first deploy; add values in Dashboard → Environment.
+
+services:
+  - type: web
+    name: SmartPay Utilities
+    runtime: docker
+    region: frankfurt
+    plan: starter
+    healthCheckPath: /health
+    domains:
+      - utilities.mw
+      - www.utilities.mw
+    dockerfilePath: ./Dockerfile
+    dockerBuildArgs:
+      REACT_APP_BACKEND_URL: https://smartpay-utilities.onrender.com
+    envVars:
+      # Baked into React at build time (also passed as docker build arg above)
+      - key: REACT_APP_BACKEND_URL
+        value: https://smartpay-utilities.onrender.com
+      - key: ENV
+        value: production
+      - key: SITE_DOMAIN
+        value: utilities.mw
+      - key: DB_BACKEND
+        value: supabase
+      - key: FRONTEND_URL
+        value: https://smartpay-utilities.onrender.com
+      - key: BACKEND_URL
+        value: https://smartpay-utilities.onrender.com
+      - key: CORS_ORIGINS
+        value: https://smartpay-utilities.onrender.com,https://utilities.mw,https://www.utilities.mw
+      - key: SITE_DISPLAY_NAME
+        value: Utilities MW
+      - key: BUSINESS_EMAIL
+        value: info.utilities.mw@gmail.com
+      - key: SENDER_EMAIL
+        value: info.utilities.mw@gmail.com
+      - key: SENDER_NAME
+        value: Utilities MW
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        value: info.utilities.mw@gmail.com
+      - key: PAYCHANGU_BASE_URL
+        value: https://api.paychangu.com
+      - key: DEMO_MODE
+        value: "false"
+      - key: ALLOW_DEV_OTP
+        value: "false"
+      - key: ENABLE_API_DOCS
+        value: "false"
+      - key: ENABLE_FLUTTER_FILE_SERVE
+        value: "false"
+      - key: APP_GUARD_ENABLED
+        value: "true"
+      - key: APP_UNLOCK_EXPIRATION_MINUTES
+        value: "480"
+      - key: REQUIRE_INTEGRATIONS
+        value: "false"
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      # Supabase project oqalpdrkqhvwnywozaoh (non-secret identifiers)
+      - key: SUPABASE_URL
+        value: https://oqalpdrkqhvwnywozaoh.supabase.co
+      - key: SUPABASE_JWKS_URL
+        value: https://oqalpdrkqhvwnywozaoh.supabase.co/auth/v1/.well-known/jwks.json
+      # --- Secrets: set in Dashboard on first deploy ---
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: LOOKUP_PEPPER
+        sync: false
+      - key: APP_MASTER_PASSWORD_HASH
+        sync: false
+      - key: SUPABASE_DB_CONNECTION_STRING
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: PAYCHANGU_PUBLIC_KEY
+        sync: false
+      - key: PAYCHANGU_SECRET_KEY
+        sync: false
+      - key: PAYCHANGU_WEBHOOK_SECRET
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
