@@ -6,6 +6,7 @@ import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../models/models.dart' as models;
 import '../utils/app_error.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
@@ -357,16 +358,14 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         final transaction = result['transaction'] as models.Transaction;
         final timeoutSeconds = result['paymentTimeoutSeconds'] ?? ApiService.paymentTimeoutSeconds;
         
-        Navigator.push(
+        AppNavigation.push(
           context,
-          MaterialPageRoute(
-            builder: (_) => PaymentScreen(
-              transaction: transaction,
-              provider: widget.provider,
-              customerName: ApiService.customerNameFromValidation(_validationResult),
-              timeoutSeconds: timeoutSeconds,
-              location: _currentPosition,
-            ),
+          PaymentScreen(
+            transaction: transaction,
+            provider: widget.provider,
+            customerName: ApiService.customerNameFromValidation(_validationResult),
+            timeoutSeconds: timeoutSeconds,
+            location: _currentPosition,
           ),
         );
       } else {
@@ -641,6 +640,9 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   }
 
   Widget _buildAmountStep(bool isDark) {
+    final holderName = ApiService.customerNameFromValidation(_validationResult);
+    final accountLabel = widget.provider.accountLabel ?? 'Account';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -650,12 +652,11 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
             child: FintechBanner(
               type: FintechBannerType.success,
               icon: Icons.check_circle,
-              title: _isTaxProvider ? 'Reference Verified' : 'Account Verified',
-              message: [
-                if (ApiService.customerNameFromValidation(_validationResult) != null)
-                  ApiService.customerNameFromValidation(_validationResult)!,
-                _accountController.text,
-              ].join('\n'),
+              title: holderName ??
+                  (_isTaxProvider ? 'Reference Verified' : 'Account Verified'),
+              message: holderName != null
+                  ? '$accountLabel: ${_accountController.text}'
+                  : _accountController.text,
             ),
           ),
 
@@ -670,7 +671,8 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildReviewRow('Account', _accountController.text),
+              if (holderName != null) _buildReviewRow('Account Holder', holderName),
+              _buildReviewRow(accountLabel, _accountController.text),
               if (widget.provider.type == 'tv' && _selectedPackage != null)
                 _buildReviewRow('Package', _selectedPackage!.name)
               else

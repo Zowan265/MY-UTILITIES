@@ -6,13 +6,13 @@ import '../widgets/biller_picker_sheet.dart';
 import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
 import 'services_tab.dart';
-import 'insights_tab.dart';
+import 'monitoring_tab.dart';
 import 'profile_tab.dart';
 import 'buy_token_screen.dart';
 import '../services/api_service.dart';
 import '../utils/app_navigation.dart';
 
-/// Single navigation shell — SmartPay redesign (Home · Pay · FAB · Insights · Profile).
+/// Single navigation shell — SmartPay redesign (Home · Pay · FAB · Monitoring · Profile).
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -31,7 +31,7 @@ class _MainScreenState extends State<MainScreen> {
   late final List<Widget> _tabs = <Widget>[
     HomeTab(onNavigateToTab: _onNavigateToTab),
     const ServicesTab(),
-    const InsightsTab(),
+    const MonitoringTab(),
     const ProfileTab(),
   ];
 

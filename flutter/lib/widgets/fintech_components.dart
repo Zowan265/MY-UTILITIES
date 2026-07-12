@@ -143,6 +143,7 @@ class FintechMetricTile extends StatelessWidget {
     required this.icon,
     required this.color,
     this.isMoney = false,
+    this.compact = false,
   });
 
   final String label;
@@ -150,9 +151,48 @@ class FintechMetricTile extends StatelessWidget {
   final IconData icon;
   final Color color;
   final bool isMoney;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    if (compact) {
+      return FintechCard(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Icon(icon, color: color, size: 18),
+            ),
+            const SizedBox(height: 8),
+            if (isMoney)
+              FintechMoneyText(amount: value, fontSize: 16)
+            else
+              Text(
+                value,
+                style: AppTypography.mono(fontSize: 16, fontWeight: FontWeight.w700),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(fontSize: 10),
+            ),
+          ],
+        ),
+      );
+    }
+
     return FintechCard(
       child: Row(
         children: [
@@ -202,17 +242,24 @@ class FintechQuickAction extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    this.compact = false,
   });
 
   final String title;
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    final iconBox = compact ? 40.0 : 48.0;
+    final iconSize = compact ? 22.0 : 24.0;
+    final verticalPad = compact ? 10.0 : 20.0;
+    final titleSize = compact ? 11.0 : 13.0;
+
     return FintechCard(
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
+      padding: EdgeInsets.symmetric(vertical: verticalPad, horizontal: compact ? 6 : 12),
       onTap: onTap,
       accentColor: color,
       interactive: true,
@@ -220,20 +267,22 @@ class FintechQuickAction extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 48,
-            height: 48,
+            width: iconBox,
+            height: iconBox,
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(AppRadius.md),
               border: Border.all(color: color.withValues(alpha: 0.2)),
             ),
-            child: Icon(icon, color: color, size: 24),
+            child: Icon(icon, color: color, size: iconSize),
           ),
-          const SizedBox(height: AppSpacing.md),
+          SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 13),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: titleSize),
           ),
         ],
       ),
@@ -241,24 +290,27 @@ class FintechQuickAction extends StatelessWidget {
   }
 }
 
-/// Hero balance / welcome card with gradient and glass stats strip.
+/// Hero welcome card with gradient and glass stats strip (SmartPay home design).
 class FintechHeroCard extends StatelessWidget {
   const FintechHeroCard({
     super.key,
     required this.greeting,
     required this.name,
-    required this.primaryMetric,
-    required this.primaryLabel,
     required this.stats,
+    this.avatar,
     this.badge,
+    this.primaryMetric,
+    this.primaryLabel,
   });
 
   final String greeting;
   final String name;
-  final String primaryMetric;
-  final String primaryLabel;
   final List<FintechHeroStat> stats;
+  final Widget? avatar;
   final Widget? badge;
+  /// Optional large metric between the header and stats strip.
+  final String? primaryMetric;
+  final String? primaryLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -284,22 +336,25 @@ class FintechHeroCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              if (avatar != null) ...[
+                avatar!,
+                const SizedBox(width: AppSpacing.md),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      greeting.toUpperCase(),
+                      greeting,
                       style: AppTypography.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 1.4,
-                        color: Colors.white.withValues(alpha: 0.75),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white.withValues(alpha: 0.8),
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
                       name,
                       style: AppTypography.inter(
@@ -315,22 +370,24 @@ class FintechHeroCard extends StatelessWidget {
               if (badge != null) badge!,
             ],
           ),
-          const SizedBox(height: AppSpacing.xl),
-          Text(
-            primaryLabel.toUpperCase(),
-            style: AppTypography.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.2,
-              color: Colors.white.withValues(alpha: 0.7),
+          if (primaryMetric != null && primaryLabel != null) ...[
+            const SizedBox(height: AppSpacing.xl),
+            Text(
+              primaryLabel!.toUpperCase(),
+              style: AppTypography.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.2,
+                color: Colors.white.withValues(alpha: 0.7),
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          FintechMoneyText(
-            amount: primaryMetric,
-            fontSize: 32,
-            color: Colors.white,
-          ),
+            const SizedBox(height: 6),
+            FintechMoneyText(
+              amount: primaryMetric!,
+              fontSize: 32,
+              color: Colors.white,
+            ),
+          ],
           const SizedBox(height: AppSpacing.lg),
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -347,13 +404,12 @@ class FintechHeroCard extends StatelessWidget {
                   border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
                 ),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     for (var i = 0; i < stats.length; i++) ...[
                       if (i > 0)
                         Container(
                           width: 1,
-                          height: 36,
+                          height: 48,
                           color: Colors.white.withValues(alpha: 0.2),
                         ),
                       Expanded(child: _HeroStatItem(stat: stats[i])),
@@ -374,11 +430,13 @@ class FintechHeroStat {
     required this.label,
     required this.value,
     this.isMoney = false,
+    this.icon,
   });
 
   final String label;
   final String value;
   final bool isMoney;
+  final IconData? icon;
 }
 
 class _HeroStatItem extends StatelessWidget {
@@ -390,6 +448,9 @@ class _HeroStatItem extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
+        if (stat.icon != null)
+          Icon(stat.icon, color: Colors.white.withValues(alpha: 0.85), size: 18),
+        if (stat.icon != null) const SizedBox(height: 6),
         stat.isMoney
             ? FintechMoneyText(
                 amount: stat.value,
@@ -401,7 +462,7 @@ class _HeroStatItem extends StatelessWidget {
                 stat.value,
                 style: AppTypography.mono(
                   fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: Colors.white,
                 ),
               ),

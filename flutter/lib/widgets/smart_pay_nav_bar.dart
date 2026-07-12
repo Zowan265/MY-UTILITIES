@@ -23,7 +23,7 @@ class SmartPayNavBar extends StatelessWidget {
   ];
 
   static const _rightItems = [
-    _NavItem(icon: Icons.insights_outlined, activeIcon: Icons.insights, label: 'Insights', index: 2),
+    _NavItem(icon: Icons.monitor_heart_outlined, activeIcon: Icons.monitor_heart, label: 'Monitor', index: 2),
     _NavItem(
       icon: Icons.account_circle_outlined,
       activeIcon: Icons.account_circle,
@@ -68,6 +68,7 @@ class SmartPayNavBar extends StatelessWidget {
               ],
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 for (final item in _leftItems)
                   Expanded(child: _NavSlot(item: item, active: currentIndex == item.index, activeColor: activeColor, inactiveColor: inactiveColor, onTap: () => onTap(item.index))),
@@ -91,16 +92,17 @@ class _CenterPayFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Transform.translate(
-      offset: const Offset(0, -14),
+    return SizedBox(
+      width: 64,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: Container(
-            width: 56,
-            height: 56,
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
@@ -110,13 +112,13 @@ class _CenterPayFab extends StatelessWidget {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: brand.main.withValues(alpha: 0.45),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
+                  color: brand.main.withValues(alpha: 0.4),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
                 ),
               ],
             ),
-            child: const Icon(Icons.bolt, color: Colors.white, size: 28),
+            child: const Icon(Icons.bolt, color: Colors.white, size: 26),
           ),
         ),
       ),

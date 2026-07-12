@@ -37,6 +37,8 @@ class _MeterOption {
 class _MonitoringTabState extends State<MonitoringTab> {
   Map<String, dynamic>? _dashboard;
   List<_MeterOption> _meterOptions = [];
+  List<Provider> _providers = [];
+  List<Transaction> _transactions = [];
   bool _loading = true;
   AppError? _error;
   bool _selectingMeter = false;
@@ -253,6 +255,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
         ApiService.getMonitoringDashboard(),
         ApiService.getSavedAccounts(),
         ApiService.getProviders(),
+        ApiService.getTransactions(),
       ]);
 
       if (!mounted) return;
@@ -260,12 +263,16 @@ class _MonitoringTabState extends State<MonitoringTab> {
       final dashboard = results[0] as Map<String, dynamic>;
       final accounts = results[1] as List<SavedAccount>;
       final providers = results[2] as List<Provider>;
+      final transactions = results[3] as List<Transaction>;
 
       setState(() {
         _dashboard = dashboard;
+        _providers = providers;
+        _transactions = transactions;
         _meterOptions = _buildMeterOptions(
           accounts,
           providers,
+          transactions,
           List<Map<String, dynamic>>.from(dashboard['meters'] ?? []),
         );
         _loading = false;
@@ -282,21 +289,19 @@ class _MonitoringTabState extends State<MonitoringTab> {
   List<_MeterOption> _buildMeterOptions(
     List<SavedAccount> accounts,
     List<Provider> providers,
+    List<Transaction> transactions,
     List<Map<String, dynamic>> monitoredMeters,
   ) {
-    final utilityCodes = providers
-        .where((p) => p.type == 'electricity' || p.type == 'water')
-        .map((p) => p.code)
-        .toSet();
-
     final options = <String, _MeterOption>{};
 
     void add(String meterNumber, String providerCode, String label) {
-      if (meterNumber.isEmpty || !utilityCodes.contains(providerCode)) return;
-      final key = '${meterNumber}_$providerCode';
+      final normalized = _resolveProviderCode(providerCode, providers);
+      if (meterNumber.isEmpty || normalized == null) return;
+      if (!_isMonitorableProvider(normalized, providers)) return;
+      final key = '${meterNumber}_$normalized';
       options[key] = _MeterOption(
         meterNumber: meterNumber,
-        providerCode: providerCode,
+        providerCode: normalized,
         label: label,
       );
     }
@@ -305,7 +310,16 @@ class _MonitoringTabState extends State<MonitoringTab> {
       add(
         account.accountNumber,
         account.providerCode,
-        account.nickname ?? account.accountNumber,
+        account.nickname ?? account.customerName ?? account.accountNumber,
+      );
+    }
+
+    for (final txn in transactions) {
+      if (txn.status != 'success' && txn.status != 'completed') continue;
+      add(
+        txn.accountNumber,
+        txn.providerCode,
+        txn.customerName ?? txn.accountNumber,
       );
     }
 
@@ -320,6 +334,207 @@ class _MonitoringTabState extends State<MonitoringTab> {
     final list = options.values.toList()
       ..sort((a, b) => a.label.compareTo(b.label));
     return list;
+  }
+
+  String? _resolveProviderCode(String raw, List<Provider> providers) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final upper = trimmed.toUpperCase();
+
+    for (final provider in providers) {
+      if (provider.code.toUpperCase() == upper) return provider.code;
+    }
+
+    const aliases = {
+      'LLWB': 'LWB',
+      'NRW': 'NRWB',
+      'ESCOM_PREPAID': 'ESCOM',
+      'ESCOM_POSTPAID': 'ESCOM',
+    };
+    final mapped = aliases[upper];
+    if (mapped != null && providers.any((p) => p.code.toUpperCase() == mapped)) {
+      return providers.firstWhere((p) => p.code.toUpperCase() == mapped).code;
+    }
+
+    for (final provider in providers) {
+      final code = provider.code.toUpperCase();
+      if (upper.contains(code) || code.contains(upper)) {
+        return provider.code;
+      }
+    }
+
+    if (upper.contains('ESCOM')) {
+      for (final provider in providers) {
+        if (provider.type == 'electricity') return provider.code;
+      }
+      return 'ESCOM';
+    }
+
+    if (upper.contains('WB') || upper.contains('WATER')) {
+      final water = providers.where((p) => p.type == 'water').toList();
+      if (water.isNotEmpty) return water.first.code;
+    }
+
+    return trimmed;
+  }
+
+  bool _isMonitorableProvider(String providerCode, List<Provider> providers) {
+    for (final provider in providers) {
+      if (provider.code == providerCode) {
+        return provider.type == 'electricity' || provider.type == 'water';
+      }
+    }
+    final upper = providerCode.toUpperCase();
+    return upper.contains('ESCOM') ||
+        upper.contains('WB') ||
+        upper.contains('WATER') ||
+        upper.contains('LWB') ||
+        upper.contains('BWB') ||
+        upper.contains('NRWB');
+  }
+
+  String? get _selectedMeterLabel {
+    if (_selectedMeterKey == null) return null;
+    for (final meter in _meterOptions) {
+      if (meter.key == _selectedMeterKey) {
+        return '${meter.label} (${meter.providerCode})';
+      }
+    }
+    return null;
+  }
+
+  Future<void> _showMeterPicker() async {
+    if (_selectingMeter) return;
+
+    if (_meterOptions.isEmpty) {
+      await _showAddMeterDialog();
+      return;
+    }
+
+    final picked = await showModalBottomSheet<_MeterOption>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Text(
+                'Select a meter',
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: _meterOptions.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, indent: 20, endIndent: 20),
+                itemBuilder: (ctx, index) {
+                  final meter = _meterOptions[index];
+                  final isElectricity = meter.providerCode.toUpperCase().contains('ESCOM');
+                  return ListTile(
+                    leading: Icon(
+                      isElectricity ? Icons.bolt : Icons.water_drop,
+                      color: isElectricity ? AppColors.electricity : AppColors.water,
+                    ),
+                    title: Text(meter.label),
+                    subtitle: Text('${meter.providerCode} · ${meter.meterNumber}'),
+                    onTap: () => Navigator.pop(ctx, meter),
+                  );
+                },
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_circle_outline, color: AppColors.primary),
+              title: const Text('Add meter manually'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _showAddMeterDialog();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (picked != null) {
+      await _onMeterSelected(picked.key);
+    }
+  }
+
+  Future<void> _showAddMeterDialog() async {
+    final meterController = TextEditingController();
+    final utilityProviders =
+        _providers.where((p) => p.type == 'electricity' || p.type == 'water').toList();
+    String? providerCode =
+        utilityProviders.isNotEmpty ? utilityProviders.first.code : null;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final utilityProviders =
+              _providers.where((p) => p.type == 'electricity' || p.type == 'water').toList();
+          return AlertDialog(
+            title: const Text('Add meter'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: meterController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Meter / account number',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: providerCode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Provider'),
+                  items: utilityProviders
+                      .map(
+                        (p) => DropdownMenuItem(
+                          value: p.code,
+                          child: Text(p.name),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setDialogState(() => providerCode = value),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+              ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+            ],
+          );
+        },
+      ),
+    );
+
+    final meterNumber = meterController.text.trim();
+    meterController.dispose();
+
+    if (confirmed != true || meterNumber.isEmpty || providerCode == null) return;
+
+    final key = '${meterNumber}_$providerCode';
+    if (!_meterOptions.any((m) => m.key == key)) {
+      setState(() {
+        _meterOptions = [
+          ..._meterOptions,
+          _MeterOption(
+            meterNumber: meterNumber,
+            providerCode: providerCode!,
+            label: meterNumber,
+          ),
+        ]..sort((a, b) => a.label.compareTo(b.label));
+      });
+    }
+
+    await _onMeterSelected(key);
   }
 
   Map<String, dynamic> _computeStatistics(Map<String, dynamic>? historyData) {
@@ -426,6 +641,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
         _meterOptions = _buildMeterOptions(
           accounts,
           providers,
+          _transactions,
           List<Map<String, dynamic>>.from(dashboard['meters'] ?? []),
         );
       });
@@ -450,6 +666,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
 
     if (_loading) {
       return const Scaffold(
+        backgroundColor: Colors.transparent,
         body: Center(child: CircularProgressIndicator()),
       );
     }
@@ -535,30 +752,40 @@ class _MonitoringTabState extends State<MonitoringTab> {
         children: [
           const FintechSectionLabel(title: 'Meter to monitor'),
           const SizedBox(height: 8),
-          DropdownButtonFormField<String>(
-            initialValue: _selectedMeterKey,
-            isExpanded: true,
-            decoration: InputDecoration(
-              hintText: _meterOptions.isEmpty
-                  ? 'No meters — save one when buying a token'
-                  : 'Select a meter…',
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            ),
-            items: [
-              const DropdownMenuItem<String>(
-                value: null,
-                child: Text('Select a meter…'),
-              ),
-              ..._meterOptions.map(
-                (m) => DropdownMenuItem<String>(
-                  value: m.key,
-                  child: Text('${m.label} (${m.providerCode})'),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: _selectingMeter ? null : _showMeterPicker,
+              borderRadius: BorderRadius.circular(12),
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                  suffixIcon: const Icon(Icons.arrow_drop_down),
+                ),
+                child: Text(
+                  _selectedMeterLabel ??
+                      (_meterOptions.isEmpty ? 'Tap to add a meter' : 'Select a meter…'),
+                  style: TextStyle(
+                    color: _selectedMeterLabel != null
+                        ? Theme.of(context).colorScheme.onSurface
+                        : Theme.of(context).hintColor,
+                  ),
                 ),
               ),
-            ],
-            onChanged: _selectingMeter ? null : _onMeterSelected,
+            ),
           ),
+          if (_meterOptions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Meters come from saved accounts and past electricity/water payments.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                ),
+              ),
+            ),
           if (_selectingMeter)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -686,6 +913,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
             value: '${summary['total_meters'] ?? 0}',
             icon: Icons.speed,
             color: AppColors.primary,
+            compact: true,
           ),
         ),
         const SizedBox(width: 12),
@@ -695,6 +923,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
             value: ((summary['total_balance_units'] as num?) ?? 0).toStringAsFixed(0),
             icon: Icons.battery_charging_full,
             color: AppColors.info,
+            compact: true,
           ),
         ),
         const SizedBox(width: 12),
@@ -704,6 +933,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
             value: '${summary['low_balance_count'] ?? 0}',
             icon: Icons.warning_amber_rounded,
             color: AppColors.warning,
+            compact: true,
           ),
         ),
       ],

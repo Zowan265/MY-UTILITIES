@@ -13,7 +13,7 @@ bash "$ROOT/scripts/sync-local-ip.sh"
 LAN_IP="${LOCAL_PC_IP:-$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || echo "127.0.0.1")}"
 
 echo "Using API: http://${LAN_IP}:8001/api"
-echo "Start backend: cd ../backend && source .venv/bin/activate && uvicorn server:app --reload --port 8001"
+echo "Start backend: cd ../backend && source .venv/bin/activate && python -m uvicorn server:app --reload --host 0.0.0.0 --port 8001"
 echo ""
 
 DEVICE="${1:-}"

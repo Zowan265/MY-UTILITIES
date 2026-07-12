@@ -146,10 +146,10 @@ class _ServicesTabState extends State<ServicesTab> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
+            crossAxisCount: 3,
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
-            childAspectRatio: 0.72,
+            childAspectRatio: 0.88,
           ),
           itemCount: actions.length,
           itemBuilder: (context, index) {
@@ -158,6 +158,7 @@ class _ServicesTabState extends State<ServicesTab> {
               title: action['label'] as String,
               icon: action['icon'] as IconData,
               color: action['color'] as Color,
+              compact: true,
               onTap: () => _navigateToScreen(action['screen'] as String),
             );
           },

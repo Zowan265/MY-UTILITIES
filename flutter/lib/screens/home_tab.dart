@@ -6,10 +6,8 @@ import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../constants/accent_palettes.dart';
 import '../utils/theme.dart';
-import '../widgets/biller_picker_sheet.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
-import '../widgets/wallet_topup_sheet.dart';
 import 'buy_token_screen.dart';
 import 'wallet_tab.dart';
 
@@ -24,13 +22,11 @@ class HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<HomeTab> {
   Map<String, dynamic> _stats = {};
-  Map<String, dynamic>? _wallet;
   List<Transaction> _recentTransactions = [];
   List<Provider> _providers = [];
   List<dynamic> _scheduledRules = [];
   double _monthlyBudget = 60000;
   bool _loading = true;
-  bool _hideBalance = false;
   AppError? _error;
 
   @override
@@ -48,7 +44,6 @@ class _HomeTabState extends State<HomeTab> {
     try {
       final results = await Future.wait([
         ApiService.getStats(),
-        ApiService.getWallet(),
         ApiService.getTransactions(),
         ApiService.getProviders(),
         ApiService.getAutoPayRules(),
@@ -58,11 +53,10 @@ class _HomeTabState extends State<HomeTab> {
       if (mounted) {
         setState(() {
           _stats = results[0] as Map<String, dynamic>;
-          _wallet = results[1] as Map<String, dynamic>;
-          _recentTransactions = (results[2] as List<Transaction>).take(5).toList();
-          _providers = results[3] as List<Provider>;
-          _scheduledRules = results[4] as List<dynamic>;
-          _monthlyBudget = results[5] as double;
+          _recentTransactions = (results[1] as List<Transaction>).take(5).toList();
+          _providers = results[2] as List<Provider>;
+          _scheduledRules = results[3] as List<dynamic>;
+          _monthlyBudget = results[4] as double;
           _loading = false;
         });
       }
@@ -76,32 +70,15 @@ class _HomeTabState extends State<HomeTab> {
     }
   }
 
-  double get _walletBalance => (_wallet?['balance'] as num?)?.toDouble() ?? 0;
 
   double get _monthSpent =>
-      (_stats['this_month'] ?? _stats['total_amount'] ?? 0).toDouble();
+      (_stats['this_month'] as num?)?.toDouble() ??
+      (_stats['current_month_total'] as num?)?.toDouble() ??
+      (_stats['total_amount'] as num?)?.toDouble() ??
+      0;
 
   int get _budgetPercent =>
       _monthlyBudget <= 0 ? 0 : (_monthSpent / _monthlyBudget * 100).round().clamp(0, 999);
-
-  String _greeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-  }
-
-  String _firstName(String? fullName) {
-    if (fullName == null || fullName.isEmpty) return 'there';
-    return fullName.split(' ').first;
-  }
-
-  String _initials(String? fullName) {
-    if (fullName == null || fullName.isEmpty) return 'U';
-    final parts = fullName.trim().split(RegExp(r'\s+'));
-    if (parts.length == 1) return parts[0].substring(0, 1).toUpperCase();
-    return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-  }
 
   void _navigateToBuyToken(String type, {String? providerCode}) {
     Provider provider;
@@ -122,15 +99,6 @@ class _HomeTabState extends State<HomeTab> {
       );
     }
     AppNavigation.push(context, BuyTokenScreen(provider: provider));
-  }
-
-  Future<void> _openBillerPicker() async {
-    if (_providers.isEmpty) return;
-    await showBillerPickerSheet(
-      context,
-      providers: _providers,
-      onProviderSelected: (p) => AppNavigation.push(context, BuyTokenScreen(provider: p)),
-    );
   }
 
   @override
@@ -161,7 +129,7 @@ class _HomeTabState extends State<HomeTab> {
                     children: [
                       _buildHeader(user?.fullName, brand),
                       const SizedBox(height: AppSpacing.lg),
-                      _buildWalletCard(brand),
+                      _buildWelcomeCard(user?.fullName, brand),
                       const SizedBox(height: AppSpacing.xl),
                       _buildQuickPaySection(),
                       const SizedBox(height: AppSpacing.xl),
@@ -181,43 +149,16 @@ class _HomeTabState extends State<HomeTab> {
   Widget _buildHeader(String? fullName, AccentPalette brand) {
     return Row(
       children: [
-        Container(
-          width: 42,
-          height: 42,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [brand.light, brand.deep],
-            ),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            _initials(fullName),
-            style: AppTypography.jakarta(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
+        Text(
+          'SmartPay',
+          style: AppTypography.jakarta(
+            fontSize: 26,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('${_greeting()},', style: Theme.of(context).textTheme.bodySmall),
-              Text(
-                '${_firstName(fullName)} ${fullName?.split(' ').skip(1).join(' ') ?? ''}'.trim(),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
-              ),
-            ],
-          ),
-        ),
+        const Spacer(),
         if (ApiService.offlineMode) _demoBadge(),
         IconButton(
           icon: Stack(
@@ -245,151 +186,42 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
-  Widget _buildWalletCard(AccentPalette brand) {
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: brand.gradient,
+  Widget _buildWelcomeCard(String? fullName, AccentPalette brand) {
+    final totalSpent = (_stats['total_spent'] as num?)?.toDouble() ?? 0;
+    final txCount = (_stats['total_tokens'] as num?)?.toInt() ?? 0;
+    final savedCount = (_stats['saved_accounts'] as num?)?.toInt() ?? 0;
+
+    return FintechHeroCard(
+      greeting: 'Welcome back,',
+      name: (fullName != null && fullName.isNotEmpty) ? fullName : 'Guest',
+      avatar: Container(
+        width: 48,
+        height: 48,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.2),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
         ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: brand.main.withValues(alpha: 0.35),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
+        child: Icon(Icons.person, color: Colors.white.withValues(alpha: 0.95), size: 28),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.account_balance_wallet, color: Colors.white70, size: 16),
-              const SizedBox(width: 7),
-              Text(
-                'SMARTPAY WALLET',
-                style: AppTypography.jakarta(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.6,
-                  color: Colors.white.withValues(alpha: 0.8),
-                ),
-              ),
-              const Spacer(),
-              GestureDetector(
-                onTap: () => setState(() => _hideBalance = !_hideBalance),
-                child: Icon(
-                  _hideBalance ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                  color: Colors.white.withValues(alpha: 0.85),
-                  size: 20,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          if (_hideBalance)
-            Text(
-              '••••••',
-              style: AppTypography.mono(fontSize: 38, fontWeight: FontWeight.w700, color: Colors.white),
-            )
-          else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(
-                    'MWK',
-                    style: AppTypography.jakarta(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white.withValues(alpha: 0.75),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  NumberFormat('#,##0').format(_walletBalance),
-                  style: AppTypography.mono(
-                    fontSize: 38,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    letterSpacing: -1,
-                  ),
-                ),
-              ],
-            ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: Material(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    onTap: () async {
-                      await showWalletTopUpAmountSheet(context);
-                      if (mounted) _loadData();
-                    },
-                    borderRadius: BorderRadius.circular(14),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.add, color: Colors.white, size: 18),
-                          const SizedBox(width: 7),
-                          Text(
-                            'Top Up',
-                            style: AppTypography.jakarta(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Material(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(14),
-                  child: InkWell(
-                    onTap: _openBillerPicker,
-                    borderRadius: BorderRadius.circular(14),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.bolt, color: brand.deep, size: 18),
-                          const SizedBox(width: 7),
-                          Text(
-                            'Pay a Bill',
-                            style: AppTypography.jakarta(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                              color: brand.deep,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
+      stats: [
+        FintechHeroStat(
+          label: 'Total Spent',
+          value: NumberFormat('#,##0').format(totalSpent),
+          isMoney: true,
+          icon: Icons.account_balance_wallet_outlined,
+        ),
+        FintechHeroStat(
+          label: 'Transactions',
+          value: '$txCount',
+          icon: Icons.receipt_long_outlined,
+        ),
+        FintechHeroStat(
+          label: 'Saved',
+          value: '$savedCount',
+          icon: Icons.bookmark_outline,
+        ),
+      ],
     );
   }
 

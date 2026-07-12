@@ -151,6 +151,70 @@ class ApiService {
     return _headers;
   }
 
+  /// Backend category buckets use `{total, count, fees, providers}` — flatten for UI.
+  static Map<String, dynamic> _normalizeInsightsPayload(Map<String, dynamic> raw) {
+    final normalized = Map<String, dynamic>.from(raw);
+    final summary = Map<String, dynamic>.from(raw['summary'] as Map? ?? {});
+
+    if (!summary.containsKey('this_month_total') &&
+        summary.containsKey('current_month_total')) {
+      summary['this_month_total'] = summary['current_month_total'];
+    }
+    normalized['summary'] = summary;
+    normalized['total_spent_this_month'] =
+        summary['current_month_total'] ?? summary['this_month_total'];
+
+    final byCategory = raw['by_category'] as Map<String, dynamic>? ?? {};
+    final flatCategory = <String, dynamic>{};
+    final byProvider =
+        Map<String, dynamic>.from(raw['by_provider'] as Map? ?? {});
+
+    for (final entry in byCategory.entries) {
+      final value = entry.value;
+      if (value is Map) {
+        flatCategory[entry.key] = value['total'] ?? 0;
+        final providers = value['providers'] as List? ?? [];
+        for (final provider in providers) {
+          if (provider is Map && provider['provider'] != null) {
+            byProvider[provider['provider'].toString()] = {
+              'total': provider['total'] ?? 0,
+              'count': provider['count'] ?? 0,
+            };
+          }
+        }
+      } else {
+        flatCategory[entry.key] = value;
+      }
+    }
+
+    if (flatCategory.isNotEmpty) {
+      normalized['by_category'] = flatCategory;
+    }
+    if (byProvider.isNotEmpty) {
+      normalized['by_provider'] = byProvider;
+    }
+
+    final rawTips = raw['tips'];
+    if (rawTips is List) {
+      normalized['tips'] = rawTips.map((tip) {
+        if (tip is! Map) return tip;
+        if (tip.containsKey('title')) return tip;
+        return {
+          'type': 'info',
+          'title': (tip['category'] ?? 'Tip').toString().toUpperCase(),
+          'description': tip['tip'] ?? tip['description'] ?? '',
+        };
+      }).toList();
+    }
+
+    final prediction = raw['prediction_next_month'] ?? raw['next_month_prediction'];
+    if (prediction is num) {
+      normalized['prediction_next_month'] = prediction;
+    }
+
+    return normalized;
+  }
+
   static String? _adminApiErrorMessage(http.Response response, String fallback) {
     String? detail;
     try {
@@ -762,15 +826,39 @@ class ApiService {
     }
     
     try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/stats'),
-        headers: _headers,
-      ).timeout(const Duration(seconds: 30));
+      final headers = await _authHeaders;
+      final statsResponse = await http
+          .get(Uri.parse('$baseUrl/dashboard/stats'), headers: headers)
+          .timeout(const Duration(seconds: 30));
 
-      if (response.statusCode == 200) {
-        return jsonDecode(response.body);
+      if (statsResponse.statusCode != 200) {
+        _throwForResponse(statsResponse, fallback: 'Failed to load stats');
       }
-      _throwForResponse(response, fallback: 'Failed to load stats');
+
+      final stats = Map<String, dynamic>.from(
+        jsonDecode(statsResponse.body) as Map<String, dynamic>,
+      );
+
+      try {
+        final insightsResponse = await http
+            .get(Uri.parse('$baseUrl/insights/dashboard'), headers: headers)
+            .timeout(const Duration(seconds: 30));
+        if (insightsResponse.statusCode == 200) {
+          final insights = _normalizeInsightsPayload(
+            jsonDecode(insightsResponse.body) as Map<String, dynamic>,
+          );
+          final summary = insights['summary'] as Map<String, dynamic>? ?? {};
+          stats['this_month'] = summary['current_month_total'] ??
+              summary['this_month_total'] ??
+              0;
+          stats['last_month'] = summary['last_month_total'] ?? 0;
+        }
+      } catch (_) {
+        // Home still works if insights is unavailable.
+      }
+
+      stats['total_amount'] = stats['total_spent'] ?? stats['total_amount'] ?? 0;
+      return stats;
     } catch (e) {
       _throwForException(e);
     }
@@ -1048,7 +1136,7 @@ class ApiService {
       final response = await http
           .post(
             Uri.parse('$baseUrl/paychangu/validate'),
-            headers: _headers,
+            headers: await _authHeaders,
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 120));
@@ -1076,6 +1164,12 @@ class ApiService {
     final direct = validation['customer_name'];
     if (direct != null && direct.toString().trim().isNotEmpty) {
       return direct.toString().trim();
+    }
+    for (final key in ['details', 'account_name', 'account_holder', 'name']) {
+      final v = validation[key];
+      if (v != null && v.toString().trim().isNotEmpty) {
+        return v.toString().trim();
+      }
     }
     final data = validation['data'];
     if (data is Map) {
@@ -1955,12 +2049,40 @@ class ApiService {
     }
     
     try {
-      final response = await http.get(
-        Uri.parse('$baseUrl/insights/dashboard'),
-        headers: await _authHeaders,
-      ).timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) return jsonDecode(response.body);
-      _throwForResponse(response, fallback: 'Failed to load insights');
+      final headers = await _authHeaders;
+      final responses = await Future.wait([
+        http
+            .get(Uri.parse('$baseUrl/insights/dashboard'), headers: headers)
+            .timeout(const Duration(seconds: 30)),
+        http
+            .get(Uri.parse('$baseUrl/insights/tips'), headers: headers)
+            .timeout(const Duration(seconds: 30)),
+        http
+            .get(Uri.parse('$baseUrl/insights/predictions'), headers: headers)
+            .timeout(const Duration(seconds: 30)),
+      ]);
+
+      final dashboardResponse = responses[0];
+      if (dashboardResponse.statusCode != 200) {
+        _throwForResponse(dashboardResponse, fallback: 'Failed to load insights');
+      }
+
+      final payload = Map<String, dynamic>.from(
+        jsonDecode(dashboardResponse.body) as Map<String, dynamic>,
+      );
+
+      if (responses[1].statusCode == 200) {
+        final tips = jsonDecode(responses[1].body);
+        if (tips is List) payload['tips'] = tips;
+      }
+      if (responses[2].statusCode == 200) {
+        final predictions = jsonDecode(responses[2].body);
+        if (predictions is Map) {
+          payload['prediction_next_month'] = predictions['next_month_prediction'];
+        }
+      }
+
+      return _normalizeInsightsPayload(payload);
     } catch (e) {
       _throwForException(e);
     }

@@ -53,6 +53,7 @@ class _InsightsTabState extends State<InsightsTab> {
   double get _monthSpent {
     final summary = _insightsData?['summary'] as Map<String, dynamic>? ?? {};
     return (summary['this_month_total'] as num?)?.toDouble() ??
+        (summary['current_month_total'] as num?)?.toDouble() ??
         (_insightsData?['total_spent_this_month'] as num?)?.toDouble() ??
         0;
   }
@@ -325,8 +326,13 @@ class _InsightsTabState extends State<InsightsTab> {
   }
 
   Widget _buildCategoryBreakdown(Map<String, dynamic> byCategory) {
+    double categoryAmount(dynamic value) {
+      if (value is Map) return ((value['total'] ?? 0) as num).toDouble();
+      return ((value as num?) ?? 0).toDouble();
+    }
+
     final entries = byCategory.entries.toList()
-      ..sort((a, b) => ((b.value as num?) ?? 0).compareTo((a.value as num?) ?? 0));
+      ..sort((a, b) => categoryAmount(b.value).compareTo(categoryAmount(a.value)));
 
     return FintechCard(
       child: Column(
@@ -334,9 +340,9 @@ class _InsightsTabState extends State<InsightsTab> {
           final color = _categoryColor(e.key);
           final total = byCategory.values.fold<double>(
             0,
-            (s, v) => s + ((v as num?)?.toDouble() ?? 0),
+            (sum, value) => sum + categoryAmount(value),
           );
-          final val = (e.value as num?)?.toDouble() ?? 0;
+          final val = categoryAmount(e.value);
           final pct = total > 0 ? (val / total * 100).round() : 0;
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
