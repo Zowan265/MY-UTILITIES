@@ -191,6 +191,15 @@ class _ProfileTabState extends State<ProfileTab> {
             title: 'Account',
             children: [
               FintechSettingsTile(
+                icon: Icons.person_outline,
+                iconColor: AppColors.primary,
+                title: 'Edit Profile',
+                subtitle: (user?.phone ?? '').isNotEmpty
+                    ? 'Name, email, phone'
+                    : 'Add phone for phone + PIN login',
+                onTap: () => _showEditProfileDialog(authProvider, user),
+              ),
+              FintechSettingsTile(
                 icon: Icons.lock_outline,
                 iconColor: AppColors.warning,
                 title: 'Change PIN',
@@ -483,6 +492,108 @@ class _ProfileTabState extends State<ProfileTab> {
               );
             }),
             const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showEditProfileDialog(AuthProvider authProvider, User? user) {
+    final nameController = TextEditingController(text: user?.fullName ?? '');
+    final emailController = TextEditingController(text: user?.email ?? '');
+    final phoneController = TextEditingController(text: user?.phone ?? '');
+    var saving = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Edit Profile'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Full Name'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Email'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone Number',
+                    hintText: '0984664723',
+                    helperText: 'Add phone to log in with phone + same PIN',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final phone = phoneController.text.trim();
+                      if (phone.isNotEmpty) {
+                        final digits = phone.replaceAll(RegExp(r'[\s\-+]'), '');
+                        if (!RegExp(r'^(265)?0?\d{9}$').hasMatch(digits)) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Enter a valid Malawi phone number'),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                          return;
+                        }
+                      }
+
+                      setDialogState(() => saving = true);
+                      final result = await authProvider.updateProfile(
+                        fullName: nameController.text.trim(),
+                        email: emailController.text.trim(),
+                        phone: phone.isNotEmpty ? phone : null,
+                      );
+                      if (!mounted) return;
+
+                      setDialogState(() => saving = false);
+                      if (result['success'] == true) {
+                        Navigator.pop(dialogContext);
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Profile updated'),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            content: Text(result['error'] ?? 'Update failed'),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Save'),
+            ),
           ],
         ),
       ),

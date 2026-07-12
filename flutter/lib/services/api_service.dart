@@ -548,6 +548,66 @@ class ApiService {
       };
     }
   }
+
+  static Future<Map<String, dynamic>> updateProfile({
+    String? fullName,
+    String? email,
+    String? phone,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (_currentUser != null) {
+        final updated = User(
+          id: _currentUser!.id,
+          fullName: fullName ?? _currentUser!.fullName,
+          phone: phone ?? _currentUser!.phone,
+          email: email ?? _currentUser!.email,
+          isAdmin: _currentUser!.isAdmin,
+          isVerified: _currentUser!.isVerified,
+        );
+        if (_token != null) {
+          await _saveAuth(_token!, updated);
+        }
+        return {'success': true, 'user': updated};
+      }
+      return {'success': false, 'error': 'Not logged in'};
+    }
+
+    try {
+      final params = <String, String>{};
+      if (fullName != null && fullName.trim().isNotEmpty) {
+        params['full_name'] = fullName.trim();
+      }
+      if (email != null && email.trim().isNotEmpty) {
+        params['email'] = email.trim().toLowerCase();
+      }
+      if (phone != null && phone.trim().isNotEmpty) {
+        params['phone'] = phone.trim();
+      }
+
+      final uri = Uri.parse('$baseUrl/auth/profile').replace(queryParameters: params);
+      final response = await http
+          .put(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200) {
+        final user = User.fromJson(data);
+        if (_token != null) {
+          await _saveAuth(_token!, user);
+        }
+        return {'success': true, 'user': user};
+      }
+
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Failed to update profile',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: ${e.toString()}'};
+    }
+  }
   
   static Future<Map<String, dynamic>> register({
     required String fullName,

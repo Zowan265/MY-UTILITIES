@@ -447,19 +447,36 @@ async def get_me(current_user: dict = Depends(get_current_user)):
 async def update_profile(
     full_name: str = None,
     email: str = None,
+    phone: str = None,
     current_user: dict = Depends(get_current_user)
 ):
-    """Update user profile"""
+    """Update user profile (name, email, phone). Phone can be added after email-only signup."""
+    current_plain = decrypt_user_for_api(current_user) or {}
     update_data = {}
+
     if full_name:
-        update_data["full_name"] = full_name
+        update_data["full_name"] = full_name.strip()
+
     if email:
-        update_data["email"] = email.strip().lower()
-    
+        new_email = email.strip().lower()
+        if new_email != (current_plain.get("email") or ""):
+            taken = await find_user_by_identifier("email", new_email)
+            if taken and taken["id"] != current_user["id"]:
+                raise HTTPException(status_code=400, detail="Email already in use")
+        update_data["email"] = new_email
+
+    if phone:
+        _, normalized_phone = normalize_identifier(phone)
+        if normalized_phone != (current_plain.get("phone") or ""):
+            taken = await find_user_by_identifier("phone", normalized_phone)
+            if taken and taken["id"] != current_user["id"]:
+                raise HTTPException(status_code=400, detail="Phone number already in use")
+        update_data["phone"] = normalized_phone
+
     if update_data:
         encrypted = prepare_user_for_storage(update_data)
         await db.users.update_one({"id": current_user["id"]}, {"$set": encrypted})
-    
+
     updated_user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0})
     updated_plain = decrypt_user_for_api(updated_user)
     return UserResponse(**{k: v for k, v in updated_plain.items() if k != "pin_hash"})

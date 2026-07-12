@@ -59,11 +59,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _showError('Please enter a valid email address');
       return;
     }
-    if (phone.isEmpty) {
-      _showError('Please enter your phone number');
-      return;
-    }
-    if (!_isValidPhone(phone)) {
+    if (phone.isNotEmpty && !_isValidPhone(phone)) {
       _showError('Please enter a valid Malawi phone number (e.g. 0984664723)');
       return;
     }
@@ -82,7 +78,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final result = await authProvider.register(
       fullName: name,
       pin: pin,
-      phone: phone,
+      phone: phone.isNotEmpty ? phone : null,
       email: email,
     );
 
@@ -240,14 +236,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 16),
 
-        // Phone number
+        // Phone number (optional — add here or later in Profile)
         TextField(
           controller: _phoneController,
           keyboardType: TextInputType.phone,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
-            labelText: 'Phone Number',
+            labelText: 'Phone Number (optional)',
             hintText: '0984664723',
+            helperText: 'Add now or later in Profile to log in with phone + PIN',
             prefixIcon: Icon(Icons.phone_outlined),
           ),
         ),
