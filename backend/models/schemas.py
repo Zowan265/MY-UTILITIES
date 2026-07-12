@@ -51,7 +51,7 @@ class UserCreate(BaseModel):
 class UserResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
     id: str
-    phone: str
+    phone: Optional[str] = None
     full_name: str
     email: Optional[str] = None
     created_at: str

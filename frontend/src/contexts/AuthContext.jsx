@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import axios from 'axios';
+import { API_URL } from '../config';
 
 const AuthContext = createContext(null);
 
@@ -18,7 +20,20 @@ export const AuthProvider = ({ children }) => {
     const token = localStorage.getItem("auth_token");
     const savedUser = localStorage.getItem("user");
     if (token && savedUser) {
-      setUser(JSON.parse(savedUser));
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch {
+        localStorage.removeItem("user");
+      }
+      axios
+        .get(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+        .then((response) => {
+          localStorage.setItem("user", JSON.stringify(response.data));
+          setUser(response.data);
+        })
+        .catch(() => {
+          // Keep cached user on transient errors; logout only if token is invalid.
+        });
     }
     setLoading(false);
   }, []);

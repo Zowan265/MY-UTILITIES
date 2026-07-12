@@ -153,7 +153,7 @@ const LandingPage = () => {
                   <motion.div className="welcome-card-gradient rounded-[2.5rem] p-6 min-h-[500px]">
                     {/* Phone Header */}
                     <div className="text-center text-white mb-6">
-                      <p className="text-sm opacity-80">Welcome, Bilal</p>
+                      <p className="text-sm opacity-80">Welcome back</p>
                       <p className="text-3xl font-bold mt-1">MWK 125,000</p>
                     </div>
                     

@@ -99,7 +99,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
         });
         _showSuccess('Verification code sent!');
       } else {
-        _showError(result['error'] ?? 'Registration failed');
+        final err = (result['error'] ?? 'Registration failed').toString();
+        _showError(err);
+        if (err.toLowerCase().contains('already exists') && mounted) {
+          Future.delayed(const Duration(milliseconds: 1500), () {
+            if (!mounted) return;
+            Navigator.pop(context);
+          });
+        }
       }
     }
   }

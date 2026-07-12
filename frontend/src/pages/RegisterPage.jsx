@@ -22,6 +22,7 @@ const RegisterPage = () => {
   const [resending, setResending] = useState(false);
   const [otpTimeout, setOtpTimeout] = useState(OTP_TIMEOUT_SECONDS);
   const [otpSession, setOtpSession] = useState(0); // bump to restart the countdown
+  const [registrationIdentifier, setRegistrationIdentifier] = useState("");
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -67,11 +68,16 @@ const RegisterPage = () => {
       toast.success("Verification code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       if (response.data.expires_in_seconds) setOtpTimeout(response.data.expires_in_seconds);
+      setRegistrationIdentifier(response.data.identifier || formData.identifier.trim().toLowerCase());
       setOtpSession((s) => s + 1);
       setOtpExpired(false);
       setStep(2);
     } catch (error) {
-      toast.error(error.response?.data?.detail || "Registration failed");
+      const detail = error.response?.data?.detail || "Registration failed";
+      toast.error(detail);
+      if (typeof detail === "string" && detail.toLowerCase().includes("already exists")) {
+        setTimeout(() => navigate("/login"), 1500);
+      }
     } finally {
       setLoading(false);
     }
@@ -80,7 +86,7 @@ const RegisterPage = () => {
   const handleResendOtp = async () => {
     setResending(true);
     try {
-      const response = await axios.post(`${API_URL}/auth/resend-otp?identifier=${encodeURIComponent(formData.identifier)}`);
+      const response = await axios.post(`${API_URL}/auth/resend-otp?identifier=${encodeURIComponent(registrationIdentifier || formData.identifier)}`);
       toast.success("New verification code sent!");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       if (response.data.expires_in_seconds) setOtpTimeout(response.data.expires_in_seconds);
@@ -126,7 +132,7 @@ const RegisterPage = () => {
     setLoading(true);
     try {
       const response = await axios.post(`${API_URL}/auth/verify-registration`, { 
-        identifier: formData.identifier, 
+        identifier: registrationIdentifier || formData.identifier, 
         code 
       });
       login(response.data.access_token, response.data.user);

@@ -33,9 +33,36 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 # Constant generic message so login/reset do not reveal whether an account exists.
 _GENERIC_LOGIN_ERROR = "Invalid credentials. Please check your details and try again."
+_ACCOUNT_EXISTS_LOGIN = "An account with this email or phone already exists. Please log in."
 # Precomputed hash used to spend equivalent bcrypt time when the account is
 # missing, so response timing does not leak account existence.
 _DUMMY_PIN_HASH = hash_pin("000000")
+
+
+def _build_token_response(user: dict) -> TokenResponse:
+    """Build API token response from a stored user document."""
+    user_plain = decrypt_user_for_api(user)
+    return TokenResponse(
+        access_token=create_jwt_token(
+            user["id"],
+            user_plain.get("phone") or user_plain.get("email") or "",
+            user.get("is_admin", False),
+        ),
+        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
+    )
+
+
+async def _find_user_for_registration_data(user_data: dict) -> dict | None:
+    """Find an existing account matching pending registration user_data."""
+    email = user_data.get("email")
+    phone = user_data.get("phone")
+    if email:
+        found = await find_user_by_identifier("email", email)
+        if found:
+            return found
+    if phone:
+        return await find_user_by_identifier("phone", phone)
+    return None
 
 
 def normalize_identifier(identifier: str) -> tuple:
@@ -114,10 +141,8 @@ async def register(request: RegisterRequest, http_request: Request):
         _, phone = normalize_identifier(request.phone)
     
     email_taken, phone_taken = await user_exists_email_or_phone(email, phone)
-    if email_taken:
-        raise HTTPException(status_code=400, detail="An account with this email already exists")
-    if phone_taken:
-        raise HTTPException(status_code=400, detail="An account with this phone number already exists")
+    if email_taken or phone_taken:
+        raise HTTPException(status_code=400, detail=_ACCOUNT_EXISTS_LOGIN)
     
     otp_code = generate_otp()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
@@ -221,6 +246,12 @@ async def resend_otp(identifier: str, http_request: Request):
     else:
         logger.info(f"Resent OTP for {normalized}")
 
+    if otp_record.get("purpose") == "register":
+        user_data = otp_record.get("user_data") or {}
+        email = user_data.get("email")
+        if email:
+            send_otp_email(email, new_otp, "registration")
+
     result = {
         "success": True,
         "message": "New verification code sent",
@@ -258,9 +289,17 @@ async def verify_registration(request: OTPVerify, http_request: Request):
 
     clear_failures(lock_key)
     user_data = otp_record.get("user_data", {})
-    
+
+    # Account may already exist if a prior verify succeeded server-side but the
+    # client never received the token (e.g. email-only users when phone was required).
+    existing = await _find_user_for_registration_data(user_data)
+    if existing:
+        await db.otp_codes.delete_one({"identifier": identifier})
+        logger.info("Registration verify: existing account for %s — issuing login token", identifier)
+        return _build_token_response(existing)
+
     pin_hash = hash_pin(user_data["pin"])
-    
+
     user = prepare_user_for_storage({
         "id": str(uuid.uuid4()),
         "email": user_data.get("email"),
@@ -271,17 +310,11 @@ async def verify_registration(request: OTPVerify, http_request: Request):
         "is_admin": False,
         "pin_hash": pin_hash,
     })
-    
+
     await db.users.insert_one(user)
     await db.otp_codes.delete_one({"identifier": identifier})
-    
-    user_plain = decrypt_user_for_api(user)
-    token = create_jwt_token(user["id"], user_plain.get("phone") or user_plain.get("email"), False)
-    
-    return TokenResponse(
-        access_token=token,
-        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
-    )
+
+    return _build_token_response(user)
 
 
 @router.post("/forgot-pin")

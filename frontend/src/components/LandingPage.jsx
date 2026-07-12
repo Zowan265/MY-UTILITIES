@@ -1,11 +1,17 @@
 import React from 'react';
 import { CONTACT_EMAIL, SITE_URL } from '../config';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import { motion } from 'framer-motion';
 import { Zap, Droplets, Tv, Receipt, Shield, Clock, Smartphone, Bell, FileText, ChevronRight, Play, Users, TrendingUp, Check } from 'lucide-react';
 
 const LandingPage = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+
+  const welcomeName = user?.full_name?.trim()
+    ? user.full_name.trim().split(/\s+/)[0]
+    : 'there';
 
   const services = [
     {
@@ -154,7 +160,7 @@ const LandingPage = () => {
                   <div className="welcome-card-gradient rounded-[2.5rem] p-6 min-h-[500px]">
                     {/* Phone Header */}
                     <div className="text-center text-white mb-6">
-                      <p className="text-sm opacity-80">Welcome, Bilal</p>
+                      <p className="text-sm opacity-80">Welcome, {welcomeName}</p>
                       <p className="text-3xl font-bold mt-1">MWK 125,000</p>
                     </div>
                     
