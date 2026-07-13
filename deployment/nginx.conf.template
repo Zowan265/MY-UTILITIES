@@ -2,6 +2,17 @@ server {
     listen ${NGINX_PORT};
     server_name utilities.mw www.utilities.mw _;
 
+    # SEO files — serve as static XML/text, never SPA fallback
+    location = /robots.txt {
+        root /app/frontend/build;
+        default_type text/plain;
+    }
+
+    location = /sitemap.xml {
+        root /app/frontend/build;
+        default_type application/xml;
+    }
+
     # Frontend - serve static files
     location / {
         root /app/frontend/build;

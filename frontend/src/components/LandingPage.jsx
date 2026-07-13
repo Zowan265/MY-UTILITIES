@@ -74,7 +74,7 @@ const LandingPage = () => {
             <div className="hidden md:flex items-center gap-8">
               <a href="#services" className="text-muted-foreground hover:text-foreground transition-colors">Services</a>
               <a href="#features" className="text-muted-foreground hover:text-foreground transition-colors">Features</a>
-              <a href="#about" className="text-muted-foreground hover:text-foreground transition-colors">About</a>
+              <a href="/about" className="text-muted-foreground hover:text-foreground transition-colors">About</a>
               <button 
                 onClick={() => navigate('/login')}
                 className="px-4 py-2 border-2 border-primary text-primary rounded-xl font-semibold hover:bg-primary hover:text-white transition-all"
@@ -335,11 +335,9 @@ const LandingPage = () => {
             <div>
               <h4 className="font-bold mb-4">Company</h4>
               <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#" className="hover:text-white transition-colors">About Us</a></li>
+                <li><a href="/about" className="hover:text-white transition-colors">About Us</a></li>
                 <li>
-                  <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">
-                    {CONTACT_EMAIL}
-                  </a>
+                  <a href="/contact" className="hover:text-white transition-colors">Contact</a>
                 </li>
                 <li><a href="#" className="hover:text-white transition-colors">Careers</a></li>
                 <li><a href="#" className="hover:text-white transition-colors">Press</a></li>
@@ -348,8 +346,8 @@ const LandingPage = () => {
             <div>
               <h4 className="font-bold mb-4">Legal</h4>
               <ul className="space-y-2 text-gray-400 text-sm">
-                <li><a href="#" className="hover:text-white transition-colors">Privacy Policy</a></li>
-                <li><a href="#" className="hover:text-white transition-colors">Terms of Service</a></li>
+                <li><a href="/privacy" className="hover:text-white transition-colors">Privacy Policy</a></li>
+                <li><a href="/terms" className="hover:text-white transition-colors">Terms of Service</a></li>
                 <li><a href="#" className="hover:text-white transition-colors">Refund Policy</a></li>
               </ul>
             </div>
