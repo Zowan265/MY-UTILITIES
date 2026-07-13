@@ -9,7 +9,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { classifyError } from '../lib/apiError';
-import { getApiUrl } from '../config';
+import { getApiUrl, PAYMENT_POLL_TIMEOUT_MS } from '../config';
 
 const AUTO_HOME_SECONDS = 12;
 
@@ -39,10 +39,34 @@ const PaymentCallbackPage = () => {
     let txRef = params.get('tx_ref');
     const payStatus = params.get('status');
     if (!txRef) {
-      txRef = sessionStorage.getItem('pending_payment_ref');
+      txRef = sessionStorage.getItem('pending_payment_ref') || sessionStorage.getItem('pending_wallet_ref');
     }
     setErrorDetail(null);
     setStatus('checking');
+
+    // Wallet top-up return (WAL… reference)
+    if (txRef?.startsWith('WAL')) {
+      try {
+        const token = localStorage.getItem('auth_token');
+        const api = getApiUrl();
+        const response = await axios.get(
+          `${api}/wallet/add-funds/status/ref/${encodeURIComponent(txRef)}?sync=true`,
+          { headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 45000 }
+        );
+        if (response.data?.status === 'completed' || response.data?.success) {
+          setTransaction({ ...response.data, reference: txRef, type: 'wallet_topup' });
+          setStatus('wallet_topup_success');
+          sessionStorage.removeItem('pending_wallet_ref');
+          return;
+        }
+        setStatus('processing');
+        return;
+      } catch (err) {
+        setStatus('error');
+        setErrorDetail(classifyError(err).message);
+        return;
+      }
+    }
 
     const url = statusUrl(paymentTxId, txRef);
     if (!url) {
@@ -135,7 +159,7 @@ const PaymentCallbackPage = () => {
               /* fall through */
             }
           }
-          if (attempts >= 12) {
+          if (attempts >= 300) {
             setStatus(tx.status === 'pending' ? 'pending' : 'error');
             if (!tx.id) {
               setErrorDetail('Could not confirm payment status. Check History or retry below.');
@@ -167,7 +191,7 @@ const PaymentCallbackPage = () => {
         const interval = setInterval(async () => {
           if (await pollStatus()) clearInterval(interval);
         }, 2000);
-        setTimeout(() => clearInterval(interval), 30000);
+        setTimeout(() => clearInterval(interval), PAYMENT_POLL_TIMEOUT_MS);
       }
     } catch (error) {
       setStatus('error');
@@ -294,6 +318,28 @@ const PaymentCallbackPage = () => {
             className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
           >
             {user ? 'Go to Dashboard now' : 'Login now'}
+          </button>
+        </>
+      )}
+
+      {status === 'wallet_topup_success' && (
+        <>
+          <div className="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto">
+            <Check className="w-10 h-10 text-emerald-600" />
+          </div>
+          <h2 className="text-2xl font-bold">Wallet Top-Up Successful!</h2>
+          <p className="text-zinc-600">
+            MWK {(transaction?.amount || 0).toLocaleString()} added to your SmartPay wallet.
+            {transaction?.new_balance != null && (
+              <> New balance: MWK {Number(transaction.new_balance).toLocaleString()}.</>
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate(user ? '/wallet' : '/login', { replace: true })}
+            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+          >
+            {user ? 'View Wallet' : 'Login'}
           </button>
         </>
       )}

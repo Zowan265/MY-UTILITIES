@@ -3,11 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
-import { API_URL, BACKEND_URL } from '../config';
+import { API_URL, BACKEND_URL, PAYMENT_TIMEOUT_SECONDS } from '../config';
 import { ErrorState, ErrorBanner } from '../components/ErrorState';
 import { classifyError } from '../lib/apiError';
 import {
-  Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy, Smartphone, Landmark
+  Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy, Smartphone, Landmark, Wallet
 } from "lucide-react";
 
 const api = axios.create({ baseURL: API_URL });
@@ -16,10 +16,6 @@ api.interceptors.request.use((config) => {
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
-
-// Full payment window: confirm screen → PayChangu checkout → return (min 5 minutes,
-// keep in sync with backend PAYMENT_TIMEOUT_MINUTES)
-const PAYMENT_TIMEOUT_SECONDS = 300;
 
 function validatedCustomerName(validation) {
   if (!validation) return null;
@@ -120,6 +116,9 @@ export default function BuyTokenPage() {
   const [paymentMethod, setPaymentMethod] = useState("momo");
   const [momoNumber, setMomoNumber] = useState("");
   const [bankDetails, setBankDetails] = useState(null);
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [paymentPin, setPaymentPin] = useState("");
+  const [showPaymentPin, setShowPaymentPin] = useState(false);
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   const [awaitingBankTransfer, setAwaitingBankTransfer] = useState(false);
   const pollCancelled = React.useRef(false);
@@ -132,6 +131,14 @@ export default function BuyTokenPage() {
       setPaymentMethod("bank");
     }
   }, [selectedProvider]);
+
+  useEffect(() => {
+    if (step === 3) {
+      api.get("/wallet/balance")
+        .then((res) => setWalletBalance(res.data?.balance ?? 0))
+        .catch(() => setWalletBalance(null));
+    }
+  }, [step]);
 
   const billerMapping = { "ESCOM": "escom", "LWB": "llwb", "BWB": "blwb", "NRWB": "nrwb", "MRA": "mra", "MASM": "masm" };
 
@@ -307,6 +314,18 @@ export default function BuyTokenPage() {
   };
 
   const handleConfirmPayment = async () => {
+    if (paymentMethod === "wallet") {
+      const amount = parseFloat(formData.amount);
+      const total = amount * 1.04;
+      if (walletBalance != null && walletBalance < total) {
+        toast.error(`Insufficient wallet balance. Need MWK ${total.toLocaleString()}, have MWK ${walletBalance.toLocaleString()}`);
+        return;
+      }
+      if (!paymentPin || paymentPin.length < 4) {
+        setShowPaymentPin(true);
+        return;
+      }
+    }
     if (paymentMethod === "momo") {
       const digits = momoNumber.replace(/\D/g, "");
       if (!(digits.length === 10 && digits.startsWith("0")) && !(digits.length === 12 && digits.startsWith("265"))) {
@@ -317,6 +336,23 @@ export default function BuyTokenPage() {
     setProcessing(true);
     setSubmitError(null);
     try {
+      if (paymentMethod === "wallet") {
+        const payRes = await api.post("/wallet/pay", {
+          provider_code: selectedProvider.code,
+          account_number: formData.account_number,
+          amount: parseFloat(formData.amount),
+          payment_pin: paymentPin,
+        });
+        if (payRes.data.success && payRes.data.token) {
+          setTransaction({
+            ...payRes.data,
+            customer_name: formData.customer_name || validatedCustomerName(validationResult),
+          });
+          setStep(4);
+          toast.success("Payment successful — token ready!");
+        }
+        return;
+      }
       const tx = await createTransaction();
       if (paymentMethod === "momo") {
         const chargeRes = await api.post("/payments/direct-charge", {
@@ -611,7 +647,21 @@ export default function BuyTokenPage() {
           {/* Payment method */}
           <div className="space-y-3">
             <h3 className="text-sm font-medium text-muted-foreground">Payment Method</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod("wallet")}
+                disabled={awaitingApproval || awaitingBankTransfer}
+                className={`p-4 rounded-xl border text-left transition-all ${paymentMethod === "wallet" ? "bg-amber-500/10 border-amber-500 text-amber-600 dark:text-amber-400" : "bg-card border-border hover:border-amber-500/50"}`}
+                data-testid="method-wallet"
+              >
+                <div className="flex items-center gap-2 font-medium"><Wallet className="w-5 h-5" /> SmartPay Wallet</div>
+                <p className="text-xs mt-1 text-muted-foreground">
+                  {walletBalance != null
+                    ? `Balance: MWK ${walletBalance.toLocaleString()} — instant token`
+                    : "Pay from your SmartPay balance"}
+                </p>
+              </button>
               <button
                 type="button"
                 onClick={() => setPaymentMethod("momo")}
@@ -645,6 +695,24 @@ export default function BuyTokenPage() {
             </div>
             {(selectedProvider?.type === "tax" || selectedProvider?.code === "MRA") && paymentMethod !== "bank" && (
               <p className="text-xs text-violet-600 dark:text-violet-400">MRA tax payments work best via Bank Transfer.</p>
+            )}
+            {paymentMethod === "wallet" && !awaitingApproval && (
+              <div className="space-y-2">
+                <label className="block text-sm font-medium">Payment PIN</label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={paymentPin}
+                  onChange={(e) => setPaymentPin(e.target.value.replace(/\D/g, ""))}
+                  placeholder="Enter your wallet payment PIN"
+                  className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl text-center tracking-widest"
+                  data-testid="wallet-pin-input"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Set your payment PIN in <button type="button" onClick={() => navigate("/wallet")} className="text-primary hover:underline">Wallet</button> if you haven&apos;t yet.
+                </p>
+              </div>
             )}
             {paymentMethod === "momo" && !awaitingApproval && (
               <div>
@@ -710,7 +778,7 @@ export default function BuyTokenPage() {
             <>
               {submitError && <div className="mb-4"><ErrorBanner error={submitError} /></div>}
               <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
-                {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
+                {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : paymentMethod === "wallet" ? <><Wallet className="w-5 h-5" />Pay from Wallet</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
               </button>
             </>
           )}
@@ -756,6 +824,32 @@ export default function BuyTokenPage() {
             <Copy className="w-4 h-4" /> {isTaxProvider(selectedProvider) ? "Copy Reference" : "Copy Token"}
           </button>
           <button onClick={() => navigate("/")} className="text-primary hover:underline">Back to Dashboard</button>
+        </div>
+      )}
+
+      {/* Payment PIN modal for wallet */}
+      {showPaymentPin && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShowPaymentPin(false)}>
+          <div className="bg-card border border-border rounded-2xl p-6 w-full max-w-sm" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold mb-4">Enter Payment PIN</h3>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={paymentPin}
+              onChange={(e) => setPaymentPin(e.target.value.replace(/\D/g, ""))}
+              placeholder="4–6 digit PIN"
+              className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl text-center tracking-widest mb-4"
+              autoFocus
+            />
+            <button
+              onClick={() => { setShowPaymentPin(false); handleConfirmPayment(); }}
+              disabled={processing || paymentPin.length < 4}
+              className="w-full py-3 bg-primary text-white rounded-xl font-medium disabled:opacity-50"
+            >
+              Confirm Payment
+            </button>
+          </div>
         </div>
       )}
     </motion.div>

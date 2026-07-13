@@ -173,7 +173,7 @@ class _WalletTopUpScreenState extends State<WalletTopUpScreen> with WidgetsBindi
     _pollTimer?.cancel();
     _pollAttempts = 0;
     _pollTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (_paymentComplete || _pollAttempts >= 60) {
+      if (_paymentComplete || _pollAttempts >= 200) {
         _pollTimer?.cancel();
         return;
       }

@@ -101,8 +101,8 @@ class ApiService {
   
   // Timeout durations (in seconds) — fallbacks only; the backend is the source
   // of truth via expires_in_seconds / payment_timeout_seconds in responses.
-  static const int otpTimeoutSeconds = 300;     // global OTP timer (5 minutes)
-  static const int paymentTimeoutSeconds = 300; // 5 minutes: platform → PayChangu checkout
+  static const int otpTimeoutSeconds = 600;     // global OTP timer (10 minutes)
+  static const int paymentTimeoutSeconds = 600; // 10 minutes: platform → PayChangu checkout
   
   // Secure storage for sensitive data with platform-specific options
   static FlutterSecureStorage get _storage {

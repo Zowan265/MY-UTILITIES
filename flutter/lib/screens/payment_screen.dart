@@ -27,7 +27,7 @@ class PaymentScreen extends StatefulWidget {
     required this.transaction,
     required this.provider,
     this.customerName,
-    this.timeoutSeconds = 300,
+    this.timeoutSeconds = 600,
     this.location,
   });
 
@@ -35,7 +35,7 @@ class PaymentScreen extends StatefulWidget {
   State<PaymentScreen> createState() => _PaymentScreenState();
 }
 
-enum _PaymentMethod { mobileMoney, bankTransfer, checkout }
+enum _PaymentMethod { wallet, mobileMoney, bankTransfer, checkout }
 
 class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserver {
   bool _loading = false;
@@ -52,6 +52,8 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
   _PaymentMethod _paymentMethod = _PaymentMethod.mobileMoney;
   final _momoController = TextEditingController();
+  final _walletPinController = TextEditingController();
+  double? _walletBalance;
   bool _awaitingApproval = false;
   bool _awaitingBankTransfer = false;
   Map<String, dynamic>? _bankDetails;
@@ -67,6 +69,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
   int get _maxPollAttempts {
     final interval = switch (_paymentMethod) {
+      _PaymentMethod.wallet => 2,
       _PaymentMethod.mobileMoney => 3,
       _PaymentMethod.bankTransfer => 5,
       _PaymentMethod.checkout => 2,
@@ -83,6 +86,14 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     if (_isTaxProvider) {
       _paymentMethod = _PaymentMethod.bankTransfer;
     }
+    _loadWalletBalance();
+  }
+
+  Future<void> _loadWalletBalance() async {
+    try {
+      final bal = await ApiService.getWalletBalance();
+      if (mounted) setState(() => _walletBalance = (bal['balance'] as num?)?.toDouble());
+    } catch (_) {}
   }
 
   @override
@@ -90,6 +101,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     _pollTimer?.cancel();
     _momoController.dispose();
+    _walletPinController.dispose();
     super.dispose();
   }
 
@@ -104,6 +116,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
     _pollTimer?.cancel();
     _pollAttempts = 0;
     final interval = switch (_paymentMethod) {
+      _PaymentMethod.wallet => const Duration(seconds: 2),
       _PaymentMethod.mobileMoney => const Duration(seconds: 3),
       _PaymentMethod.bankTransfer => const Duration(seconds: 5),
       _PaymentMethod.checkout => const Duration(seconds: 2),
@@ -135,12 +148,86 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
 
   Future<void> _startPayment() async {
     switch (_paymentMethod) {
+      case _PaymentMethod.wallet:
+        await _startWalletPayment();
       case _PaymentMethod.mobileMoney:
         await _startDirectCharge();
       case _PaymentMethod.bankTransfer:
         await _startBankTransfer();
       case _PaymentMethod.checkout:
         await _startCheckout();
+    }
+  }
+
+  Future<void> _startWalletPayment() async {
+    final pin = _walletPinController.text.trim();
+    if (pin.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter your wallet payment PIN (4–6 digits)'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    final amount = widget.transaction.amount;
+    final total = amount * 1.04;
+    if (_walletBalance != null && _walletBalance! < total) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Insufficient wallet balance. Need MWK ${total.toStringAsFixed(0)}, '
+            'have MWK ${_walletBalance!.toStringAsFixed(0)}',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    try {
+      final result = await ApiService.payFromWallet(
+        providerCode: widget.provider.code,
+        accountNumber: widget.transaction.accountNumber,
+        amount: amount,
+        paymentPin: pin,
+      );
+
+      if (!mounted) return;
+
+      if (result['success'] == true && result['token'] != null) {
+        setState(() {
+          _loading = false;
+          _token = result['token']?.toString();
+          _status = 'success';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Payment successful — token ready!'),
+            backgroundColor: AppColors.success,
+          ),
+        );
+      } else {
+        setState(() {
+          _loading = false;
+          _error = AppError.fromApiResult(
+            result['error']?.toString() ?? result['detail']?.toString(),
+            fallback: 'Wallet payment failed',
+          );
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e is ApiException ? e.error : AppError.fromException(e);
+      });
     }
   }
 
@@ -839,6 +926,17 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
         ),
         const SizedBox(height: 12),
         FintechSelectTile(
+          selected: _paymentMethod == _PaymentMethod.wallet,
+          icon: Icons.account_balance_wallet,
+          title: 'Pay from Wallet',
+          subtitle: _walletBalance != null
+              ? 'Balance: MWK ${_walletBalance!.toStringAsFixed(0)} — instant token'
+              : 'Pay from your SmartPay wallet balance',
+          color: AppColors.warning,
+          onTap: () => setState(() => _paymentMethod = _PaymentMethod.wallet),
+        ),
+        const SizedBox(height: 8),
+        FintechSelectTile(
           selected: _paymentMethod == _PaymentMethod.mobileMoney,
           icon: Icons.smartphone,
           title: 'Mobile Money',
@@ -872,6 +970,20 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
               style: TextStyle(fontSize: 12, color: Colors.deepPurple.shade300),
             ),
           ),
+        if (_paymentMethod == _PaymentMethod.wallet) ...[
+          const SizedBox(height: 16),
+          TextField(
+            controller: _walletPinController,
+            keyboardType: TextInputType.number,
+            obscureText: true,
+            maxLength: 6,
+            decoration: const InputDecoration(
+              labelText: 'Wallet Payment PIN',
+              hintText: '4–6 digit PIN',
+              prefixIcon: Icon(Icons.lock_outline),
+            ),
+          ),
+        ],
         if (_paymentMethod == _PaymentMethod.mobileMoney) ...[
           const SizedBox(height: 16),
           TextField(

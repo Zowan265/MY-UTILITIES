@@ -17,7 +17,7 @@ from utils.database import db
 
 router = APIRouter(prefix="/security", tags=["Security"])
 
-from utils.config import JWT_SECRET, JWT_ALGORITHM, OTP_TIMEOUT_MINUTES
+from utils.config import JWT_SECRET, JWT_ALGORITHM, OTP_TIMEOUT_MINUTES, PAYMENT_TIMEOUT_MINUTES
 security = HTTPBearer(auto_error=False)
 
 class SetTransactionPinRequest(BaseModel):
@@ -191,9 +191,9 @@ async def verify_transaction_pin(request: VerifyTransactionPinRequest, current_u
         raise HTTPException(status_code=401, detail=f"Invalid PIN. {remaining} attempts remaining")
     await db.security_settings.update_one({"user_id": current_user["id"]}, {"$set": {"failed_pin_attempts": 0, "pin_locked_until": None}})
     verification_token = secrets.token_urlsafe(32)
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=5)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=PAYMENT_TIMEOUT_MINUTES)
     await db.pin_verifications.insert_one({"user_id": current_user["id"], "token": verification_token, "expires_at": expires_at.isoformat(), "created_at": datetime.now(timezone.utc).isoformat()})
-    return {"success": True, "verification_token": verification_token, "expires_in": 300}
+    return {"success": True, "verification_token": verification_token, "expires_in": PAYMENT_TIMEOUT_MINUTES * 60}
 
 async def require_transaction_pin(
     user_id: str,

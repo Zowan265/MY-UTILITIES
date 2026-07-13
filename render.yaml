@@ -90,4 +90,6 @@ services:
       - key: SMTP_PASSWORD
         sync: false
       - key: OTP_TIMEOUT_MINUTES
-        value: "5"
+        value: "10"
+      - key: PAYMENT_TIMEOUT_MINUTES
+        value: "10"

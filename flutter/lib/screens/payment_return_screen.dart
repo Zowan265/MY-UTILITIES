@@ -44,7 +44,7 @@ class _PaymentReturnScreenState extends State<PaymentReturnScreen> {
     }
     _sync();
     _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (_phase == 'success' || _phase == 'failed' || _attempts >= 15) {
+      if (_phase == 'success' || _phase == 'failed' || _attempts >= 300) {
         _pollTimer?.cancel();
         return;
       }
