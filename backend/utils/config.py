@@ -105,7 +105,10 @@ DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
 GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY', '').strip() or None
 
 # OAuth (Google) — optional social sign-in
+_DEFAULT_GOOGLE_CLIENT_ID = '85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com'
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip() or None
+if IS_PRODUCTION and SITE_DOMAIN == 'utilities.mw' and not GOOGLE_CLIENT_ID:
+    GOOGLE_CLIENT_ID = _DEFAULT_GOOGLE_CLIENT_ID
 
 # Web Push (VAPID) — generate with: npx web-push generate-vapid-keys
 VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip() or None
