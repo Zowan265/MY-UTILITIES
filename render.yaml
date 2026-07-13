@@ -14,11 +14,11 @@ services:
       - www.utilities.mw
     dockerfilePath: ./Dockerfile
     dockerBuildArgs:
-      REACT_APP_BACKEND_URL: https://smartpay-utilities.onrender.com
+      REACT_APP_BACKEND_URL: https://utilities.mw
     envVars:
       # Baked into React at build time (also passed as docker build arg above)
       - key: REACT_APP_BACKEND_URL
-        value: https://smartpay-utilities.onrender.com
+        value: https://utilities.mw
       - key: ENV
         value: production
       - key: SITE_DOMAIN
@@ -26,11 +26,11 @@ services:
       - key: DB_BACKEND
         value: supabase
       - key: FRONTEND_URL
-        value: https://smartpay-utilities.onrender.com
+        value: https://utilities.mw
       - key: BACKEND_URL
-        value: https://smartpay-utilities.onrender.com
+        value: https://utilities.mw
       - key: CORS_ORIGINS
-        value: https://smartpay-utilities.onrender.com,https://utilities.mw,https://www.utilities.mw
+        value: https://utilities.mw,https://www.utilities.mw
       - key: SITE_DISPLAY_NAME
         value: Utilities MW
       - key: BUSINESS_EMAIL
