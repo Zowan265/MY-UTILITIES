@@ -24,5 +24,5 @@ async def health_check():
         "site": SITE_DOMAIN,
         "integrations": integrations,
         "ready_for_payments": integrations["paychangu"] or integrations["demo_mode"],
-        "ready_for_otp_email": integrations["smtp"] or not IS_PRODUCTION,
+        "ready_for_otp_email": integrations["email"] or not IS_PRODUCTION,
     }

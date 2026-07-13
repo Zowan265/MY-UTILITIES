@@ -18,6 +18,7 @@ from utils.config import (
     SITE_DISPLAY_NAME,
     BUSINESS_EMAIL,
     DEFAULT_SITE_URL,
+    OTP_TIMEOUT_MINUTES,
     is_sendgrid_configured,
     is_smtp_configured,
     is_email_configured,
@@ -33,7 +34,7 @@ def _html_to_plain_text(html_body: str) -> str:
 
 def _send_via_sendgrid(to_email: str, subject: str, html_body: str, plain_text: str) -> bool:
     from sendgrid import SendGridAPIClient
-    from sendgrid.helpers.mail import Mail, Email, To, Content
+    from sendgrid.helpers.mail import Mail, Email, To, Content, ReplyTo
 
     message = Mail(
         from_email=Email(SENDER_EMAIL, SENDER_NAME),
@@ -42,7 +43,7 @@ def _send_via_sendgrid(to_email: str, subject: str, html_body: str, plain_text: 
     )
     message.add_content(Content("text/plain", plain_text))
     message.add_content(Content("text/html", html_body))
-    message.reply_to = Email(BUSINESS_EMAIL, SITE_DISPLAY_NAME)
+    message.reply_to = ReplyTo(email=BUSINESS_EMAIL, name=SITE_DISPLAY_NAME)
 
     sg = SendGridAPIClient(SENDGRID_API_KEY)
     response = sg.send(message)
@@ -79,7 +80,7 @@ def _send_via_smtp(to_email: str, subject: str, html_body: str, plain_text: str)
 
 
 def send_email_sync(to_email: str, subject: str, html_body: str) -> bool:
-    """Send email via SendGrid API (preferred) or SMTP fallback."""
+    """Send email via SendGrid API (preferred) with SMTP fallback."""
     if not is_email_configured():
         logger.warning(
             "Email not configured (set SENDGRID_API_KEY or SMTP_USER/SMTP_PASSWORD) — "
@@ -89,14 +90,29 @@ def send_email_sync(to_email: str, subject: str, html_body: str) -> bool:
         return False
 
     plain_text = _html_to_plain_text(html_body)
+    errors: list[str] = []
 
-    try:
-        if is_sendgrid_configured():
-            return _send_via_sendgrid(to_email, subject, html_body, plain_text)
-        return _send_via_smtp(to_email, subject, html_body, plain_text)
-    except Exception as e:
-        logger.error("Failed to send email to %s: %s", to_email, e)
-        return False
+    if is_sendgrid_configured():
+        try:
+            if _send_via_sendgrid(to_email, subject, html_body, plain_text):
+                return True
+            errors.append("SendGrid returned a non-success status")
+        except Exception as e:
+            errors.append(f"SendGrid: {e}")
+            logger.error("SendGrid error for %s: %s", to_email, e)
+
+    if is_smtp_configured():
+        try:
+            if _send_via_smtp(to_email, subject, html_body, plain_text):
+                return True
+            errors.append("SMTP send failed")
+        except Exception as e:
+            errors.append(f"SMTP: {e}")
+            logger.error("SMTP error for %s: %s", to_email, e)
+
+    if errors:
+        logger.error("All email channels failed for %s: %s", to_email, "; ".join(errors))
+    return False
 
 
 def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification") -> bool:
@@ -119,7 +135,7 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification") 
         <h1 style="color: #059669; margin: 0 0 8px;">{SITE_DISPLAY_NAME}</h1>
         <p style="color: #6b7280;">Your verification code for {purpose.replace('_', ' ')}:</p>
         <p style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #059669; font-family: monospace;">{otp_code}</p>
-        <p style="color: #6b7280; font-size: 14px;">Expires in 2 minutes. Never share this code.</p>
+        <p style="color: #6b7280; font-size: 14px;">Expires in {OTP_TIMEOUT_MINUTES} minutes. Never share this code.</p>
         <p style="color: #9ca3af; font-size: 12px; margin-top: 24px;">
           {DEFAULT_SITE_URL} · Need help? {BUSINESS_EMAIL}
         </p>
