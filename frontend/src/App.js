@@ -33,6 +33,8 @@ import {
   RealTimeMonitoringPage,
   OrganizationDashboardPage,
   SmartAutomationPage,
+  WalletPage,
+  SetupPinPage,
 } from "./pages";
 
 const ProtectedRoute = ({ children }) => {
@@ -45,6 +47,7 @@ const ProtectedRoute = ({ children }) => {
     );
   }
   if (!user) return <Navigate to="/welcome" replace />;
+  if (user.needs_pin_setup) return <Navigate to="/setup-pin" replace />;
   return children;
 };
 
@@ -104,6 +107,7 @@ function App() {
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-pin" element={<ForgotPINPage />} />
+                <Route path="/setup-pin" element={<SetupPinPage />} />
 
                 <Route
                   path="/"
@@ -182,6 +186,16 @@ function App() {
                     <ProtectedRoute>
                       <Layout>
                         <SmartAutomationPage />
+                      </Layout>
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/wallet"
+                  element={
+                    <ProtectedRoute>
+                      <Layout>
+                        <WalletPage />
                       </Layout>
                     </ProtectedRoute>
                   }

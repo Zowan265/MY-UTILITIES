@@ -68,6 +68,8 @@ export const ALLOW_DEV_OTP =
   process.env.REACT_APP_ALLOW_DEV_OTP === 'true' ||
   process.env.NODE_ENV !== 'production';
 
+export const GOOGLE_CLIENT_ID = process.env.REACT_APP_GOOGLE_CLIENT_ID?.trim() || '';
+
 /** Call before API requests if the page may have been opened on a new port (rare). */
 export function getApiUrl() {
   return `${resolveBackendUrl() || BACKEND_URL}/api`;

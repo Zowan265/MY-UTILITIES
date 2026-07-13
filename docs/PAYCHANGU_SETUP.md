@@ -12,8 +12,8 @@ Mode: **live** (real MWK payments).
 
 **Current account (updated):** use the `pub-live-` / `sec-live-` pair in your gitignored `backend/.env` and production host env. After switching PayChangu accounts, you **must** set a new `PAYCHANGU_WEBHOOK_SECRET` from the new dashboard.
 
-**Business email** (PayChangu dashboard, checkout, receipts, OTP): `info.utilities.mw@gmail.com`  
-Set `BUSINESS_EMAIL` and `SENDER_EMAIL` to the same address in `.env`.
+**Business email** (PayChangu dashboard, support contact): `info@utilities.mw`  
+**Sender** (OTP, receipts): `noreply@utilities.mw` — set `SENDER_EMAIL` / `SENDER_NAME` in `.env`.
 
 ---
 

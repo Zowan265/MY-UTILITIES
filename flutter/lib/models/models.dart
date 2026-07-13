@@ -5,6 +5,8 @@ class User {
   final String fullName;
   final bool isAdmin;
   final bool isVerified;
+  final bool needsPinSetup;
+  final String? authProvider;
   final String? language;
   final String? theme;
 
@@ -15,6 +17,8 @@ class User {
     required this.fullName,
     this.isAdmin = false,
     this.isVerified = false,
+    this.needsPinSetup = false,
+    this.authProvider,
     this.language,
     this.theme,
   });
@@ -27,6 +31,8 @@ class User {
       fullName: json['full_name'] ?? json['fullName'] ?? '',
       isAdmin: json['is_admin'] ?? false,
       isVerified: json['is_verified'] ?? false,
+      needsPinSetup: json['needs_pin_setup'] ?? false,
+      authProvider: json['auth_provider'],
       language: json['language'],
       theme: json['theme'],
     );
@@ -40,6 +46,8 @@ class User {
       'full_name': fullName,
       'is_admin': isAdmin,
       'is_verified': isVerified,
+      'needs_pin_setup': needsPinSetup,
+      'auth_provider': authProvider,
       'language': language,
       'theme': theme,
     };
@@ -54,6 +62,8 @@ class Provider {
   final String? color;
   final String? accountLabel;
   final bool isActive;
+  final double minAmount;
+  final double maxAmount;
 
   Provider({
     required this.code,
@@ -63,6 +73,8 @@ class Provider {
     this.color,
     this.accountLabel,
     this.isActive = true,
+    this.minAmount = 100,
+    this.maxAmount = 1000000,
   });
 
   factory Provider.fromJson(Map<String, dynamic> json) {
@@ -74,6 +86,8 @@ class Provider {
       color: json['color'],
       accountLabel: json['account_label'],
       isActive: json['is_active'] ?? true,
+      minAmount: (json['min_amount'] as num?)?.toDouble() ?? 100,
+      maxAmount: (json['max_amount'] as num?)?.toDouble() ?? 1000000,
     );
   }
 }

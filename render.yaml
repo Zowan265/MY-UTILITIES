@@ -15,10 +15,15 @@ services:
     dockerfilePath: ./Dockerfile
     dockerBuildArgs:
       REACT_APP_BACKEND_URL: https://utilities.mw
+      REACT_APP_GOOGLE_CLIENT_ID: 85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com
     envVars:
       # Baked into React at build time (also passed as docker build arg above)
       - key: REACT_APP_BACKEND_URL
         value: https://utilities.mw
+      - key: REACT_APP_GOOGLE_CLIENT_ID
+        value: 85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com
+      - key: GOOGLE_CLIENT_ID
+        value: 85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com
       - key: ENV
         value: production
       - key: SITE_DOMAIN

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../utils/amount_limits.dart';
 import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../constants/accent_palettes.dart';
@@ -8,6 +9,9 @@ import '../utils/theme.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
 import '../widgets/wallet_topup_sheet.dart';
+import 'qr_code_tab.dart';
+import 'smart_assistant_tab.dart';
+import 'buy_token_screen.dart';
 
 class WalletTab extends StatefulWidget {
   const WalletTab({super.key});
@@ -59,22 +63,229 @@ class _WalletTabState extends State<WalletTab> {
 
   double get _balance => (_wallet?['balance'] as num?)?.toDouble() ?? 0;
 
+  Future<void> _showTransferSheet() async {
+    final phoneController = TextEditingController();
+    final amountController = TextEditingController();
+    final noteController = TextEditingController();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (ctx) {
+        var sending = false;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Send Money', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Recipient phone',
+                      hintText: 'e.g. 0991234567',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Amount (MWK)',
+                      prefixText: 'MWK ',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteController,
+                    decoration: const InputDecoration(labelText: 'Note (optional)'),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: sending
+                          ? null
+                          : () async {
+                              final amount = double.tryParse(amountController.text.trim());
+                              final amountError = AmountLimits.validateWalletAmount(amount);
+                              if (amountError != null) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(content: Text(amountError)),
+                                );
+                                return;
+                              }
+                              if (phoneController.text.trim().isEmpty) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  const SnackBar(content: Text('Enter recipient phone')),
+                                );
+                                return;
+                              }
+                              setSheetState(() => sending = true);
+                              try {
+                                final result = await ApiService.transferWalletFunds(
+                                  recipientPhone: phoneController.text.trim(),
+                                  amount: amount!,
+                                  note: noteController.text.trim().isEmpty
+                                      ? null
+                                      : noteController.text.trim(),
+                                );
+                                if (!ctx.mounted) return;
+                                if (result['success'] == true) {
+                                  Navigator.pop(ctx);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Sent MWK ${amount.toStringAsFixed(0)} to ${result['recipient']}',
+                                      ),
+                                    ),
+                                  );
+                                  _load();
+                                } else {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    SnackBar(content: Text(result['error']?.toString() ?? 'Transfer failed')),
+                                  );
+                                }
+                              } catch (e) {
+                                if (!ctx.mounted) return;
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      e is ApiException ? e.error.message : 'Transfer failed',
+                                    ),
+                                  ),
+                                );
+                              } finally {
+                                if (ctx.mounted) setSheetState(() => sending = false);
+                              }
+                            },
+                      child: sending
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Text('Send'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    phoneController.dispose();
+    amountController.dispose();
+    noteController.dispose();
+  }
+
+  Future<void> _showAutoTopUpSheet() async {
+    var enabled = _wallet?['auto_topup_enabled'] == true;
+    final thresholdController = TextEditingController(
+      text: (_wallet?['auto_topup_threshold'] as num?)?.toStringAsFixed(0) ?? '1000',
+    );
+    final amountController = TextEditingController(
+      text: (_wallet?['auto_topup_amount'] as num?)?.toStringAsFixed(0) ?? '5000',
+    );
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+      ),
+      builder: (ctx) {
+        var saving = false;
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Auto Top-Up', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 16),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Enable auto top-up'),
+                    value: enabled,
+                    onChanged: (v) => setSheetState(() => enabled = v),
+                  ),
+                  TextField(
+                    controller: thresholdController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'When balance falls below (MWK)'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Top up amount (MWK)'),
+                  ),
+                  const SizedBox(height: 20),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              setSheetState(() => saving = true);
+                              try {
+                                await ApiService.updateAutoTopUp(
+                                  enabled: enabled,
+                                  threshold: double.tryParse(thresholdController.text) ?? 1000,
+                                  amount: double.tryParse(amountController.text) ?? 5000,
+                                );
+                                if (!ctx.mounted) return;
+                                Navigator.pop(ctx);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Auto top-up settings saved')),
+                                );
+                                _load();
+                              } catch (e) {
+                                if (!ctx.mounted) return;
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(content: Text(e.toString())),
+                                );
+                              } finally {
+                                if (ctx.mounted) setSheetState(() => saving = false);
+                              }
+                            },
+                      child: saving ? const Text('Saving…') : const Text('Save Settings'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    thresholdController.dispose();
+    amountController.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
     final brand = context.brandAccent;
+    final topPad = MediaQuery.of(context).padding.top + 8;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        title: const Text('Wallet'),
-        actions: [
-          IconButton(
-            icon: Icon(_hideBalance ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-            onPressed: () => setState(() => _hideBalance = !_hideBalance),
-          ),
-        ],
-      ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -83,9 +294,31 @@ class _WalletTabState extends State<WalletTab> {
                   onRefresh: _load,
                   color: brand.main,
                   child: ListView(
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, bottomPad),
+                    padding: EdgeInsets.fromLTRB(16, topPad, 16, bottomPad),
                     children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Wallet',
+                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              _hideBalance ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                            ),
+                            onPressed: () => setState(() => _hideBalance = !_hideBalance),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
                       _buildBalanceCard(brand),
+                      if (_wallet?['funding'] is Map) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        _buildFundingBanner(_wallet!['funding'] as Map<String, dynamic>),
+                      ],
                       const SizedBox(height: AppSpacing.xl),
                       Row(
                         children: [
@@ -102,13 +335,17 @@ class _WalletTabState extends State<WalletTab> {
                           const SizedBox(width: AppSpacing.md),
                           Expanded(
                             child: ElevatedButton.icon(
-                              onPressed: () {},
+                              onPressed: _showTransferSheet,
                               icon: const Icon(Icons.send_outlined, size: 18),
                               label: const Text('Send'),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: AppSpacing.xl),
+                      _buildQuickActions(),
+                      const SizedBox(height: AppSpacing.xl),
+                      _buildAutoTopUpRow(),
                       const SizedBox(height: AppSpacing.xl),
                       const FintechSectionLabel(title: 'Auto-Pay & Schedules'),
                       const SizedBox(height: AppSpacing.md),
@@ -120,6 +357,137 @@ class _WalletTabState extends State<WalletTab> {
                     ],
                   ),
                 ),
+    );
+  }
+
+  Widget _buildFundingBanner(Map<String, dynamic> funding) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.info.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.info.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.verified_user_outlined, size: 16, color: AppColors.info),
+              const SizedBox(width: 6),
+              Text(
+                'Secured via PayChangu',
+                style: AppTypography.jakarta(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.info,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            funding['description']?.toString() ??
+                'Your balance draws from SmartPay PayChangu main balance for instant payments.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickActions() {
+    return Row(
+      children: [
+        Expanded(
+          child: _quickActionTile(
+            icon: Icons.bolt,
+            label: 'Pay Bills',
+            color: AppColors.electricity,
+            onTap: () async {
+              final providers = await ApiService.getProviders();
+              if (!mounted || providers.isEmpty) return;
+              AppNavigation.push(
+                context,
+                BuyTokenScreen(provider: providers.first),
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: _quickActionTile(
+            icon: Icons.event_repeat,
+            label: 'Auto-Pay',
+            color: AppColors.water,
+            onTap: () => AppNavigation.push(context, const SmartAssistantTab()),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: _quickActionTile(
+            icon: Icons.qr_code_2,
+            label: 'QR Pay',
+            color: AppColors.tax,
+            onTap: () => AppNavigation.push(context, const QRCodeTab()),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _quickActionTile({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: Theme.of(context).dividerColor),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: color, size: 22),
+              const SizedBox(height: 6),
+              Text(label, style: Theme.of(context).textTheme.labelMedium),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAutoTopUpRow() {
+    final enabled = _wallet?['auto_topup_enabled'] == true;
+    return FintechCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Auto Top-Up', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontSize: 14)),
+                Text(
+                  enabled
+                      ? 'Top up when below MWK ${(_wallet?['auto_topup_threshold'] as num?)?.toStringAsFixed(0) ?? '0'}'
+                      : 'Add funds automatically when balance is low',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          TextButton(onPressed: _showAutoTopUpSheet, child: const Text('Configure')),
+        ],
+      ),
     );
   }
 
@@ -184,7 +552,7 @@ class _WalletTabState extends State<WalletTab> {
       return const FintechEmptyState(
         icon: Icons.event_repeat,
         title: 'No scheduled payments',
-        subtitle: 'Set up auto-pay when buying a bill to pay automatically',
+        subtitle: 'Set up auto-pay to pay bills automatically from your wallet',
       );
     }
 
@@ -292,7 +660,7 @@ class _WalletTabState extends State<WalletTab> {
   }
 }
 
-/// Push wallet as a full-screen route from Home.
+/// Push wallet as a full-screen route (legacy — prefer bottom nav tab).
 void openWalletScreen(BuildContext context) {
   AppNavigation.push(context, const WalletTab());
 }

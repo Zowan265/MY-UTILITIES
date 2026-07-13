@@ -21,3 +21,5 @@ export { default as SubscriptionDashboardPage } from './SubscriptionDashboardPag
 export { default as RealTimeMonitoringPage } from './RealTimeMonitoringPage';
 export { default as OrganizationDashboardPage } from './OrganizationDashboardPage';
 export { default as SmartAutomationPage } from './SmartAutomationPage';
+export { default as WalletPage } from './WalletPage';
+export { default as SetupPinPage } from './SetupPinPage';

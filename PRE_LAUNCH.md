@@ -47,16 +47,19 @@ Live keys are in gitignored `.env`. See **[docs/PAYCHANGU_SETUP.md](docs/PAYCHAN
 3. Copy **Webhook secret** → `PAYCHANGU_WEBHOOK_SECRET` in `.env`
 4. Save and enable notification events
 
-## SMTP
+## Email (SendGrid)
 
 Configured in **gitignored** `backend/.env` and root `.env`:
 
-- **Email (all platforms):** `info.utilities.mw@gmail.com` — OTP, receipts, website contact, PayChangu (`SMTP_USER`, `SENDER_EMAIL`, `BUSINESS_EMAIL`, `REACT_APP_CONTACT_EMAIL`)
-- **Server:** Gmail (`smtp.gmail.com:587`) with Google App Password
+- **Sender (OTP, receipts, notifications):** `noreply@utilities.mw` — display name `utilities.mw` (`SENDER_EMAIL`, `SENDER_NAME`)
+- **Support / contact:** `info@utilities.mw` (`BUSINESS_EMAIL`, `REACT_APP_CONTACT_EMAIL`)
+- **API:** SendGrid (`SENDGRID_API_KEY`) — `sendgrid` package in `backend/requirements.txt`
 
-OTP and payment emails send from this address. `ALLOW_DEV_OTP=false` so codes are not returned in API responses.
+Verify `noreply@utilities.mw` in SendGrid **Sender Authentication** (domain or single sender) before going live.
 
-If email fails, confirm 2-Step Verification + App Password at [Google Account → App passwords](https://myaccount.google.com/apppasswords).
+OTP and payment emails send from the noreply address with reply-to support at `info@utilities.mw`. `ALLOW_DEV_OTP=false` so codes are not returned in API responses.
+
+Optional SMTP fallback: set `SMTP_USER` + `SMTP_PASSWORD` if SendGrid is unavailable.
 
 ## Flutter store build
 

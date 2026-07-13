@@ -11,6 +11,8 @@ import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
 import { API_URL, ALLOW_DEV_OTP, OTP_TIMEOUT_SECONDS } from '../config';
+import { applyOtpPaste, handleOtpPasteEvent } from '../lib/otpUtils';
+import { GoogleSignInButton, OAuthDivider } from '../components/OAuthButtons';
 
 const RegisterPage = () => {
   const [step, setStep] = useState(1);
@@ -25,6 +27,16 @@ const RegisterPage = () => {
   const [registrationIdentifier, setRegistrationIdentifier] = useState("");
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  const handleOAuthSuccess = (data) => {
+    const userData = login(data.access_token, data.user);
+    toast.success("Account ready!");
+    if (data.needs_pin_setup || userData?.needs_pin_setup) {
+      navigate("/setup-pin");
+    } else {
+      navigate(userData?.is_admin ? "/admin" : "/");
+    }
+  };
 
   const isEmail = formData.identifier.includes("@");
 
@@ -110,13 +122,17 @@ const RegisterPage = () => {
   };
 
   const handleOtpChange = (index, value) => {
-    if (value.length > 1) return;
-    const newOtp = [...otp];
-    newOtp[index] = value;
+    const { otp: newOtp, focusIndex } = applyOtpPaste(otp, index, value);
     setOtp(newOtp);
-    if (value && index < 5) {
-      document.getElementById(`otp-${index + 1}`)?.focus();
+    if (newOtp[index] !== otp[index] || value.replace(/\D/g, "").length > 1) {
+      document.getElementById(`otp-${focusIndex}`)?.focus();
     }
+  };
+
+  const handleOtpPaste = (index, e) => {
+    const { otp: newOtp, focusIndex } = handleOtpPasteEvent(e, otp, index);
+    setOtp(newOtp);
+    document.getElementById(`otp-${focusIndex}`)?.focus();
   };
 
   const handleOtpKeyDown = (index, e) => {
@@ -162,6 +178,9 @@ const RegisterPage = () => {
 
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="register-card">
           {step === 1 ? (
+            <>
+              <OAuthDivider />
+              <GoogleSignInButton onSuccess={handleOAuthSuccess} disabled={loading} />
             <form onSubmit={handleRegister} className="space-y-5">
               <div>
                 <label className="block text-sm font-medium mb-2 text-muted-foreground">Full Name</label>
@@ -212,6 +231,7 @@ const RegisterPage = () => {
                 <ArrowLeft className="w-4 h-4" /> Already have an account? Login
               </button>
             </form>
+            </>
           ) : (
             <form onSubmit={handleVerify} className="space-y-5">
               <button type="button" onClick={() => setStep(1)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-2">
@@ -235,8 +255,9 @@ const RegisterPage = () => {
 
               <div className="flex justify-center gap-2">
                 {otp.map((digit, i) => (
-                  <input key={i} id={`otp-${i}`} type="text" inputMode="numeric" maxLength={1} value={digit}
+                  <input key={i} id={`otp-${i}`} type="text" inputMode="numeric" maxLength={6} value={digit}
                     onChange={(e) => handleOtpChange(i, e.target.value.replace(/\D/g, ""))}
+                    onPaste={(e) => handleOtpPaste(i, e)}
                     onKeyDown={(e) => handleOtpKeyDown(i, e)}
                     className="w-12 h-14 text-center text-xl font-bold bg-input border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20"
                     disabled={otpExpired}

@@ -18,6 +18,7 @@ from models.schemas import Transaction, TransactionCreate
 from utils.database import db
 from utils.auth import get_current_user
 from utils.fees import calculate_platform_fee, calculate_total_with_fee
+from utils.amount_limits import validate_payment_amount
 from utils.field_encryption import decrypt_value
 from services.paychangu_service import (
     verify_payment_by_tx_ref,
@@ -309,6 +310,8 @@ async def create_transaction(
     provider = await db.providers.find_one({"code": tx.provider_code}, {"_id": 0})
     if not provider:
         raise HTTPException(status_code=400, detail="Invalid provider")
+
+    await validate_payment_amount(current_user["id"], tx.amount, provider_code=tx.provider_code)
     
     expires_at = None
     if provider.get("type") == "tv":

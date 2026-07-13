@@ -320,17 +320,14 @@ async def dismiss_fraud_alert(alert_id: str, current_user: dict = Depends(get_cu
     return {"success": True}
 
 async def check_transaction_limits(user_id: str, amount: float) -> dict:
-    """Check if transaction is within limits"""
-    settings = await get_security_settings(user_id)
-    if amount > settings["max_single_transaction"]:
-        return {"allowed": False, "reason": f"Exceeds single transaction limit of MWK {settings['max_single_transaction']:,.0f}"}
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    pipeline = [{"$match": {"user_id": user_id, "status": "success", "created_at": {"$gte": today_start.isoformat()}}}, {"$group": {"_id": None, "total": {"$sum": "$amount"}}}]
-    result = await db.transactions.aggregate(pipeline).to_list(1)
-    today_total = result[0]["total"] if result else 0
-    if today_total + amount > settings["max_daily_transaction"]:
-        return {"allowed": False, "reason": f"Would exceed daily limit of MWK {settings['max_daily_transaction']:,.0f}"}
-    return {"allowed": True}
+    """Check if transaction is within limits (non-throwing helper for UI previews)."""
+    from utils.amount_limits import enforce_user_transaction_limits
+
+    try:
+        await enforce_user_transaction_limits(user_id, amount)
+        return {"allowed": True}
+    except HTTPException as exc:
+        return {"allowed": False, "reason": exc.detail}
 
 def init_router(database=None, auth_dependency=None):
     return router

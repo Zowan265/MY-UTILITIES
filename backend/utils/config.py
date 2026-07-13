@@ -104,6 +104,9 @@ DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
 # Meter OCR (optional Gemini Vision)
 GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY', '').strip() or None
 
+# OAuth (Google) — optional social sign-in
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip() or None
+
 # Web Push (VAPID) — generate with: npx web-push generate-vapid-keys
 VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip() or None
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip() or None
@@ -182,6 +185,7 @@ def integration_status() -> dict:
         "site_domain": SITE_DOMAIN,
         "site_name": SITE_DISPLAY_NAME,
         "business_email": BUSINESS_EMAIL,
+        "google_oauth": bool(GOOGLE_CLIENT_ID),
     }
 
 

@@ -11,8 +11,11 @@ import '../utils/ios_ui.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_brand_logo.dart';
+import '../constants/oauth_config.dart';
+import '../services/oauth_service.dart';
 import 'register_screen.dart';
 import 'forgot_pin_screen.dart';
+import 'setup_pin_screen.dart';
 import 'main_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -31,11 +34,14 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _biometricEnabled = false;
   String _biometricLabel = 'Biometrics';
 
+  bool _oauthLoading = false;
+
   @override
   void initState() {
     super.initState();
-    // Defer biometrics until after first frame so login UI is visible on device.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkBiometrics());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkBiometrics();
+    });
   }
 
   Future<void> _checkBiometrics() async {
@@ -85,10 +91,48 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _loading = false);
 
       if (success) {
-        AppNavigation.pushReplacement(context, const MainScreen());
+        _navigateAfterAuth(authProvider);
       } else {
         _showError(authProvider.error ?? 'Biometric login failed');
       }
+    }
+  }
+
+  Future<void> _loginWithGoogle() async {
+    if (!OAuthConfig.googleEnabled) {
+      _showError('Google sign-in is not configured for this build');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      final idToken = await OAuthService.signInWithGoogle();
+      if (!mounted) return;
+      if (idToken == null) {
+        setState(() => _loading = false);
+        return;
+      }
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final success = await authProvider.signInWithGoogle(idToken);
+      if (!mounted) return;
+      setState(() => _loading = false);
+      if (success) {
+        _navigateAfterAuth(authProvider);
+      } else {
+        _showError(authProvider.error ?? 'Google sign-in failed');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        _showError('Google sign-in failed');
+      }
+    }
+  }
+
+  void _navigateAfterAuth(AuthProvider authProvider) {
+    if (authProvider.needsPinSetup) {
+      AppNavigation.pushReplacement(context, const SetupPinScreen());
+    } else {
+      AppNavigation.pushReplacement(context, const MainScreen());
     }
   }
 
@@ -123,7 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
           if (!mounted) return;
         }
 
-        AppNavigation.pushReplacement(context, const MainScreen());
+        _navigateAfterAuth(authProvider);
       } else {
         _showError(authProvider.error ?? 'Login failed');
       }
@@ -260,6 +304,25 @@ class _LoginScreenState extends State<LoginScreen> {
                           _biometricLabel == 'Face ID' ? Icons.face : Icons.fingerprint,
                         ),
                         label: Text('Login with $_biometricLabel'),
+                      ),
+                    ],
+                    if (OAuthConfig.googleEnabled) ...[
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(child: Divider(color: Theme.of(context).dividerColor)),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Text('or continue with', style: Theme.of(context).textTheme.bodySmall),
+                          ),
+                          Expanded(child: Divider(color: Theme.of(context).dividerColor)),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _loading || _oauthLoading ? null : _loginWithGoogle,
+                        icon: const Icon(Icons.g_mobiledata, size: 28),
+                        label: const Text('Continue with Google'),
                       ),
                     ],
                     const SizedBox(height: 24),

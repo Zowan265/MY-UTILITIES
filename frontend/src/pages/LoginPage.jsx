@@ -10,6 +10,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { API_URL, BACKEND_URL } from '../config';
+import { GoogleSignInButton, OAuthDivider } from '../components/OAuthButtons';
 
 
 const LoginPage = () => {
@@ -18,6 +19,16 @@ const LoginPage = () => {
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
+
+  const handleOAuthSuccess = (data) => {
+    const userData = login(data.access_token, data.user);
+    toast.success("Signed in successfully!");
+    if (data.needs_pin_setup || userData?.needs_pin_setup) {
+      navigate("/setup-pin");
+    } else {
+      navigate(userData?.is_admin ? "/admin" : "/");
+    }
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -114,6 +125,10 @@ const LoginPage = () => {
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Login <ChevronRight className="w-5 h-5" /></>}
             </button>
           </form>
+
+          {/* OAuth */}
+          <OAuthDivider />
+          <GoogleSignInButton onSuccess={handleOAuthSuccess} disabled={loading} />
 
           {/* Divider */}
           <div className="flex items-center gap-4 my-6">

@@ -12,6 +12,7 @@ class AuthProvider extends ChangeNotifier {
   String? get error => _error;
   bool get isLoggedIn => _user != null && ApiService.token != null;
   bool get isAdmin => _user?.isAdmin ?? false;
+  bool get needsPinSetup => _user?.needsPinSetup ?? false;
   String? get token => ApiService.token;
   
   AuthProvider() {
@@ -119,6 +120,53 @@ class AuthProvider extends ChangeNotifier {
       return false;
     }
   }
+
+  Future<bool> signInWithGoogle(String idToken) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    final result = await ApiService.oauthGoogle(idToken);
+    _isLoading = false;
+
+    if (result['success'] == true) {
+      _user = result['user'];
+      notifyListeners();
+      return true;
+    }
+    _error = result['error'];
+    notifyListeners();
+    return false;
+  }
+
+  Future<bool> setPin(String pin) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    final result = await ApiService.setPin(pin);
+    _isLoading = false;
+
+    if (result['success'] == true) {
+      if (_user != null) {
+        _user = User(
+          id: _user!.id,
+          phone: _user!.phone,
+          email: _user!.email,
+          fullName: _user!.fullName,
+          isAdmin: _user!.isAdmin,
+          isVerified: _user!.isVerified,
+          needsPinSetup: false,
+          authProvider: _user!.authProvider,
+        );
+      }
+      notifyListeners();
+      return true;
+    }
+    _error = result['error'];
+    notifyListeners();
+    return false;
+  }
   
   Future<void> logout() async {
     await ApiService.clearAuth();
@@ -141,6 +189,24 @@ class AuthProvider extends ChangeNotifier {
       _user = result['user'];
       notifyListeners();
     }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> deleteAccount(String pin) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    final result = await ApiService.deleteAccount(pin);
+
+    _isLoading = false;
+    if (result['success'] == true) {
+      _user = null;
+      _error = null;
+    } else {
+      _error = result['error'];
+    }
+    notifyListeners();
     return result;
   }
   

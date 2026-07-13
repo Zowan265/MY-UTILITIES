@@ -6,7 +6,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
   Home, CreditCard, Sparkles, Tv, Activity, Users, 
-  History, Wallet, User, Shield, Zap, LogOut, Menu 
+  History, Wallet, User, Shield, Zap, LogOut, Menu, Bookmark
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsDropdown from './NotificationsDropdown';
@@ -20,13 +20,14 @@ const Layout = ({ children }) => {
 
   const navItems = [
     { path: "/", icon: Home, label: "Home" },
+    { path: "/wallet", icon: Wallet, label: "Wallet" },
     { path: "/buy", icon: CreditCard, label: "Buy Token" },
     { path: "/smart", icon: Sparkles, label: "Smart" },
     { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
     { path: "/monitoring", icon: Activity, label: "Monitoring" },
     { path: "/organization", icon: Users, label: "Corporate" },
     { path: "/history", icon: History, label: "History" },
-    { path: "/accounts", icon: Wallet, label: "Saved Meters" },
+    { path: "/accounts", icon: Bookmark, label: "Saved Meters" },
     { path: "/profile", icon: User, label: "Profile" },
   ];
 

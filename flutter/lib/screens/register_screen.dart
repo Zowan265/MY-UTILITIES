@@ -1,11 +1,15 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../constants/legal_urls.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/otp_input.dart';
 import 'main_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -308,14 +312,38 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 16),
 
-        // Terms
-        Text(
-          'By creating an account, you agree to our Terms of Service and Privacy Policy',
-          style: TextStyle(
-            fontSize: 12,
-            color: Theme.of(context).textTheme.bodySmall?.color,
-          ),
+        // Terms (tappable links — App Store / Play requirement)
+        RichText(
           textAlign: TextAlign.center,
+          text: TextSpan(
+            style: TextStyle(
+              fontSize: 12,
+              color: Theme.of(context).textTheme.bodySmall?.color,
+            ),
+            children: [
+              const TextSpan(text: 'By creating an account, you agree to our '),
+              TextSpan(
+                text: 'Terms of Service',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  decoration: TextDecoration.underline,
+                ),
+                recognizer: TapGestureRecognizer()
+                  ..onTap = () => launchUrl(Uri.parse(LegalUrls.terms)),
+              ),
+              const TextSpan(text: ' and '),
+              TextSpan(
+                text: 'Privacy Policy',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  decoration: TextDecoration.underline,
+                ),
+                recognizer: TapGestureRecognizer()
+                  ..onTap = () => launchUrl(Uri.parse(LegalUrls.privacy)),
+              ),
+              const TextSpan(text: '.'),
+            ],
+          ),
         ),
       ],
     );
@@ -413,9 +441,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
             ],
           )
         else
-          _OtpInput(
-            onCompleted: _verifyOtp,
+          OtpInputWithButton(
+            onSubmit: _verifyOtp,
             loading: _loading,
+            enabled: !_otpExpired,
+            buttonColor: AppColors.success,
+            buttonLabel: 'Verify & Create Account',
           ),
 
         if (!_otpExpired) ...[
@@ -436,97 +467,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _phoneController.dispose();
     _pinController.dispose();
     _confirmPinController.dispose();
-    super.dispose();
-  }
-}
-
-class _OtpInput extends StatefulWidget {
-  final Function(String) onCompleted;
-  final bool loading;
-
-  const _OtpInput({required this.onCompleted, this.loading = false});
-
-  @override
-  State<_OtpInput> createState() => _OtpInputState();
-}
-
-class _OtpInputState extends State<_OtpInput> {
-  final List<TextEditingController> _controllers = List.generate(6, (_) => TextEditingController());
-  final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
-
-  String get _otp => _controllers.map((c) => c.text).join();
-
-  void _onChanged(int index, String value) {
-    if (value.length == 1 && index < 5) {
-      _focusNodes[index + 1].requestFocus();
-    }
-    if (_otp.length == 6) {
-      widget.onCompleted(_otp);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: List.generate(6, (index) {
-            return SizedBox(
-              width: 48,
-              child: TextField(
-                controller: _controllers[index],
-                focusNode: _focusNodes[index],
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.number,
-                maxLength: 1,
-                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                decoration: InputDecoration(
-                  counterText: '',
-                  contentPadding: const EdgeInsets.symmetric(vertical: 16),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onChanged: (value) => _onChanged(index, value),
-              ),
-            );
-          }),
-        ),
-        const SizedBox(height: 24),
-        ElevatedButton(
-          onPressed: widget.loading || _otp.length != 6 ? null : () => widget.onCompleted(_otp),
-          style: ElevatedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 48),
-            backgroundColor: AppColors.success,
-          ),
-          child: widget.loading
-              ? const SizedBox(
-                  height: 24,
-                  width: 24,
-                  child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                )
-              : const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Verify & Create Account'),
-                    SizedBox(width: 8),
-                    Icon(Icons.check),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
-
-  @override
-  void dispose() {
-    for (var c in _controllers) {
-      c.dispose();
-    }
-    for (var f in _focusNodes) {
-      f.dispose();
-    }
     super.dispose();
   }
 }

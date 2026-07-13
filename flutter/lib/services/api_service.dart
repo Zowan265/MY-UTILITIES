@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../constants/demo_credentials.dart';
@@ -608,6 +609,41 @@ class ApiService {
       return {'success': false, 'error': 'Connection error: ${e.toString()}'};
     }
   }
+
+  /// Permanently delete the authenticated account (App Store / Play requirement).
+  static Future<Map<String, dynamic>> deleteAccount(String pin) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      await clearAuth();
+      await clearBiometricCredentials();
+      return {'success': true};
+    }
+
+    try {
+      final response = await http
+          .delete(
+            Uri.parse('$baseUrl/auth/account'),
+            headers: await _authHeaders,
+            body: jsonEncode({'pin': pin}),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode == 200 && data['success'] == true) {
+        await clearAuth();
+        await clearBiometricCredentials();
+        return {'success': true, 'message': data['message'] ?? 'Account deleted'};
+      }
+
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Failed to delete account',
+      };
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: ${e.toString()}'};
+    }
+  }
   
   static Future<Map<String, dynamic>> register({
     required String fullName,
@@ -765,6 +801,84 @@ class ApiService {
       return {'success': false, 'error': data['detail'] ?? 'PIN reset failed'};
     } catch (e) {
       return {'success': false, 'error': 'Connection error: ${e.toString()}'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> oauthGoogle(String idToken) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/auth/oauth/google'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'id_token': idToken}),
+      ).timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data['access_token'] != null) {
+        final user = User.fromJson(data['user']);
+        await _saveAuth(data['access_token'], user);
+        return {
+          'success': true,
+          'user': user,
+          'needs_pin_setup': data['needs_pin_setup'] == true || user.needsPinSetup,
+        };
+      }
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Google sign-in failed'};
+    } catch (e) {
+      return {'success': false, 'error': 'Connection error: ${e.toString()}'};
+    }
+  }
+
+  static Future<Map<String, bool>> getOAuthStatus() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/auth/oauth/status'))
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return {'google': data['google'] == true};
+      }
+    } catch (_) {}
+    return {'google': false};
+  }
+
+  static Future<void> launchOAuthUrl(String url) async {
+    final uri = Uri.parse(url);
+    if (!await canLaunchUrl(uri)) {
+      throw Exception('Cannot open OAuth URL');
+    }
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  static Future<Map<String, dynamic>> setPin(String pin) async {
+    if (offlineMode) {
+      return {'success': true};
+    }
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/auth/set-pin'),
+        headers: await _authHeaders,
+        body: jsonEncode({'pin': pin}),
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        if (_currentUser != null && _token != null) {
+          final updated = User(
+            id: _currentUser!.id,
+            phone: _currentUser!.phone,
+            email: _currentUser!.email,
+            fullName: _currentUser!.fullName,
+            isAdmin: _currentUser!.isAdmin,
+            isVerified: _currentUser!.isVerified,
+            needsPinSetup: false,
+            authProvider: _currentUser!.authProvider,
+          );
+          await _saveAuth(_token!, updated);
+        }
+        return {'success': true};
+      }
+      final data = jsonDecode(response.body);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Could not set PIN'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
     }
   }
   
@@ -1138,6 +1252,91 @@ class ApiService {
       _throwForResponse(response, fallback: 'Failed to load wallet transactions');
     } catch (e) {
       _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> payFromWallet({
+    required String providerCode,
+    required String accountNumber,
+    required double amount,
+    required String paymentPin,
+    String? pinVerificationToken,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      return {
+        'success': true,
+        'token': 'DEMO-${DateTime.now().millisecondsSinceEpoch}',
+        'amount': amount,
+      };
+    }
+
+    try {
+      final body = <String, dynamic>{
+        'provider_code': providerCode,
+        'account_number': accountNumber,
+        'amount': amount,
+        'payment_pin': paymentPin,
+      };
+      if (pinVerificationToken != null) {
+        body['pin_verification_token'] = pinVerificationToken;
+      }
+
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/wallet/pay'),
+            headers: await _authHeaders,
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 60));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(data as Map);
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Wallet payment failed',
+        'detail': _responseErrorDetail(data),
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> transferWalletFunds({
+    required String recipientPhone,
+    required double amount,
+    String? note,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {'success': true, 'recipient': recipientPhone};
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/wallet/transfer'),
+            headers: await _authHeaders,
+            body: jsonEncode({
+              'recipient_phone': recipientPhone,
+              'amount': amount,
+              if (note != null && note.isNotEmpty) 'note': note,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(data as Map);
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Transfer failed',
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
     }
   }
 

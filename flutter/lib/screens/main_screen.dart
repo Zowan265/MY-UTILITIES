@@ -5,7 +5,7 @@ import '../widgets/app_background.dart';
 import '../widgets/biller_picker_sheet.dart';
 import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
-import 'services_tab.dart';
+import 'wallet_tab.dart';
 import 'monitoring_tab.dart';
 import 'profile_tab.dart';
 import 'buy_token_screen.dart';
@@ -30,7 +30,7 @@ class _MainScreenState extends State<MainScreen> {
 
   late final List<Widget> _tabs = <Widget>[
     HomeTab(onNavigateToTab: _onNavigateToTab),
-    const ServicesTab(),
+    const WalletTab(),
     const MonitoringTab(),
     const ProfileTab(),
   ];

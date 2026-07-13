@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/theme.dart';
+import '../utils/amount_limits.dart';
 import '../widgets/fintech_components.dart';
 import '../screens/wallet_topup_screen.dart';
 
@@ -56,15 +57,16 @@ Future<void> showWalletTopUpAmountSheet(BuildContext context) {
               child: ElevatedButton(
                 onPressed: () async {
                   final amount = double.tryParse(amountController.text.trim());
-                  if (amount == null || amount < 100) {
+                  final amountError = AmountLimits.validateWalletAmount(amount);
+                  if (amountError != null) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
-                      const SnackBar(content: Text('Minimum top-up is MWK 100')),
+                      SnackBar(content: Text(amountError)),
                     );
                     return;
                   }
                   Navigator.pop(ctx);
                   if (!context.mounted) return;
-                  await WalletTopUpScreen.start(context, amount: amount);
+                  await WalletTopUpScreen.start(context, amount: amount!);
                 },
                 child: const Text('Continue to Payment'),
               ),

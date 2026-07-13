@@ -6,6 +6,7 @@ import '../widgets/app_background.dart';
 import '../widgets/app_brand_logo.dart';
 import 'login_screen.dart';
 import 'main_screen.dart';
+import 'setup_pin_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -58,8 +59,11 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            authProvider.isLoggedIn ? const MainScreen() : const LoginScreen(),
+        pageBuilder: (context, animation, secondaryAnimation) {
+          if (!authProvider.isLoggedIn) return const LoginScreen();
+          if (authProvider.needsPinSetup) return const SetupPinScreen();
+          return const MainScreen();
+        },
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(opacity: animation, child: child);
         },

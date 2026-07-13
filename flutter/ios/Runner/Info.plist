@@ -15,7 +15,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>my_utilities</string>
+	<string>SmartPay Utilities</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -26,7 +26,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>my-utilities</string>
+			<string>smartpay-utilities</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>myutilities</string>
@@ -57,23 +57,14 @@
 			</dict>
 		</dict>
 	</dict>
-	<key>NSBonjourServices</key>
-	<array>
-		<string>_dartVmService._tcp</string>
-		<string>_dartobservatory._tcp</string>
-	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>My Utilities uses the camera to scan meter QR codes for payments.</string>
+	<string>SmartPay Utilities uses the camera to scan meter QR codes and capture meter readings.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>My Utilities uses Face ID for secure and quick login to your account.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Allow Flutter on your Mac to connect to this app for USB debugging and hot reload.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>My Utilities needs your location to tag utility payments for your records.</string>
+	<string>SmartPay Utilities uses Face ID for secure and quick login to your account.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>My Utilities needs your location to tag utility payments and help locate nearby payment points.</string>
+	<string>SmartPay Utilities uses your location to tag utility payments and show nearby service areas in Malawi.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>My Utilities may access photos to attach receipts or documents.</string>
+	<string>SmartPay Utilities accesses photos when you attach a meter reading image for OCR.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../constants/accent_palettes.dart';
+import '../constants/legal_urls.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/language_provider.dart';
@@ -219,6 +221,33 @@ class _ProfileTabState extends State<ProfileTab> {
                 title: 'About',
                 subtitle: 'Version 2.0.0',
                 onTap: () => _showAboutDialog(),
+              ),
+              FintechSettingsTile(
+                icon: Icons.privacy_tip_outlined,
+                iconColor: AppColors.info,
+                title: 'Privacy Policy',
+                onTap: () => launchUrl(Uri.parse(LegalUrls.privacy)),
+              ),
+              FintechSettingsTile(
+                icon: Icons.description_outlined,
+                iconColor: AppColors.textSecondaryLight,
+                title: 'Terms of Service',
+                onTap: () => launchUrl(Uri.parse(LegalUrls.terms)),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
+
+          FintechSettingsGroup(
+            title: 'Danger zone',
+            children: [
+              FintechSettingsTile(
+                icon: Icons.delete_forever_outlined,
+                iconColor: AppColors.error,
+                title: 'Delete Account',
+                subtitle: 'Permanently remove your account and personal data',
+                onTap: () => _confirmDeleteAccount(authProvider),
               ),
             ],
           ),
@@ -681,12 +710,12 @@ class _ProfileTabState extends State<ProfileTab> {
             Text('Version 2.0.0'),
             SizedBox(height: 12),
             Text(
-              'My Utilities is a fintech app for managing utility payments in Malawi. '
-              'Pay electricity, water, and TV subscriptions easily.',
+              'SmartPay Utilities helps you pay electricity, water, and TV bills in Malawi. '
+              'Payments are processed securely via PayChangu.',
             ),
             SizedBox(height: 16),
             Text(
-              '© 2024 My Utilities\nAll rights reserved.',
+              '© 2026 SmartPay Utilities\nAll rights reserved.',
               style: TextStyle(fontSize: 12),
             ),
           ],
@@ -754,6 +783,104 @@ class _ProfileTabState extends State<ProfileTab> {
     final trimmed = pin?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
     return trimmed;
+  }
+
+  void _confirmDeleteAccount(AuthProvider authProvider) {
+    final parentContext = context;
+    final pinController = TextEditingController();
+    var deleting = false;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Delete account?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'This permanently deletes your profile, saved meters, wallet, and '
+                'notification preferences. Transaction records are anonymized for '
+                'legal compliance.\n\nEnter your PIN to confirm.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: pinController,
+                obscureText: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                enabled: !deleting,
+                decoration: const InputDecoration(
+                  labelText: 'PIN',
+                  counterText: '',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: deleting
+                  ? null
+                  : () async {
+                      final pin = pinController.text.trim();
+                      if (pin.length < 4) {
+                        ScaffoldMessenger.of(parentContext).showSnackBar(
+                          const SnackBar(
+                            content: Text('Enter your login PIN'),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                        return;
+                      }
+                      setDialogState(() => deleting = true);
+                      final result = await authProvider.deleteAccount(pin);
+                      if (!dialogContext.mounted) return;
+                      Navigator.pop(dialogContext);
+                      if (!parentContext.mounted) return;
+                      if (result['success'] == true) {
+                        AppNavigation.popToRootAndPush(
+                          parentContext,
+                          const LoginScreen(),
+                        );
+                        ScaffoldMessenger.of(parentContext).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              result['message'] ?? 'Account deleted',
+                            ),
+                            backgroundColor: AppColors.success,
+                          ),
+                        );
+                      } else {
+                        ScaffoldMessenger.of(parentContext).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              result['error'] ?? 'Could not delete account',
+                            ),
+                            backgroundColor: AppColors.error,
+                          ),
+                        );
+                      }
+                    },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.error,
+              ),
+              child: deleting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Delete permanently'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _confirmLogout(AuthProvider authProvider) {

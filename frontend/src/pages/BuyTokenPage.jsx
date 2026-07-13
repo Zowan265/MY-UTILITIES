@@ -6,6 +6,7 @@ import axios from "axios";
 import { API_URL, BACKEND_URL, PAYMENT_TIMEOUT_SECONDS } from '../config';
 import { ErrorState, ErrorBanner } from '../components/ErrorState';
 import { classifyError } from '../lib/apiError';
+import { validateProviderAmount, providerAmountBounds } from '../lib/amountUtils';
 import {
   Zap, Droplets, Tv, CreditCard, Check, ArrowLeft, MapPin, Loader2, Copy, Smartphone, Landmark, Wallet
 } from "lucide-react";
@@ -214,6 +215,15 @@ export default function BuyTokenPage() {
     setSubmitError(null);
     if (!formData.account_number || !formData.amount) { toast.error("Please fill all required fields"); return; }
     if (selectedProvider?.type === "tv" && !formData.package) { toast.error("Please select a package"); return; }
+
+    if (selectedProvider?.type !== "tv") {
+      const amountCheck = validateProviderAmount(formData.amount, selectedProvider);
+      if (!amountCheck.valid) {
+        toast.error(amountCheck.message);
+        return;
+      }
+    }
+
     const billerId = billerMapping[selectedProvider.code];
     const taxFlow = isTaxProvider(selectedProvider);
     if (billerId && selectedProvider.type !== "tv") {
@@ -530,7 +540,8 @@ export default function BuyTokenPage() {
                 <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
                 <input type="number" value={formData.amount} onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
                   placeholder="Enter amount"
-                  min={isTaxProvider(selectedProvider) ? undefined : (selectedProvider.min_amount || 100)}
+                  min={isTaxProvider(selectedProvider) ? undefined : providerAmountBounds(selectedProvider).min}
+                  max={isTaxProvider(selectedProvider) ? undefined : providerAmountBounds(selectedProvider).max}
                   step={isTaxProvider(selectedProvider) ? "any" : "100"}
                   className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="amount-input" />
                 {copy.amountHint && (

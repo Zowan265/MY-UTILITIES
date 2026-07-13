@@ -31,6 +31,7 @@ from utils.config import (
     SITE_DISPLAY_NAME,
 )
 from utils.fees import PLATFORM_FEE_PERCENT, calculate_platform_fee, calculate_total_with_fee
+from utils.amount_limits import validate_payment_amount, validate_wallet_amount
 from services.paychangu_service import fulfill_utility_purchase, verify_payment_by_tx_ref
 
 _PAID_STATUSES = {"success", "successful", "completed", "paid", "approved"}
@@ -98,6 +99,35 @@ async def add_wallet_transaction(user_id: str, txn_type: str, amount: float,
     return txn
 
 # Routes
+def _wallet_capabilities() -> dict:
+    """User-facing capabilities backed by PayChangu main balance + in-app ledger."""
+    return {
+        "bill_payments": True,
+        "auto_pay": True,
+        "qr_payments": True,
+        "transfers": True,
+    }
+
+
+def _wallet_funding_info() -> dict:
+    """Explain how deposits map to SmartPay's PayChangu operational float."""
+    return {
+        "provider": "paychangu",
+        "pool": "main_balance",
+        "status": "active",
+        "description": (
+            "Your SmartPay balance is held securely and draws from the platform "
+            "PayChangu main balance for instant bill payments, auto-pay rules, "
+            "and QR code payments."
+        ),
+        "deposit_flow": (
+            "Top-ups are collected via PayChangu checkout and credited to your "
+            "wallet; bill payments debit the merchant main balance together with "
+            "the operational float."
+        ),
+    }
+
+
 @router.get("")
 async def get_my_wallet(current_user: dict = Depends(get_current_user)):
     """Get current user's wallet with balance"""
@@ -105,6 +135,8 @@ async def get_my_wallet(current_user: dict = Depends(get_current_user)):
     return {
         **wallet,
         "fee_percent": PLATFORM_FEE_PERCENT,
+        "funding": _wallet_funding_info(),
+        "capabilities": _wallet_capabilities(),
     }
 
 @router.get("/balance")
@@ -123,8 +155,7 @@ async def add_funds_to_wallet(
     current_user: dict = Depends(get_current_user)
 ):
     """Initiate adding funds to wallet (creates pending transaction)"""
-    if request.amount < 100:
-        raise HTTPException(status_code=400, detail="Minimum amount is MWK 100")
+    validate_wallet_amount(request.amount)
     
     fee = calculate_platform_fee(request.amount)
     total = calculate_total_with_fee(request.amount)
@@ -212,7 +243,8 @@ async def _finalize_wallet_topup(txn_id: str, user_id: str) -> dict:
 
     await add_wallet_transaction(
         user_id, "credit", txn["amount"],
-        f"Wallet top-up via {txn.get('payment_method', 'paychangu')}",
+        f"Wallet top-up via {txn.get('payment_method', 'paychangu')} "
+        f"(PayChangu main balance pool)",
         txn.get("reference"), txn.get("fee", 0),
     )
 
@@ -456,6 +488,12 @@ async def pay_from_wallet(
         verification_token=request.pin_verification_token,
     )
 
+    await validate_payment_amount(
+        current_user["id"],
+        request.amount,
+        provider_code=request.provider_code,
+    )
+
     wallet = await get_or_create_wallet(current_user["id"])
     
     fee = calculate_platform_fee(request.amount)
@@ -556,8 +594,7 @@ async def transfer_to_user(
     current_user: dict = Depends(get_current_user)
 ):
     """Transfer funds to another user's wallet"""
-    if request.amount < 100:
-        raise HTTPException(status_code=400, detail="Minimum transfer is MWK 100")
+    validate_wallet_amount(request.amount)
     
     # Normalize phone number
     recipient_phone = request.recipient_phone.strip()

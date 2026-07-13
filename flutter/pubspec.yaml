@@ -60,6 +60,9 @@ dependencies:
   # Push Notifications
   flutter_local_notifications: ^18.0.1
 
+  # OAuth sign-in
+  google_sign_in: ^6.2.2
+
   # Meter photo OCR
   image_picker: ^1.1.2
   google_mlkit_text_recognition: ^0.14.0

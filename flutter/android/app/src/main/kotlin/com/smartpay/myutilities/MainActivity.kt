@@ -1,4 +1,4 @@
-package com.myutilities.my_utilities
+package com.smartpay.myutilities
 
 import io.flutter.embedding.android.FlutterActivity
 

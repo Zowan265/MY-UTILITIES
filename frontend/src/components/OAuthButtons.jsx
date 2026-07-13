@@ -1,0 +1,116 @@
+/**
+ * Google OAuth button for login/register screens.
+ */
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import axios from 'axios';
+import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
+import { API_URL } from '../config';
+
+const GOOGLE_CLIENT_ID = process.env.REACT_APP_GOOGLE_CLIENT_ID?.trim() || '';
+
+function loadScript(src, id) {
+  return new Promise((resolve, reject) => {
+    if (document.getElementById(id)) {
+      resolve();
+      return;
+    }
+    const script = document.createElement('script');
+    script.id = id;
+    script.src = src;
+    script.async = true;
+    script.defer = true;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
+}
+
+export function GoogleSignInButton({ onSuccess, disabled }) {
+  const buttonRef = useRef(null);
+  const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
+
+  const handleCredential = useCallback(async (response) => {
+    if (!response?.credential) return;
+    setLoading(true);
+    try {
+      const res = await axios.post(`${API_URL}/auth/oauth/google`, {
+        id_token: response.credential,
+      });
+      onSuccess(res.data);
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      toast.error(typeof detail === 'string' ? detail : 'Google sign-in failed');
+    } finally {
+      setLoading(false);
+    }
+  }, [onSuccess]);
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || disabled) return undefined;
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        await loadScript('https://accounts.google.com/gsi/client', 'google-gsi');
+        if (cancelled || !window.google?.accounts?.id) return;
+
+        window.google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: handleCredential,
+          auto_select: false,
+          cancel_on_tap_outside: true,
+        });
+
+        if (buttonRef.current) {
+          window.google.accounts.id.renderButton(buttonRef.current, {
+            type: 'standard',
+            theme: 'outline',
+            size: 'large',
+            width: buttonRef.current.offsetWidth || 320,
+            text: 'continue_with',
+            shape: 'pill',
+          });
+        }
+        if (!cancelled) setReady(true);
+      } catch {
+        if (!cancelled) toast.error('Could not load Google sign-in');
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [handleCredential, disabled]);
+
+  if (!GOOGLE_CLIENT_ID) return null;
+
+  return (
+    <div className="w-full" data-testid="google-signin">
+      {loading && (
+        <button type="button" disabled className="w-full py-3 border border-border rounded-xl flex items-center justify-center gap-2 opacity-70">
+          <Loader2 className="w-4 h-4 animate-spin" /> Signing in with Google…
+        </button>
+      )}
+      <div ref={buttonRef} className={loading ? 'hidden' : 'flex justify-center'} />
+      {!ready && !loading && (
+        <p className="text-xs text-center text-muted-foreground mt-1">Loading Google sign-in…</p>
+      )}
+    </div>
+  );
+}
+
+export function OAuthDivider() {
+  if (!GOOGLE_CLIENT_ID) return null;
+  return (
+    <div className="flex items-center gap-4 my-6">
+      <div className="flex-1 h-px bg-border" />
+      <span className="text-sm text-muted-foreground">or continue with</span>
+      <div className="flex-1 h-px bg-border" />
+    </div>
+  );
+}
+
+export function isOAuthEnabled() {
+  return Boolean(GOOGLE_CLIENT_ID);
+}

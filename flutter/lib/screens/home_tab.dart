@@ -11,7 +11,6 @@ import '../utils/theme.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
 import 'buy_token_screen.dart';
-import 'wallet_tab.dart';
 
 class HomeTab extends StatefulWidget {
   final Function(int)? onNavigateToTab;
@@ -452,7 +451,7 @@ class _HomeTabState extends State<HomeTab> {
               style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             TextButton(
-              onPressed: () => openWalletScreen(context),
+              onPressed: () => widget.onNavigateToTab?.call(1),
               child: const Text('See all'),
             ),
           ],

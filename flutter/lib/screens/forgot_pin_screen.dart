@@ -6,6 +6,7 @@ import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/otp_input.dart';
 import 'main_screen.dart';
 
 class ForgotPinScreen extends StatefulWidget {
@@ -19,8 +20,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
   final _identifierController = TextEditingController();
   final _newPinController = TextEditingController();
   final _confirmPinController = TextEditingController();
-  final List<TextEditingController> _otpControllers = List.generate(6, (_) => TextEditingController());
-  final List<FocusNode> _otpFocusNodes = List.generate(6, (_) => FocusNode());
+  final GlobalKey<OtpInputState> _otpKey = GlobalKey<OtpInputState>();
 
   int _step = 1; // 1: identifier, 2: verify & reset
   bool _loading = false;
@@ -30,7 +30,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
   bool _otpExpired = false;
   int _otpTimeoutSeconds = ApiService.otpTimeoutSeconds;
 
-  String get _otp => _otpControllers.map((c) => c.text).join();
+  String get _otp => _otpKey.currentState?.value ?? '';
 
   Future<void> _sendResetCode() async {
     final identifier = _identifierController.text.trim();
@@ -118,10 +118,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
       setState(() => _loading = false);
 
       if (result['success'] == true) {
-        // Clear OTP inputs
-        for (var c in _otpControllers) {
-          c.clear();
-        }
+        _otpKey.currentState?.clear();
         setState(() {
           _devOtp = result['devOtp'];
           _otpTimeoutSeconds = result['expiresInSeconds'] ?? ApiService.otpTimeoutSeconds;
@@ -137,12 +134,6 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
   void _onOtpExpire() {
     setState(() => _otpExpired = true);
     _showError('Reset code expired!');
-  }
-
-  void _onOtpChanged(int index, String value) {
-    if (value.length == 1 && index < 5) {
-      _otpFocusNodes[index + 1].requestFocus();
-    }
   }
 
   void _showError(String message) {
@@ -316,33 +307,11 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
           // OTP Input
           const Text('Enter verification code', textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: List.generate(6, (index) {
-              return SizedBox(
-                width: 48,
-                child: TextField(
-                  controller: _otpControllers[index],
-                  focusNode: _otpFocusNodes[index],
-                  textAlign: TextAlign.center,
-                  keyboardType: TextInputType.number,
-                  maxLength: 1,
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    contentPadding: const EdgeInsets.symmetric(vertical: 16),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.warning, width: 2),
-                    ),
-                  ),
-                  onChanged: (value) => _onOtpChanged(index, value),
-                ),
-              );
-            }),
+          OtpInput(
+            key: _otpKey,
+            enabled: !_otpExpired,
+            autoSubmitOnComplete: false,
+            focusedBorderColor: AppColors.warning,
           ),
           const SizedBox(height: 24),
 
@@ -414,12 +383,6 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
     _identifierController.dispose();
     _newPinController.dispose();
     _confirmPinController.dispose();
-    for (var c in _otpControllers) {
-      c.dispose();
-    }
-    for (var f in _otpFocusNodes) {
-      f.dispose();
-    }
     super.dispose();
   }
 }

@@ -120,7 +120,7 @@ Then set your secrets:
 - `LOOKUP_PEPPER`
 - `APP_MASTER_PASSWORD_HASH` (required if `APP_GUARD_ENABLED=true`)
 - `PAYCHANGU_PUBLIC_KEY`, `PAYCHANGU_SECRET_KEY`, `PAYCHANGU_WEBHOOK_SECRET`
-- `SMTP_USER`, `SMTP_PASSWORD`
+- `SENDGRID_API_KEY` (or `SMTP_USER`, `SMTP_PASSWORD` as fallback)
 
 > Never commit `.env` to GitHub.
 
@@ -192,7 +192,7 @@ Minimum hardening:
 Likely causes:
 - missing `SUPABASE_DB_CONNECTION_STRING`
 - missing `FIELD_ENCRYPTION_KEY` / `LOOKUP_PEPPER`
-- `REQUIRE_INTEGRATIONS=true` but PayChangu/SMTP not configured
+- `REQUIRE_INTEGRATIONS=true` but PayChangu/email (SendGrid or SMTP) not configured
 
 Check logs:
 

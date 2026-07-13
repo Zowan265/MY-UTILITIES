@@ -24,7 +24,7 @@
 -keep class com.google.gson.** { *; }
 
 # Keep model classes (adjust package name as needed)
--keep class com.example.my_utilities.models.** { *; }
+-keep class com.smartpay.myutilities.** { *; }
 
 # Prevent stripping of methods/fields annotated with certain annotations
 -keepattributes *Annotation*

@@ -3,16 +3,19 @@ Authentication Routes
 """
 import uuid
 import logging
+from typing import Optional
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, HTTPException, Depends, Request
 
 from models.schemas import (
-    LoginRequest, RegisterRequest, OTPVerify, ForgotPINRequest, 
-    ResetPINRequest, PINSetup, TokenResponse, UserResponse
+    LoginRequest, RegisterRequest, OTPVerify, ForgotPINRequest,
+    ResetPINRequest, PINSetup, DeleteAccountRequest, TokenResponse, UserResponse,
+    OAuthGoogleRequest,
 )
+from utils.account_deletion import delete_user_account, get_wallet_balance
 from utils.database import db
 from utils.auth import get_current_user, create_jwt_token, generate_otp
-from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP, BUSINESS_EMAIL
+from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP, BUSINESS_EMAIL, FRONTEND_URL
 from utils.pin import hash_pin, verify_pin, needs_rehash
 from utils.rate_limit import (
     assert_not_locked,
@@ -27,6 +30,12 @@ from utils.user_crypto import (
     user_exists_email_or_phone,
 )
 from services.email_service import send_otp_email
+from services.oauth_service import (
+    find_or_create_oauth_user,
+    oauth_status,
+    user_api_payload,
+    verify_google_id_token,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -49,6 +58,7 @@ _DUMMY_PIN_HASH = hash_pin("000000")
 
 def _build_token_response(user: dict) -> TokenResponse:
     """Build API token response from a stored user document."""
+    api_user = user_api_payload(user)
     user_plain = decrypt_user_for_api(user)
     return TokenResponse(
         access_token=create_jwt_token(
@@ -56,7 +66,8 @@ def _build_token_response(user: dict) -> TokenResponse:
             user_plain.get("phone") or user_plain.get("email") or "",
             user.get("is_admin", False),
         ),
-        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
+        user=UserResponse(**api_user),
+        needs_pin_setup=api_user.get("needs_pin_setup", False),
     )
 
 
@@ -113,18 +124,29 @@ async def login(request: LoginRequest, http_request: Request):
             {"id": user["id"]},
             {"$set": {"pin_hash": hash_pin(request.pin)}},
         )
-    
-    user_plain = decrypt_user_for_api(user)
-    token = create_jwt_token(
-        user["id"],
-        user_plain.get("phone") or user_plain.get("email"),
-        user.get("is_admin", False),
+        user = await db.users.find_one({"id": user["id"]}, {"_id": 0})
+
+    return _build_token_response(user)
+
+
+@router.get("/oauth/status")
+async def get_oauth_status():
+    """Which social sign-in providers are configured (no secrets)."""
+    return oauth_status()
+
+
+@router.post("/oauth/google", response_model=TokenResponse)
+async def oauth_google(request: OAuthGoogleRequest, http_request: Request):
+    """Sign in or register with a Google ID token."""
+    enforce_ip_rate(http_request, "oauth-google", limit=20, window_seconds=60)
+    payload = verify_google_id_token(request.id_token)
+    user, _created = await find_or_create_oauth_user(
+        provider="google",
+        subject_id=payload["sub"],
+        email=payload.get("email"),
+        full_name=payload.get("name") or payload.get("email", "").split("@")[0],
     )
-    
-    return TokenResponse(
-        access_token=token,
-        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
-    )
+    return _build_token_response(user)
 
 
 @router.post("/register")
@@ -422,17 +444,7 @@ async def reset_pin(request: ResetPINRequest, http_request: Request):
     await db.otp_codes.delete_one({"identifier": identifier})
     
     user = await db.users.find_one({"id": otp_record["user_id"]}, {"_id": 0})
-    user_plain = decrypt_user_for_api(user)
-    token = create_jwt_token(
-        user["id"],
-        user_plain.get("phone") or user_plain.get("email"),
-        user.get("is_admin", False),
-    )
-    
-    return TokenResponse(
-        access_token=token,
-        user=UserResponse(**{k: v for k, v in user_plain.items() if k != "pin_hash"}),
-    )
+    return _build_token_response(user)
 
 
 @router.post("/set-pin")
@@ -455,7 +467,7 @@ async def set_pin(request: PINSetup, current_user: dict = Depends(get_current_us
 @router.get("/me", response_model=UserResponse)
 async def get_me(current_user: dict = Depends(get_current_user)):
     """Get current user info"""
-    return UserResponse(**decrypt_user_for_api(current_user))
+    return UserResponse(**user_api_payload(current_user))
 
 
 @router.put("/profile")
@@ -495,3 +507,41 @@ async def update_profile(
     updated_user = await db.users.find_one({"id": current_user["id"]}, {"_id": 0})
     updated_plain = decrypt_user_for_api(updated_user)
     return UserResponse(**{k: v for k, v in updated_plain.items() if k != "pin_hash"})
+
+
+@router.delete("/account")
+async def delete_account(
+    request: DeleteAccountRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """
+    Permanently delete the authenticated user's account and personal data.
+    Required for App Store and Google Play apps that support registration.
+    """
+    if len(request.pin) < 4 or len(request.pin) > 6 or not request.pin.isdigit():
+        raise HTTPException(status_code=400, detail="PIN must be 4-6 digits")
+
+    if not verify_pin(request.pin, current_user.get("pin_hash", "")):
+        raise HTTPException(status_code=401, detail="Incorrect PIN")
+
+    if current_user.get("is_admin"):
+        admin_count = await db.users.count_documents({"is_admin": True})
+        if admin_count <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete the only admin account. Contact support at "
+                f"{BUSINESS_EMAIL}.",
+            )
+
+    balance = await get_wallet_balance(current_user["id"])
+    if balance > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Withdraw or spend your wallet balance (MWK {balance:,.0f}) before "
+            f"deleting your account, or contact {BUSINESS_EMAIL} for help.",
+        )
+
+    user_id = current_user["id"]
+    await delete_user_account(user_id)
+    logger.info("User %s deleted their account via API", user_id)
+    return {"success": True, "message": "Your account has been permanently deleted."}

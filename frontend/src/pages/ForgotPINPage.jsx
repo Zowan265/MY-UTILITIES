@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
 import { API_URL, ALLOW_DEV_OTP, OTP_TIMEOUT_SECONDS } from '../config';
+import { applyOtpPaste, handleOtpPasteEvent } from '../lib/otpUtils';
 
 const ForgotPINPage = () => {
   const [step, setStep] = useState(1);
@@ -72,11 +73,17 @@ const ForgotPINPage = () => {
   };
 
   const handleOtpChange = (index, value) => {
-    if (value.length > 1) return;
-    const newOtpArr = [...otp];
-    newOtpArr[index] = value;
+    const { otp: newOtpArr, focusIndex } = applyOtpPaste(otp, index, value);
     setOtp(newOtpArr);
-    if (value && index < 5) document.getElementById(`reset-otp-${index + 1}`)?.focus();
+    if (newOtpArr[index] !== otp[index] || value.replace(/\D/g, "").length > 1) {
+      document.getElementById(`reset-otp-${focusIndex}`)?.focus();
+    }
+  };
+
+  const handleOtpPaste = (index, e) => {
+    const { otp: newOtpArr, focusIndex } = handleOtpPasteEvent(e, otp, index);
+    setOtp(newOtpArr);
+    document.getElementById(`reset-otp-${focusIndex}`)?.focus();
   };
 
   const handleOtpKeyDown = (index, e) => {
@@ -165,8 +172,9 @@ const ForgotPINPage = () => {
 
               <div className="flex justify-center gap-2">
                 {otp.map((digit, i) => (
-                  <input key={i} id={`reset-otp-${i}`} type="text" inputMode="numeric" maxLength={1} value={digit}
+                  <input key={i} id={`reset-otp-${i}`} type="text" inputMode="numeric" maxLength={6} value={digit}
                     onChange={(e) => handleOtpChange(i, e.target.value.replace(/\D/g, ""))}
+                    onPaste={(e) => handleOtpPaste(i, e)}
                     onKeyDown={(e) => handleOtpKeyDown(i, e)}
                     className="w-12 h-14 text-center text-xl font-bold bg-input border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20"
                     disabled={otpExpired}

@@ -30,6 +30,11 @@ class RegisterRequest(BaseModel):
     pin: str  # 4-6 digit PIN
 
 class PINSetup(BaseModel):
+    pin: str
+
+
+class DeleteAccountRequest(BaseModel):
+    """Confirm account deletion with login PIN (App Store / Play compliance)."""
     pin: str  # 4-6 digit PIN
 
 class ForgotPINRequest(BaseModel):
@@ -57,11 +62,17 @@ class UserResponse(BaseModel):
     created_at: str
     is_verified: bool = False
     is_admin: bool = False
+    needs_pin_setup: bool = False
+    auth_provider: Optional[str] = None
+
+class OAuthGoogleRequest(BaseModel):
+    id_token: str
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+    needs_pin_setup: bool = False
 
 
 # ============== PROVIDER MODELS ==============
@@ -75,6 +86,8 @@ class Provider(BaseModel):
     locations: List[dict] = []
     packages: Optional[List[dict]] = None
     account_label: Optional[str] = None
+    min_amount: float = 100
+    max_amount: float = 1_000_000
 
 
 # ============== SAVED ACCOUNT MODELS ==============

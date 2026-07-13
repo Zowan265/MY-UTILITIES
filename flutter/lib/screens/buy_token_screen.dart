@@ -7,6 +7,7 @@ import '../services/location_service.dart';
 import '../models/models.dart' as models;
 import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
+import '../utils/amount_limits.dart';
 import '../utils/theme.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
@@ -33,7 +34,10 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   bool get _isTaxProvider =>
       widget.provider.type == 'tax' || widget.provider.code == 'MRA';
 
-  static const int _defaultMinAmount = 100;
+  double get _minAmount =>
+      _isTaxProvider ? 0 : widget.provider.minAmount;
+
+  double get _maxAmount => widget.provider.maxAmount;
   
   int _step = 1; // 1: account entry, 2: amount/package, 3: confirm
   bool _loading = false;
@@ -249,13 +253,17 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
       if (showErrors) _showError('Please enter a valid amount');
       return null;
     }
-    if (!_isTaxProvider && amount < _defaultMinAmount) {
-      if (showErrors) {
-        _showError(
-          'Minimum amount is MWK ${NumberFormat('#,###').format(_defaultMinAmount)}',
-        );
+    if (!_isTaxProvider) {
+      final error = AmountLimits.validateProviderAmount(
+        amount,
+        minAmount: _minAmount,
+        maxAmount: _maxAmount,
+        providerName: widget.provider.name,
+      );
+      if (error != null) {
+        if (showErrors) _showError(error);
+        return null;
       }
-      return null;
     }
     return amount;
   }
@@ -605,7 +613,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           labelText: 'Amount (MWK)',
           hintText: _isTaxProvider
               ? 'Enter exact amount from your PRN'
-              : 'Minimum MWK ${NumberFormat('#,###').format(_defaultMinAmount)}',
+              : 'MWK ${NumberFormat('#,###').format(_minAmount)} – ${NumberFormat('#,###').format(_maxAmount)}',
           prefixIcon: const Icon(Icons.attach_money),
           prefixText: 'MWK ',
         ),

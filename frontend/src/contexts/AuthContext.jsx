@@ -42,6 +42,18 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem("auth_token", token);
     localStorage.setItem("user", JSON.stringify(userData));
     setUser(userData);
+    return userData;
+  };
+
+  const refreshUser = async () => {
+    const token = localStorage.getItem("auth_token");
+    if (!token) return null;
+    const response = await axios.get(`${API_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    localStorage.setItem("user", JSON.stringify(response.data));
+    setUser(response.data);
+    return response.data;
   };
 
   const logout = () => {
@@ -56,7 +68,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, updateUser, loading }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUser, refreshUser, loading }}>
       {children}
     </AuthContext.Provider>
   );

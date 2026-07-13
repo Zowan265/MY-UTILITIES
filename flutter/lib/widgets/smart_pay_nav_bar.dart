@@ -19,7 +19,7 @@ class SmartPayNavBar extends StatelessWidget {
 
   static const _leftItems = [
     _NavItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: 'Home', index: 0),
-    _NavItem(icon: Icons.grid_view_outlined, activeIcon: Icons.grid_view, label: 'Pay', index: 1),
+    _NavItem(icon: Icons.account_balance_wallet_outlined, activeIcon: Icons.account_balance_wallet, label: 'Wallet', index: 1),
   ];
 
   static const _rightItems = [

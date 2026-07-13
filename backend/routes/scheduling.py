@@ -18,6 +18,7 @@ from jose import jwt, JWTError
 router = APIRouter(prefix="/scheduling", tags=["Scheduling"])
 
 from utils.database import db
+from utils.amount_limits import validate_scheduled_amount
 
 # JWT Config
 from utils.config import JWT_SECRET, JWT_ALGORITHM
@@ -96,8 +97,9 @@ async def create_scheduled_payment(
     current_user: dict = Depends(get_current_user)
 ):
     """Create a new scheduled payment"""
-    if payment.amount < 100:
-        raise HTTPException(status_code=400, detail="Minimum amount is MWK 100")
+    await validate_scheduled_amount(
+        current_user["id"], payment.amount, payment.provider_code
+    )
     
     try:
         start = datetime.fromisoformat(payment.start_date.replace('Z', '+00:00'))
@@ -146,7 +148,11 @@ async def update_scheduled_payment(
     
     if not existing:
         raise HTTPException(status_code=404, detail="Schedule not found")
-    
+
+    await validate_scheduled_amount(
+        current_user["id"], payment.amount, payment.provider_code
+    )
+
     await db.scheduled_payments.update_one(
         {"id": schedule_id},
         {"$set": {
