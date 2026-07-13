@@ -12,7 +12,7 @@ from models.schemas import (
 )
 from utils.database import db
 from utils.auth import get_current_user, create_jwt_token, generate_otp
-from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP
+from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP, BUSINESS_EMAIL
 from utils.pin import hash_pin, verify_pin, needs_rehash
 from utils.rate_limit import (
     assert_not_locked,
@@ -34,6 +34,14 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 # Constant generic message so login/reset do not reveal whether an account exists.
 _GENERIC_LOGIN_ERROR = "Invalid credentials. Please check your details and try again."
 _ACCOUNT_EXISTS_LOGIN = "An account with this email or phone already exists. Please log in."
+_EMAIL_REQUIRED_FOR_OTP = (
+    "An email address is required to receive your verification code. "
+    "SMS verification is not available yet."
+)
+_OTP_EMAIL_FAILED = (
+    f"We couldn't send your verification email. Please try again in a few minutes "
+    f"or contact {BUSINESS_EMAIL}."
+)
 # Precomputed hash used to spend equivalent bcrypt time when the account is
 # missing, so response timing does not leak account existence.
 _DUMMY_PIN_HASH = hash_pin("000000")
@@ -125,6 +133,9 @@ async def register(request: RegisterRequest, http_request: Request):
     enforce_ip_rate(http_request, "register", limit=5, window_seconds=300)
     if not request.email and not request.phone:
         raise HTTPException(status_code=400, detail="Email or phone number is required")
+
+    if not request.email:
+        raise HTTPException(status_code=400, detail=_EMAIL_REQUIRED_FOR_OTP)
     
     if not request.full_name or len(request.full_name.strip()) < 2:
         raise HTTPException(status_code=400, detail="Full name is required")
@@ -147,7 +158,7 @@ async def register(request: RegisterRequest, http_request: Request):
     otp_code = generate_otp()
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TIMEOUT_MINUTES)
     
-    identifier = email or phone
+    identifier = email
     
     await db.otp_codes.update_one(
         {"identifier": identifier},
@@ -173,23 +184,23 @@ async def register(request: RegisterRequest, http_request: Request):
     else:
         logger.info(f"Registration OTP sent for {identifier}")
     
-    email_sent = False
-    if email:
-        email_sent = send_otp_email(email, otp_code, "registration")
-        if email_sent:
-            logger.info(f"OTP email sent successfully to {email}")
-    
+    email_sent = send_otp_email(email, otp_code, "registration")
+    if email_sent:
+        logger.info(f"OTP email sent successfully to {email}")
+    elif not ALLOW_DEV_OTP:
+        raise HTTPException(status_code=503, detail=_OTP_EMAIL_FAILED)
+
     response = {
         "success": True,
-        "message": f"Verification code sent to {identifier}",
+        "message": f"Verification code sent to {email}",
         "identifier": identifier,
         "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
-        "email_sent": email_sent
+        "email_sent": email_sent,
     }
-    
+
     if ALLOW_DEV_OTP and not email_sent:
         response["dev_otp"] = otp_code
-    
+
     return response
 
 
@@ -246,16 +257,20 @@ async def resend_otp(identifier: str, http_request: Request):
     else:
         logger.info(f"Resent OTP for {normalized}")
 
+    email_sent = False
     if otp_record.get("purpose") == "register":
         user_data = otp_record.get("user_data") or {}
         email = user_data.get("email")
         if email:
-            send_otp_email(email, new_otp, "registration")
+            email_sent = send_otp_email(email, new_otp, "registration")
+            if not email_sent and not ALLOW_DEV_OTP:
+                raise HTTPException(status_code=503, detail=_OTP_EMAIL_FAILED)
 
     result = {
         "success": True,
         "message": "New verification code sent",
         "expires_in_seconds": OTP_TIMEOUT_MINUTES * 60,
+        "email_sent": email_sent,
     }
     if ALLOW_DEV_OTP:
         result["dev_otp"] = new_otp

@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { User, Mail, Phone, Shield, ChevronRight, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
+import { User, Mail, Shield, ChevronRight, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
 import { AppBrandLogo } from '../components/AppBrandLogo';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -32,7 +32,12 @@ const RegisterPage = () => {
     e.preventDefault();
     
     if (!formData.identifier.trim()) {
-      toast.error("Please enter your email or phone number");
+      toast.error("Please enter your email address");
+      return;
+    }
+
+    if (!isEmail) {
+      toast.error("Please register with your email address. SMS verification is not available yet.");
       return;
     }
     
@@ -55,17 +60,16 @@ const RegisterPage = () => {
     try {
       const requestData = {
         full_name: formData.fullName,
-        pin: formData.pin
+        pin: formData.pin,
+        email: formData.identifier.trim().toLowerCase(),
       };
       
-      if (isEmail) {
-        requestData.email = formData.identifier;
-      } else {
-        requestData.phone = formData.identifier;
-      }
-      
       const response = await axios.post(`${API_URL}/auth/register`, requestData);
-      toast.success("Verification code sent!");
+      if (response.data.email_sent === false && !response.data.dev_otp) {
+        toast.error("We couldn't send your verification email. Please try again or contact support.");
+        return;
+      }
+      toast.success("Verification code sent! Check your email (and spam folder).");
       if (response.data.dev_otp) setDevOtp(response.data.dev_otp);
       if (response.data.expires_in_seconds) setOtpTimeout(response.data.expires_in_seconds);
       setRegistrationIdentifier(response.data.identifier || formData.identifier.trim().toLowerCase());
@@ -170,14 +174,14 @@ const RegisterPage = () => {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-2 text-muted-foreground">Email or Phone</label>
+                <label className="block text-sm font-medium mb-2 text-muted-foreground">Email address</label>
                 <div className="relative">
-                  {isEmail ? <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" /> 
-                           : <Phone className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />}
-                  <input type="text" value={formData.identifier} onChange={(e) => setFormData(p => ({ ...p, identifier: e.target.value }))}
-                    placeholder="email@example.com or 0991234567" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
+                  <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
+                  <input type="email" value={formData.identifier} onChange={(e) => setFormData(p => ({ ...p, identifier: e.target.value }))}
+                    placeholder="you@example.com" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                     data-testid="identifier-input" />
                 </div>
+                <p className="text-xs text-muted-foreground mt-1">We send your verification code by email. You can add a phone number later in your profile.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -215,8 +219,8 @@ const RegisterPage = () => {
               </button>
 
               <div className="text-center">
-                <h3 className="text-lg font-semibold mb-2">Verify Your {isEmail ? "Email" : "Phone"}</h3>
-                <p className="text-sm text-muted-foreground">Enter the 6-digit code sent to {formData.identifier}</p>
+                <h3 className="text-lg font-semibold mb-2">Verify Your Email</h3>
+                <p className="text-sm text-muted-foreground">Enter the 6-digit code sent to {registrationIdentifier || formData.identifier}</p>
               </div>
 
               <div className="p-4 bg-muted/50 rounded-xl">
