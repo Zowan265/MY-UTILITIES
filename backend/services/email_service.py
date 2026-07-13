@@ -8,6 +8,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
 from utils.config import (
+    SENDGRID_API_KEY,
     SMTP_HOST,
     SMTP_PORT,
     SMTP_USER,
@@ -17,40 +18,82 @@ from utils.config import (
     SITE_DISPLAY_NAME,
     BUSINESS_EMAIL,
     DEFAULT_SITE_URL,
+    is_sendgrid_configured,
     is_smtp_configured,
+    is_email_configured,
 )
 
 logger = logging.getLogger(__name__)
 
 
+def _html_to_plain_text(html_body: str) -> str:
+    plain_text = html_body.replace('<br>', '\n').replace('</p>', '\n')
+    return re.sub('<[^<]+?>', '', plain_text)
+
+
+def _send_via_sendgrid(to_email: str, subject: str, html_body: str, plain_text: str) -> bool:
+    from sendgrid import SendGridAPIClient
+    from sendgrid.helpers.mail import Mail, Email, To, Content
+
+    message = Mail(
+        from_email=Email(SENDER_EMAIL, SENDER_NAME),
+        to_emails=To(to_email),
+        subject=subject,
+    )
+    message.add_content(Content("text/plain", plain_text))
+    message.add_content(Content("text/html", html_body))
+    message.reply_to = Email(BUSINESS_EMAIL, SITE_DISPLAY_NAME)
+
+    sg = SendGridAPIClient(SENDGRID_API_KEY)
+    response = sg.send(message)
+    if response.status_code in (200, 201, 202):
+        logger.info("Email sent via SendGrid to %s", to_email)
+        return True
+
+    logger.error(
+        "SendGrid failed for %s: status=%s body=%s",
+        to_email,
+        response.status_code,
+        response.body,
+    )
+    return False
+
+
+def _send_via_smtp(to_email: str, subject: str, html_body: str, plain_text: str) -> bool:
+    msg = MIMEMultipart('alternative')
+    msg['Subject'] = subject
+    msg['From'] = f"{SENDER_NAME} <{SENDER_EMAIL}>"
+    msg['To'] = to_email
+    msg['Reply-To'] = f"{SITE_DISPLAY_NAME} <{BUSINESS_EMAIL}>"
+
+    msg.attach(MIMEText(plain_text, 'plain'))
+    msg.attach(MIMEText(html_body, 'html'))
+
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+        server.starttls()
+        server.login(SMTP_USER, SMTP_PASSWORD)
+        server.sendmail(SENDER_EMAIL, [to_email], msg.as_string())
+
+    logger.info("Email sent via SMTP to %s", to_email)
+    return True
+
+
 def send_email_sync(to_email: str, subject: str, html_body: str) -> bool:
-    """Send email via SMTP."""
-    if not is_smtp_configured():
+    """Send email via SendGrid API (preferred) or SMTP fallback."""
+    if not is_email_configured():
         logger.warning(
-            "SMTP not configured (set SMTP_USER and SMTP_PASSWORD) — email not sent to %s",
+            "Email not configured (set SENDGRID_API_KEY or SMTP_USER/SMTP_PASSWORD) — "
+            "email not sent to %s",
             to_email,
         )
         return False
 
+    plain_text = _html_to_plain_text(html_body)
+
     try:
-        msg = MIMEMultipart('alternative')
-        msg['Subject'] = subject
-        msg['From'] = f"{SENDER_NAME} <{SENDER_EMAIL}>"
-        msg['To'] = to_email
-
-        plain_text = html_body.replace('<br>', '\n').replace('</p>', '\n')
-        plain_text = re.sub('<[^<]+?>', '', plain_text)
-
-        msg.attach(MIMEText(plain_text, 'plain'))
-        msg.attach(MIMEText(html_body, 'html'))
-
-        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASSWORD)
-            server.sendmail(SENDER_EMAIL, [to_email], msg.as_string())
-
-        logger.info("Email sent to %s", to_email)
-        return True
+        if is_sendgrid_configured():
+            return _send_via_sendgrid(to_email, subject, html_body, plain_text)
+        return _send_via_smtp(to_email, subject, html_body, plain_text)
     except Exception as e:
         logger.error("Failed to send email to %s: %s", to_email, e)
         return False
@@ -78,7 +121,7 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification") 
         <p style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #059669; font-family: monospace;">{otp_code}</p>
         <p style="color: #6b7280; font-size: 14px;">Expires in 2 minutes. Never share this code.</p>
         <p style="color: #9ca3af; font-size: 12px; margin-top: 24px;">
-          {DEFAULT_SITE_URL} · {BUSINESS_EMAIL}
+          {DEFAULT_SITE_URL} · Need help? {BUSINESS_EMAIL}
         </p>
       </div>
     </body>

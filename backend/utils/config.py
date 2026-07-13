@@ -18,7 +18,7 @@ IS_PRODUCTION = ENV in ('production', 'prod')
 SITE_DOMAIN = os.environ.get('SITE_DOMAIN', 'utilities.mw')
 SITE_DISPLAY_NAME = os.environ.get('SITE_DISPLAY_NAME', 'Utilities MW')
 BUSINESS_EMAIL = os.environ.get(
-    'BUSINESS_EMAIL', 'info.utilities.mw@gmail.com'
+    'BUSINESS_EMAIL', 'info@utilities.mw'
 ).strip().lower()
 DEFAULT_SITE_URL = f"https://{SITE_DOMAIN}"
 
@@ -109,13 +109,14 @@ VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip() or None
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip() or None
 VAPID_CONTACT_EMAIL = os.environ.get('VAPID_CONTACT_EMAIL', BUSINESS_EMAIL).strip().lower()
 
-# Email Configuration
+# Email Configuration (SendGrid API preferred; SMTP fallback)
+SENDGRID_API_KEY = os.environ.get('SENDGRID_API_KEY', '').strip() or None
 SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
 SMTP_PORT = int(os.environ.get('SMTP_PORT', '587'))
 SMTP_USER = os.environ.get('SMTP_USER', '').strip()
 SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '').strip()
-SENDER_EMAIL = os.environ.get('SENDER_EMAIL', BUSINESS_EMAIL).strip().lower()
-SENDER_NAME = os.environ.get('SENDER_NAME', 'Utilities MW')
+SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'noreply@utilities.mw').strip().lower()
+SENDER_NAME = os.environ.get('SENDER_NAME', 'utilities.mw')
 
 # MongoDB
 MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
@@ -157,6 +158,14 @@ def is_smtp_configured() -> bool:
     return bool(SMTP_USER and SMTP_PASSWORD)
 
 
+def is_sendgrid_configured() -> bool:
+    return bool(SENDGRID_API_KEY)
+
+
+def is_email_configured() -> bool:
+    return is_sendgrid_configured() or is_smtp_configured()
+
+
 def integration_status() -> dict:
     return {
         "paychangu": is_paychangu_configured(),
@@ -164,7 +173,9 @@ def integration_status() -> dict:
         "paychangu_public_key_set": bool(PAYCHANGU_PUBLIC_KEY),
         "paychangu_webhook_secret_set": bool(PAYCHANGU_WEBHOOK_SECRET),
         "paychangu_webhook_url": PAYCHANGU_WEBHOOK_URL,
+        "sendgrid": is_sendgrid_configured(),
         "smtp": is_smtp_configured(),
+        "email": is_email_configured(),
         "demo_mode": DEMO_MODE,
         "frontend_url": FRONTEND_URL,
         "backend_url": BACKEND_URL,
@@ -190,8 +201,10 @@ def validate_production_config() -> None:
     if REQUIRE_INTEGRATIONS:
         if not is_paychangu_configured():
             errors.append("PAYCHANGU_SECRET_KEY is required (REQUIRE_INTEGRATIONS=true)")
-        if not is_smtp_configured():
-            errors.append("SMTP_USER and SMTP_PASSWORD are required (REQUIRE_INTEGRATIONS=true)")
+        if not is_email_configured():
+            errors.append(
+                "SENDGRID_API_KEY or SMTP_USER/SMTP_PASSWORD is required (REQUIRE_INTEGRATIONS=true)"
+            )
     if DB_BACKEND == 'supabase':
         if not SUPABASE_DB_CONNECTION_STRING:
             errors.append("SUPABASE_DB_CONNECTION_STRING is required when DB_BACKEND=supabase")
@@ -216,8 +229,8 @@ def log_integration_warnings(logger) -> None:
             "PayChangu not configured — payments will fail until PAYCHANGU_SECRET_KEY is set. "
             "Use DEMO_MODE=true for staging without PayChangu."
         )
-    if not status["smtp"] and not ALLOW_DEV_OTP:
+    if not status["email"] and not ALLOW_DEV_OTP:
         logger.warning(
-            "SMTP not configured — OTP emails will not send until SMTP_USER/SMTP_PASSWORD are set. "
-            "Set ALLOW_DEV_OTP=true only for local development."
+            "Email not configured — OTP emails will not send until SENDGRID_API_KEY or "
+            "SMTP_USER/SMTP_PASSWORD are set. Set ALLOW_DEV_OTP=true only for local development."
         )
