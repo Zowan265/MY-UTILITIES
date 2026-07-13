@@ -12,7 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
 import { API_URL, ALLOW_DEV_OTP, OTP_TIMEOUT_SECONDS } from '../config';
 import { applyOtpPaste, handleOtpPasteEvent } from '../lib/otpUtils';
-import { GoogleSignInButton, OAuthDivider } from '../components/OAuthButtons';
+import { GoogleOAuthSection } from '../components/OAuthButtons';
 
 const RegisterPage = () => {
   const [step, setStep] = useState(1);
@@ -179,8 +179,7 @@ const RegisterPage = () => {
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="register-card">
           {step === 1 ? (
             <>
-              <OAuthDivider />
-              <GoogleSignInButton onSuccess={handleOAuthSuccess} disabled={loading} />
+              <GoogleOAuthSection onSuccess={handleOAuthSuccess} disabled={loading} />
             <form onSubmit={handleRegister} className="space-y-5">
               <div>
                 <label className="block text-sm font-medium mb-2 text-muted-foreground">Full Name</label>

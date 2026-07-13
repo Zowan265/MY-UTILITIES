@@ -10,7 +10,7 @@ import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { API_URL, BACKEND_URL } from '../config';
-import { GoogleSignInButton, OAuthDivider } from '../components/OAuthButtons';
+import { GoogleOAuthSection } from '../components/OAuthButtons';
 
 
 const LoginPage = () => {
@@ -127,8 +127,7 @@ const LoginPage = () => {
           </form>
 
           {/* OAuth */}
-          <OAuthDivider />
-          <GoogleSignInButton onSuccess={handleOAuthSuccess} disabled={loading} />
+          <GoogleOAuthSection onSuccess={handleOAuthSuccess} disabled={loading} />
 
           {/* Divider */}
           <div className="flex items-center gap-4 my-6">

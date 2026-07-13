@@ -23,4 +23,5 @@ def test_oauth_status_endpoint():
     assert response.status_code == 200
     data = response.json()
     assert "google" in data
-    assert set(data.keys()) == {"google"}
+    if data.get("google"):
+        assert data.get("google_client_id")

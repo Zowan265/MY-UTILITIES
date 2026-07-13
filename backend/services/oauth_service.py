@@ -25,8 +25,12 @@ logger = logging.getLogger(__name__)
 _GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
 
 
-def oauth_status() -> dict[str, bool]:
-    return {"google": bool(GOOGLE_CLIENT_ID)}
+def oauth_status() -> dict[str, Any]:
+    enabled = bool(GOOGLE_CLIENT_ID)
+    payload: dict[str, Any] = {"google": enabled}
+    if enabled:
+        payload["google_client_id"] = GOOGLE_CLIENT_ID
+    return payload
 
 
 def verify_google_id_token(token: str) -> dict[str, Any]:
