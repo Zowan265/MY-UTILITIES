@@ -49,7 +49,7 @@ export const SITE_URL =
   process.env.REACT_APP_SITE_URL || 'https://utilities.mw';
 export const SITE_NAME = process.env.REACT_APP_SITE_NAME || 'Utilities MW';
 export const CONTACT_EMAIL =
-  process.env.REACT_APP_CONTACT_EMAIL || 'info.utilities.mw@gmail.com';
+  process.env.REACT_APP_CONTACT_EMAIL || 'info@utilities.mw';
 
 /**
  * Global OTP timer (seconds) — fallback only. The backend is the source of

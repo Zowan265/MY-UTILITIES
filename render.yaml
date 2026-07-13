@@ -34,17 +34,13 @@ services:
       - key: SITE_DISPLAY_NAME
         value: Utilities MW
       - key: BUSINESS_EMAIL
-        value: info.utilities.mw@gmail.com
+        value: info@utilities.mw
       - key: SENDER_EMAIL
-        value: info.utilities.mw@gmail.com
+        value: noreply@utilities.mw
       - key: SENDER_NAME
-        value: Utilities MW
-      - key: SMTP_HOST
-        value: smtp.gmail.com
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USER
-        value: info.utilities.mw@gmail.com
+        value: utilities.mw
+      - key: REACT_APP_CONTACT_EMAIL
+        value: info@utilities.mw
       - key: PAYCHANGU_BASE_URL
         value: https://api.paychangu.com
       - key: DEMO_MODE
@@ -88,6 +84,8 @@ services:
       - key: PAYCHANGU_SECRET_KEY
         sync: false
       - key: PAYCHANGU_WEBHOOK_SECRET
+        sync: false
+      - key: SENDGRID_API_KEY
         sync: false
       - key: SMTP_PASSWORD
         sync: false
