@@ -55,7 +55,7 @@ export const CONTACT_EMAIL =
  * Global OTP timer (seconds) — fallback only. The backend is the source of
  * truth via `expires_in_seconds` in OTP responses (OTP_TIMEOUT_MINUTES).
  */
-export const OTP_TIMEOUT_SECONDS = 120;
+export const OTP_TIMEOUT_SECONDS = 300;
 
 export const ALLOW_DEV_OTP =
   process.env.REACT_APP_ALLOW_DEV_OTP === 'true' ||

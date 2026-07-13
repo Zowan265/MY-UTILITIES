@@ -101,7 +101,7 @@ class ApiService {
   
   // Timeout durations (in seconds) — fallbacks only; the backend is the source
   // of truth via expires_in_seconds / payment_timeout_seconds in responses.
-  static const int otpTimeoutSeconds = 120;     // global OTP timer (2 minutes)
+  static const int otpTimeoutSeconds = 300;     // global OTP timer (5 minutes)
   static const int paymentTimeoutSeconds = 300; // 5 minutes: platform → PayChangu checkout
   
   // Secure storage for sensitive data with platform-specific options
@@ -1136,6 +1136,117 @@ class ApiService {
         return [];
       }
       _throwForResponse(response, fallback: 'Failed to load wallet transactions');
+    } catch (e) {
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> payFromWallet({
+    required String providerCode,
+    required String accountNumber,
+    required double amount,
+    required String paymentPin,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 600));
+      return {
+        'success': true,
+        'token': 'DEMO-${DateTime.now().millisecondsSinceEpoch}',
+        'amount': amount,
+        'new_balance': 40000.0,
+        'reference': 'WP${DateTime.now().millisecondsSinceEpoch}',
+      };
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/wallet/pay'),
+            headers: await _authHeaders,
+            body: jsonEncode({
+              'provider_code': providerCode,
+              'account_number': accountNumber,
+              'amount': amount,
+              'payment_pin': paymentPin,
+            }),
+          )
+          .timeout(const Duration(seconds: 60));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        return data;
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Wallet payment failed',
+      };
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> transferWalletFunds({
+    required String recipientPhone,
+    required double amount,
+    String? note,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 400));
+      return {'success': true, 'amount': amount, 'recipient': 'Demo User', 'new_balance': 40000.0};
+    }
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/wallet/transfer'),
+            headers: await _authHeaders,
+            body: jsonEncode({
+              'recipient_phone': recipientPhone,
+              'amount': amount,
+              if (note != null && note.isNotEmpty) 'note': note,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map<String, dynamic>) {
+        return data;
+      }
+      return {
+        'success': false,
+        'error': _responseErrorDetail(data) ?? 'Transfer failed',
+      };
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateAutoTopUp({
+    required bool enabled,
+    double threshold = 1000,
+    double amount = 5000,
+  }) async {
+    if (offlineMode) {
+      return {'success': true, 'message': 'Auto top-up settings updated'};
+    }
+
+    try {
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/wallet/auto-topup'),
+            headers: await _authHeaders,
+            body: jsonEncode({
+              'enabled': enabled,
+              'threshold': threshold,
+              'amount': amount,
+              'payment_method': 'paychangu',
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      _throwForResponse(response, fallback: 'Failed to update auto top-up');
     } catch (e) {
       _throwForException(e);
     }

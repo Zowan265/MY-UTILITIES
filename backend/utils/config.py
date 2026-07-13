@@ -87,7 +87,7 @@ REQUIRE_INTEGRATIONS = os.environ.get('REQUIRE_INTEGRATIONS', 'false').lower() =
 # OTP_TIMEOUT_MINUTES is the single global OTP timer — every OTP/2FA code across
 # the platform must use it (auth, PIN reset, 2FA enrollment, clients via
 # expires_in_seconds in API responses).
-OTP_TIMEOUT_MINUTES = int(os.environ.get('OTP_TIMEOUT_MINUTES', '2'))
+OTP_TIMEOUT_MINUTES = int(os.environ.get('OTP_TIMEOUT_MINUTES', '5'))
 # Full payment window: our platform → PayChangu checkout → return. Min 5 minutes.
 PAYMENT_TIMEOUT_MINUTES = max(int(os.environ.get('PAYMENT_TIMEOUT_MINUTES', '5')), 5)
 

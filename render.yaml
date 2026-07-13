@@ -89,3 +89,5 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      - key: OTP_TIMEOUT_MINUTES
+        value: "5"
