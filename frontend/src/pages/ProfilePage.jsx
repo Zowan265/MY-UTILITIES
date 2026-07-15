@@ -3,12 +3,12 @@
  */
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { User, Shield, Settings, Bell, Sun, Moon, MapPin, LogOut, Loader2 } from 'lucide-react';
+import { User, Shield, Settings, Bell, Sun, Moon, MapPin, LogOut, Loader2, MessageCircle, Mail, LifeBuoy } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { API_URL } from '../config';
+import { API_URL, CONTACT_EMAIL, SUPPORT_WHATSAPP_URL } from '../config';
 
 const ProfilePage = () => {
   const { user, updateUser, logout } = useAuth();
@@ -197,7 +197,7 @@ const ProfilePage = () => {
           <div>
             <label className="block text-sm font-medium mb-2">Phone Number</label>
             <input type="tel" value={formData.phone} onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
-              placeholder="0984664723" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
+              placeholder="0994123079" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
             <p className="text-xs text-muted-foreground mt-1">Add your phone to log in with phone + PIN (SMS not required until Twilio is live).</p>
           </div>
           <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
@@ -290,6 +290,41 @@ const ProfilePage = () => {
               <span className={`text-sm font-medium ${settings.language === lang.code ? "text-primary" : ""}`}>{lang.name}</span>
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Help & Support */}
+      <div className="bg-card border border-border/50 rounded-2xl p-6">
+        <h2 className="font-semibold mb-4 flex items-center gap-2"><LifeBuoy className="w-5 h-5 text-primary" /> Help &amp; Support</h2>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <a
+            href={SUPPORT_WHATSAPP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="support-whatsapp-link"
+            className="flex items-center gap-3 p-4 rounded-xl border border-border hover:border-emerald-500/50 hover:bg-emerald-500/5 transition-all"
+          >
+            <div className="w-10 h-10 bg-emerald-500/20 rounded-lg flex items-center justify-center shrink-0">
+              <MessageCircle className="w-5 h-5 text-emerald-500" />
+            </div>
+            <div>
+              <p className="font-medium">Chat on WhatsApp</p>
+              <p className="text-sm text-muted-foreground">Fastest way to reach us</p>
+            </div>
+          </a>
+          <a
+            href={`mailto:${CONTACT_EMAIL}`}
+            data-testid="support-email-link"
+            className="flex items-center gap-3 p-4 rounded-xl border border-border hover:border-primary/50 hover:bg-primary/5 transition-all"
+          >
+            <div className="w-10 h-10 bg-blue-500/20 rounded-lg flex items-center justify-center shrink-0">
+              <Mail className="w-5 h-5 text-blue-500" />
+            </div>
+            <div>
+              <p className="font-medium">Email us</p>
+              <p className="text-sm text-muted-foreground truncate">{CONTACT_EMAIL}</p>
+            </div>
+          </a>
         </div>
       </div>
 

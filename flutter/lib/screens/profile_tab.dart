@@ -559,7 +559,7 @@ class _ProfileTabState extends State<ProfileTab> {
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
                     labelText: 'Phone Number',
-                    hintText: '0984664723',
+                    hintText: '0994123079',
                     helperText: 'Add phone to log in with phone + same PIN',
                   ),
                 ),

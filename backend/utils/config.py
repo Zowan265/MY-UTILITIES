@@ -124,6 +124,15 @@ SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '').strip()
 SENDER_EMAIL = os.environ.get('SENDER_EMAIL', 'noreply@utilities.mw').strip().lower()
 SENDER_NAME = os.environ.get('SENDER_NAME', 'utilities.mw')
 
+# Admin security alerts — a real-time email fires when someone fails to log
+# in or fails to register, so it can be seen as a phone notification via the
+# Mail/Gmail app. `info@utilities.mw` has no MX record today (the domain
+# cannot receive mail until DNS/email hosting is set up), so this defaults
+# to the Gmail fallback inbox until that is configured. Override with
+# ADMIN_ALERT_EMAIL once domain email is live.
+ADMIN_ALERT_EMAIL = os.environ.get('ADMIN_ALERT_EMAIL', 'info.utilities.mw@gmail.com').strip().lower()
+ADMIN_SECURITY_ALERTS_ENABLED = os.environ.get('ADMIN_SECURITY_ALERTS_ENABLED', 'true').lower() == 'true'
+
 # MongoDB
 MONGO_URL = os.environ.get('MONGO_URL', 'mongodb://localhost:27017')
 DB_NAME = os.environ.get('DB_NAME', 'test_database')

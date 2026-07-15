@@ -1,5 +1,5 @@
 import React from 'react';
-import { CONTACT_EMAIL, SITE_URL } from '../config';
+import { CONTACT_EMAIL, SITE_URL, SUPPORT_WHATSAPP_URL, SUPPORT_WHATSAPP_NUMBER } from '../config';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { motion } from 'framer-motion';
@@ -310,7 +310,10 @@ const LandingPage = () => {
                 The easiest way to pay your utility bills in Malawi. Fast, secure, and always available.
               </p>
               <p className="text-gray-400 text-sm">
-                <span className="mr-2">📞</span> +265 984 664 723
+                <span className="mr-2">📞</span>
+                <a href={`tel:+${SUPPORT_WHATSAPP_NUMBER}`} className="hover:text-white transition-colors">
+                  +265 994 123 079
+                </a>
               </p>
               <p className="text-gray-400 text-sm mt-2">
                 <a href={`mailto:${CONTACT_EMAIL}`} className="hover:text-white transition-colors">
@@ -356,9 +359,11 @@ const LandingPage = () => {
             <p className="text-gray-400 text-sm">© 2024 SmartPay Utilities. All rights reserved. Made in Malawi 🇲🇼</p>
             <div className="flex gap-4">
               {['facebook', 'twitter', 'instagram', 'whatsapp'].map((social) => (
-                <a 
+                <a
                   key={social}
-                  href="#" 
+                  href={social === 'whatsapp' ? SUPPORT_WHATSAPP_URL : '#'}
+                  target={social === 'whatsapp' ? '_blank' : undefined}
+                  rel={social === 'whatsapp' ? 'noopener noreferrer' : undefined}
                   className="w-10 h-10 bg-gray-800 rounded-xl flex items-center justify-center hover:bg-primary transition-colors"
                 >
                   <span className="sr-only">{social}</span>

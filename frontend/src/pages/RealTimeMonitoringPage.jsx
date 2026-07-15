@@ -257,6 +257,11 @@ export default function RealTimeMonitoringPage() {
     }
   };
 
+  // Bounds the scan so the button can never spin forever — if the backend
+  // or the vision model hangs, the request fails fast with a clear message
+  // instead of leaving "Scanning…" on screen indefinitely.
+  const OCR_REQUEST_TIMEOUT_MS = 30000;
+
   const handleScanPhoto = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -270,7 +275,10 @@ export default function RealTimeMonitoringPage() {
       const response = await api.post(
         `/monitoring/meters/${selectedMeter.meter_number}/ocr`,
         form,
-        { headers: { "Content-Type": "multipart/form-data" } }
+        {
+          headers: { "Content-Type": "multipart/form-data" },
+          timeout: OCR_REQUEST_TIMEOUT_MS,
+        }
       );
       const detected = response.data?.detected || {};
       setOcrResult(response.data);
@@ -279,7 +287,11 @@ export default function RealTimeMonitoringPage() {
         balance_units: detected.balance_units != null ? String(detected.balance_units) : "",
       });
     } catch (err) {
-      toast.error(classifyError(err).message || "Could not read meter photo");
+      if (err.code === "ECONNABORTED") {
+        toast.error("The photo scan took too long. Try a clearer, well-lit photo or enter the reading manually.");
+      } else {
+        toast.error(classifyError(err).message || "Could not read meter photo");
+      }
     } finally {
       setScanning(false);
     }

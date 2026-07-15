@@ -85,14 +85,16 @@ const Layout = ({ children }) => {
       </header>
 
       {/* Mobile Header */}
-      <header className="md:hidden fixed top-0 left-0 right-0 h-16 bg-card/95 backdrop-blur-lg border-b border-border/50 z-40 px-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-primary/20 rounded-lg flex items-center justify-center">
+      <header
+        className="md:hidden fixed top-0 left-0 right-0 h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-card/95 backdrop-blur-lg border-b border-border/50 z-40 px-4 flex items-center justify-between"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-8 h-8 bg-primary/20 rounded-lg flex items-center justify-center shrink-0">
             <Zap className="w-4 h-4 text-primary" />
           </div>
-          <h1 className="font-bold">SmartPay Utilities</h1>
+          <h1 className="font-bold truncate">SmartPay Utilities</h1>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <ThemeToggle />
           <NotificationsDropdown />
           <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 hover:bg-muted rounded-lg" aria-label="Open menu">
@@ -107,13 +109,16 @@ const Layout = ({ children }) => {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
             className="md:hidden fixed inset-0 bg-black/60 z-50" onClick={() => setMobileMenuOpen(false)}>
             <motion.div initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", damping: 25 }}
-              className="absolute right-0 top-0 bottom-0 w-64 bg-card border-l border-border/50" onClick={(e) => e.stopPropagation()}>
-              <div className="p-4 border-b border-border/50">
-                <p className="font-medium">{user?.full_name || "User"}</p>
-                <p className="text-sm text-muted-foreground">{user?.phone}</p>
+              className="absolute right-0 top-0 bottom-0 w-72 max-w-[85vw] bg-card border-l border-border/50 flex flex-col" onClick={(e) => e.stopPropagation()}>
+              <div className="p-4 pt-[calc(1rem+env(safe-area-inset-top))] border-b border-border/50 shrink-0">
+                <p className="font-medium truncate">{user?.full_name || "User"}</p>
+                <p className="text-sm text-muted-foreground truncate">{user?.phone}</p>
                 {user?.is_admin && <span className="inline-block mt-1 px-2 py-0.5 bg-primary/20 text-primary text-xs rounded">Admin</span>}
               </div>
-              <nav className="p-4 space-y-1">
+              {/* Scrollable so a long nav list never gets covered by the
+                  Logout footer below — Logout sits in normal flow, not
+                  absolutely positioned over the last nav items. */}
+              <nav className="flex-1 overflow-y-auto p-4 space-y-1">
                 {navItems.map((item) => (
                   <button key={item.path} onClick={() => { navigate(item.path); setMobileMenuOpen(false); }}
                     className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}>
@@ -121,7 +126,7 @@ const Layout = ({ children }) => {
                   </button>
                 ))}
               </nav>
-              <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-border/50">
+              <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-border/50 shrink-0">
                 <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-500/10 rounded-lg">
                   <LogOut className="w-4 h-4" /> Logout
                 </button>
@@ -132,20 +137,20 @@ const Layout = ({ children }) => {
       </AnimatePresence>
 
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden mobile-nav">
+      <nav className="md:hidden mobile-nav pb-[env(safe-area-inset-bottom)]">
         <div className="flex items-center justify-around py-2">
           {navItems.slice(0, 5).map((item) => (
             <button key={item.path} onClick={() => navigate(item.path)}
-              className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-all ${location.pathname === item.path ? "text-primary" : "text-muted-foreground"}`}>
+              className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-all min-w-0 ${location.pathname === item.path ? "text-primary" : "text-muted-foreground"}`}>
               <item.icon className="w-5 h-5" />
-              <span className="text-xs">{item.label}</span>
+              <span className="text-xs truncate">{item.label}</span>
             </button>
           ))}
         </div>
       </nav>
 
       {/* Main Content */}
-      <main className="md:ml-64 pt-16 md:pt-14 pb-20 md:pb-0 min-h-screen">
+      <main className="md:ml-64 pt-[calc(4rem+env(safe-area-inset-top))] md:pt-14 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0 min-h-screen">
         <div className="p-4 md:p-8">{children}</div>
       </main>
     </div>

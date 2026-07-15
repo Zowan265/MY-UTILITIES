@@ -162,3 +162,22 @@ export async function fetchAdminEarnings(token, { days = 90, limit = 100, skip =
   });
   return response.data;
 }
+
+export async function fetchAdminUsers(token, { search, limit = 50, skip = 0 } = {}) {
+  const params = { limit, skip };
+  if (search) params.search = search;
+  const response = await axios.get(`${API_URL}/admin/users`, {
+    params,
+    headers: getAdminApiHeaders(token),
+  });
+  return response.data;
+}
+
+export async function toggleUserAdmin(token, userId) {
+  const response = await axios.put(
+    `${API_URL}/admin/users/${userId}/toggle-admin`,
+    {},
+    { headers: getAdminApiHeaders(token) }
+  );
+  return response.data;
+}

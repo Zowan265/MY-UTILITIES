@@ -136,25 +136,35 @@ class _MonitoringTabState extends State<MonitoringTab> {
     if (photo == null || !mounted) return;
 
     setState(() => _scanning = true);
+    late Map<String, dynamic> result;
     try {
-      final extracted = await _extractTextFromImage(photo.path);
-      final result = await ApiService.scanMeterPhoto(
+      final extracted = await _extractTextFromImage(photo.path)
+          // ML Kit can hang on very large/odd photos on some devices — bound
+          // it so the button never spins forever waiting on-device.
+          .timeout(const Duration(seconds: 15), onTimeout: () => null);
+      result = await ApiService.scanMeterPhoto(
         meterNumber: _selectedMeter!['meter_number'],
         providerCode: _selectedMeter!['provider_code'],
         imagePath: photo.path,
         extractedText: extracted,
       );
-      if (!mounted) return;
-      if (result['success'] != true && result['detected'] == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(result['error']?.toString() ?? 'Could not read meter photo')),
-        );
-        return;
-      }
-      await _showOcrConfirmDialog(result);
+    } catch (e) {
+      result = {'success': false, 'error': e.toString()};
     } finally {
+      // Clear the "Scanning…" state as soon as the OCR call itself
+      // finishes — it must not stay true while the confirm dialog is open,
+      // otherwise the button looks stuck scanning long after OCR is done.
       if (mounted) setState(() => _scanning = false);
     }
+
+    if (!mounted) return;
+    if (result['success'] != true && result['detected'] == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result['error']?.toString() ?? 'Could not read meter photo')),
+      );
+      return;
+    }
+    await _showOcrConfirmDialog(result);
   }
 
   Future<void> _showOcrConfirmDialog(Map<String, dynamic> result) async {

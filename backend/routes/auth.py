@@ -30,6 +30,7 @@ from utils.user_crypto import (
     user_exists_email_or_phone,
 )
 from services.email_service import send_otp_email
+from services.security_alerts import notify_auth_failure
 from services.oauth_service import (
     find_or_create_oauth_user,
     oauth_status,
@@ -115,6 +116,12 @@ async def login(request: LoginRequest, http_request: Request):
 
     if not user or not user.get("pin_hash") or not pin_ok:
         register_failure(lock_key)
+        notify_auth_failure(
+            "login_failed",
+            request=http_request,
+            identifier=identifier,
+            reason="invalid credentials",
+        )
         raise HTTPException(status_code=401, detail=_GENERIC_LOGIN_ERROR)
 
     clear_failures(lock_key)
@@ -175,6 +182,12 @@ async def register(request: RegisterRequest, http_request: Request):
     
     email_taken, phone_taken = await user_exists_email_or_phone(email, phone)
     if email_taken or phone_taken:
+        notify_auth_failure(
+            "register_failed",
+            request=http_request,
+            identifier=email or phone,
+            reason="account already exists",
+        )
         raise HTTPException(status_code=400, detail=_ACCOUNT_EXISTS_LOGIN)
     
     otp_code = generate_otp()
@@ -322,6 +335,12 @@ async def verify_registration(request: OTPVerify, http_request: Request):
     
     if otp_record["code"] != request.code:
         register_failure(lock_key)
+        notify_auth_failure(
+            "register_failed",
+            request=http_request,
+            identifier=identifier,
+            reason="invalid verification code",
+        )
         raise HTTPException(status_code=400, detail="Invalid verification code")
 
     clear_failures(lock_key)

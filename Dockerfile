@@ -52,6 +52,7 @@ RUN chmod +x /app/deployment/start.sh
 
 ENV ENV=production
 ENV PYTHONPATH=/app/backend
+ENV GOOGLE_CLIENT_ID=85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com
 
 EXPOSE 10000
 

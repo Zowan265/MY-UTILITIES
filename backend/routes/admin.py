@@ -25,12 +25,23 @@ from utils.auth import get_admin_user, generate_token
 from utils.transaction_crypto import decrypt_transaction_for_api
 from utils.fees import PLATFORM_FEE_PERCENT
 from services.refund_service import refund_failed_fulfillment
+from routes.auth import normalize_identifier
+from utils.field_encryption import lookup_hash
+from utils.user_crypto import decrypt_user_for_api
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 
 STUCK_PAYMENT_STATUSES = ("processing", "fulfillment_failed", "paid_settling")
+_USER_SENSITIVE_FIELDS = ("pin_hash", "phone_lookup", "email_lookup", "otp_code", "otp_hash")
+
+
+def _sanitize_user_for_admin(user: dict) -> dict:
+    plain = decrypt_user_for_api(user) or {}
+    for field in _USER_SENSITIVE_FIELDS:
+        plain.pop(field, None)
+    return plain
 
 
 class MarkSettledRequest(BaseModel):
@@ -101,9 +112,10 @@ async def get_admin_analytics(admin_user: dict = Depends(get_admin_user)):
         {}, {"_id": 0}
     ).sort("created_at", -1).limit(10).to_list(10)
     
-    recent_users = await db.users.find(
+    recent_users_raw = await db.users.find(
         {}, {"_id": 0}
     ).sort("created_at", -1).limit(10).to_list(10)
+    recent_users = [_sanitize_user_for_admin(u) for u in recent_users_raw]
     
     daily_stats = []
     for i in range(7):
@@ -339,11 +351,21 @@ async def get_company_earnings(
 async def get_all_users(
     skip: int = 0,
     limit: int = 50,
+    search: Optional[str] = None,
     admin_user: dict = Depends(get_admin_user)
 ):
-    """Get all users (admin only)"""
-    users = await db.users.find({}, {"_id": 0}).skip(skip).limit(limit).sort("created_at", -1).to_list(limit)
-    total = await db.users.count_documents({})
+    """Get all users (admin only). `search` matches an exact phone or email
+    (e.g. 0994123079 or name@example.com) via the lookup hash."""
+    limit = min(limit, 200)
+    query: dict = {}
+    if search:
+        _, normalized = normalize_identifier(search.strip())
+        search_hash = lookup_hash(normalized)
+        query = {"$or": [{"phone_lookup": search_hash}, {"email_lookup": search_hash}]}
+
+    users_raw = await db.users.find(query, {"_id": 0}).skip(skip).limit(limit).sort("created_at", -1).to_list(limit)
+    users = [_sanitize_user_for_admin(u) for u in users_raw]
+    total = await db.users.count_documents(query)
     return {"users": users, "total": total, "skip": skip, "limit": limit}
 
 

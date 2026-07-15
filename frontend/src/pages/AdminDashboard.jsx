@@ -24,6 +24,8 @@ import {
   syncSettlementCharges,
   markSettlements,
   fetchAdminEarnings,
+  fetchAdminUsers,
+  toggleUserAdmin,
 } from '../lib/adminApi';
 import { useAppLock } from '../contexts/AppLockContext';
 
@@ -53,6 +55,11 @@ const AdminDashboard = () => {
   const [earningsLoading, setEarningsLoading] = useState(false);
   const [earningsError, setEarningsError] = useState(null);
   const [stuckError, setStuckError] = useState(null);
+  const [users, setUsers] = useState(null);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState(null);
+  const [userSearch, setUserSearch] = useState('');
+  const [togglingAdminId, setTogglingAdminId] = useState(null);
 
   useEffect(() => { fetchAnalytics(); }, []);
 
@@ -68,6 +75,9 @@ const AdminDashboard = () => {
     }
     if (activeTab === 'earnings') {
       loadEarnings();
+    }
+    if (activeTab === 'users') {
+      loadUsers();
     }
   }, [activeTab, settlementFilter]);
 
@@ -288,6 +298,49 @@ const AdminDashboard = () => {
       setStuckError(classifyError(error));
     } finally {
       setStuckLoading(false);
+    }
+  };
+
+  const loadUsers = async (search = userSearch) => {
+    const token = getAdminAuthToken();
+    if (!token) return;
+    setUsersLoading(true);
+    setUsersError(null);
+    try {
+      const data = await fetchAdminUsers(token, { search: search?.trim() || undefined, limit: 50 });
+      setUsers(data);
+    } catch (error) {
+      handleAdminApiError(error, 'Failed to load users');
+      setUsersError(classifyError(error));
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const handleUserSearchSubmit = (event) => {
+    event.preventDefault();
+    loadUsers(userSearch);
+  };
+
+  const handleToggleAdmin = async (user) => {
+    const token = getAdminAuthToken();
+    if (!token) return;
+    const verb = user.is_admin ? 'remove admin access from' : 'grant admin access to';
+    if (!window.confirm(`Are you sure you want to ${verb} ${user.full_name || user.phone || user.email || 'this user'}?`)) {
+      return;
+    }
+    setTogglingAdminId(user.id);
+    try {
+      const result = await toggleUserAdmin(token, user.id);
+      setUsers((prev) => prev && {
+        ...prev,
+        users: prev.users.map((u) => (u.id === user.id ? { ...u, is_admin: result.is_admin } : u)),
+      });
+      toast.success(result.is_admin ? 'User is now an admin' : 'Admin access removed');
+    } catch (error) {
+      handleAdminApiError(error, 'Failed to update admin status');
+    } finally {
+      setTogglingAdminId(null);
     }
   };
 
@@ -726,35 +779,107 @@ const AdminDashboard = () => {
 
       {activeTab === "users" && (
         <div className="bg-card border border-border/50 rounded-xl p-6">
-          <h3 className="font-semibold mb-4">Recent Users</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border/50">
-                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Name</th>
-                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Phone</th>
-                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Joined</th>
-                  <th className="text-left py-3 px-4 text-muted-foreground font-medium">Role</th>
-                </tr>
-              </thead>
-              <tbody>
-                {analytics?.recent_users?.map((user, idx) => (
-                  <tr key={idx} className="border-b border-border/30 hover:bg-muted/30">
-                    <td className="py-3 px-4">{user.full_name || "—"}</td>
-                    <td className="py-3 px-4 font-mono text-sm">{user.phone}</td>
-                    <td className="py-3 px-4 text-muted-foreground">{new Date(user.created_at).toLocaleDateString()}</td>
-                    <td className="py-3 px-4">
-                      {user.is_admin ? (
-                        <span className="px-2 py-1 bg-primary/20 text-primary text-xs rounded">Admin</span>
-                      ) : (
-                        <span className="px-2 py-1 bg-muted text-muted-foreground text-xs rounded">User</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h3 className="font-semibold">Users</h3>
+            <form onSubmit={handleUserSearchSubmit} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="Search by phone or email"
+                className="px-3 py-1.5 text-sm rounded-lg border border-border/50 bg-background focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+              <button
+                type="submit"
+                disabled={usersLoading}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-sm rounded-lg bg-primary text-primary-foreground disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${usersLoading ? 'animate-spin' : ''}`} />
+                Search
+              </button>
+              {userSearch && (
+                <button
+                  type="button"
+                  onClick={() => { setUserSearch(''); loadUsers(''); }}
+                  className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                  Clear
+                </button>
+              )}
+            </form>
           </div>
+
+          {usersError && !users ? (
+            <ErrorState error={usersError} onRetry={() => loadUsers()} />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="border-b border-border/50">
+                    <th className="text-left py-3 px-4 text-muted-foreground font-medium">Name</th>
+                    <th className="text-left py-3 px-4 text-muted-foreground font-medium">Phone</th>
+                    <th className="text-left py-3 px-4 text-muted-foreground font-medium">Email</th>
+                    <th className="text-left py-3 px-4 text-muted-foreground font-medium">Joined</th>
+                    <th className="text-left py-3 px-4 text-muted-foreground font-medium">Role</th>
+                    <th className="text-right py-3 px-4 text-muted-foreground font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {usersLoading && !users ? (
+                    [1, 2, 3].map((i) => (
+                      <tr key={i} className="border-b border-border/30">
+                        <td colSpan={6} className="py-3 px-4"><div className="h-5 loading-shimmer rounded" /></td>
+                      </tr>
+                    ))
+                  ) : users?.users?.length > 0 ? (
+                    users.users.map((user) => (
+                      <tr key={user.id} className="border-b border-border/30 hover:bg-muted/30">
+                        <td className="py-3 px-4">{user.full_name || "—"}</td>
+                        <td className="py-3 px-4 font-mono text-sm">{user.phone || "—"}</td>
+                        <td className="py-3 px-4 text-sm text-muted-foreground">{user.email || "—"}</td>
+                        <td className="py-3 px-4 text-muted-foreground">
+                          {user.created_at ? new Date(user.created_at).toLocaleDateString() : "—"}
+                        </td>
+                        <td className="py-3 px-4">
+                          {user.is_admin ? (
+                            <span className="px-2 py-1 bg-primary/20 text-primary text-xs rounded">Admin</span>
+                          ) : (
+                            <span className="px-2 py-1 bg-muted text-muted-foreground text-xs rounded">User</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleAdmin(user)}
+                            disabled={togglingAdminId === user.id}
+                            className={`px-3 py-1 text-xs rounded-lg border transition-colors disabled:opacity-60 ${
+                              user.is_admin
+                                ? 'border-red-500/40 text-red-500 hover:bg-red-500/10'
+                                : 'border-primary/40 text-primary hover:bg-primary/10'
+                            }`}
+                          >
+                            {togglingAdminId === user.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin inline" />
+                            ) : user.is_admin ? (
+                              'Remove admin'
+                            ) : (
+                              'Make admin'
+                            )}
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-muted-foreground">
+                        {userSearch ? 'No user matches that phone or email.' : 'No users yet.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

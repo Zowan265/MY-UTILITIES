@@ -8,6 +8,7 @@ Pipeline:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -19,6 +20,14 @@ from PIL import Image
 from utils.config import DEMO_MODE, GOOGLE_API_KEY
 
 logger = logging.getLogger(__name__)
+
+# Hard ceiling on the Gemini Vision call. Without this, a slow/hanging model
+# response blocks forever and the "Scan meter photo" button spins
+# indefinitely — this bounds it so the request always resolves.
+GEMINI_TIMEOUT_SECONDS = 20
+# Overall ceiling for the whole extract pipeline (image prep + Gemini),
+# enforced as a last-resort safety net around the request handler.
+OCR_TOTAL_TIMEOUT_SECONDS = 25
 
 BALANCE_PATTERNS = (
     r"(?:remaining|balance|credit|units?\s*left|available|prepaid)[:\s]*([\d]+(?:[.,]\d+)?)",
@@ -112,27 +121,44 @@ def _prepare_image(image_bytes: bytes) -> tuple[bytes, str]:
     return out.getvalue(), "image/jpeg"
 
 
+def _extract_text_with_gemini_sync(image_bytes: bytes) -> Optional[str]:
+    """Blocking Gemini Vision call — always run via a thread, never awaited directly."""
+    import google.generativeai as genai
+
+    genai.configure(api_key=GOOGLE_API_KEY)
+    model = genai.GenerativeModel("gemini-2.0-flash")
+    jpeg_bytes, mime = _prepare_image(image_bytes)
+    prompt = (
+        "Read this utility meter display. Return ONLY valid JSON with keys: "
+        "raw_text (all visible text), current_reading (cumulative kWh if shown), "
+        "balance_units (prepaid units remaining if shown). Use null when unknown."
+    )
+    response = model.generate_content(
+        [prompt, {"mime_type": mime, "data": jpeg_bytes}],
+        generation_config={"response_mime_type": "application/json"},
+        # Belt-and-suspenders: also bound the underlying HTTP/gRPC call itself.
+        request_options={"timeout": GEMINI_TIMEOUT_SECONDS},
+    )
+    text = (response.text or "").strip()
+    return text or None
+
+
 async def extract_text_with_gemini(image_bytes: bytes) -> Optional[str]:
     if not GOOGLE_API_KEY:
         return None
     try:
-        import google.generativeai as genai
-
-        genai.configure(api_key=GOOGLE_API_KEY)
-        model = genai.GenerativeModel("gemini-2.0-flash")
-        jpeg_bytes, mime = _prepare_image(image_bytes)
-        prompt = (
-            "Read this utility meter display. Return ONLY valid JSON with keys: "
-            "raw_text (all visible text), current_reading (cumulative kWh if shown), "
-            "balance_units (prepaid units remaining if shown). Use null when unknown."
+        # `generate_content` is a blocking network call. Running it directly
+        # inside this coroutine (as before) would freeze the entire asyncio
+        # event loop — every other request on this worker — for as long as
+        # Gemini takes to respond, which is what made the scan look "stuck
+        # forever". Offload to a worker thread and enforce a hard timeout so
+        # the request always completes one way or another.
+        return await asyncio.wait_for(
+            asyncio.to_thread(_extract_text_with_gemini_sync, image_bytes),
+            timeout=GEMINI_TIMEOUT_SECONDS + 5,
         )
-        response = model.generate_content(
-            [prompt, {"mime_type": mime, "data": jpeg_bytes}],
-            generation_config={"response_mime_type": "application/json"},
-        )
-        text = (response.text or "").strip()
-        if text:
-            return text
+    except asyncio.TimeoutError:
+        logger.warning("Gemini meter OCR timed out after %ss", GEMINI_TIMEOUT_SECONDS)
     except Exception:
         logger.exception("Gemini meter OCR failed")
     return None
@@ -168,7 +194,14 @@ async def extract_meter_from_image(
         if parsed["current_reading"] is not None or parsed["balance_units"] is not None:
             return {"success": True, "detected": parsed, "requires_confirmation": True}
 
-    gemini_text = await extract_text_with_gemini(image_bytes)
+    try:
+        gemini_text = await asyncio.wait_for(
+            extract_text_with_gemini(image_bytes), timeout=OCR_TOTAL_TIMEOUT_SECONDS
+        )
+    except asyncio.TimeoutError:
+        logger.warning("Meter OCR pipeline timed out after %ss", OCR_TOTAL_TIMEOUT_SECONDS)
+        gemini_text = None
+
     if gemini_text:
         detected = _parse_gemini_json(gemini_text)
         detected["method"] = "gemini"

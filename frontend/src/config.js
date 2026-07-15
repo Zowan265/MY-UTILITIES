@@ -51,6 +51,11 @@ export const SITE_NAME = process.env.REACT_APP_SITE_NAME || 'Utilities MW';
 export const CONTACT_EMAIL =
   process.env.REACT_APP_CONTACT_EMAIL || 'info@utilities.mw';
 
+/** WhatsApp Business number for user support (E.164, no leading +/spaces for wa.me). */
+export const SUPPORT_WHATSAPP_NUMBER =
+  process.env.REACT_APP_SUPPORT_WHATSAPP_NUMBER || '265994123079';
+export const SUPPORT_WHATSAPP_URL = `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}`;
+
 /**
  * Global OTP timer (seconds) — fallback only. The backend is the source of
  * truth via `expires_in_seconds` in OTP responses (OTP_TIMEOUT_MINUTES).
