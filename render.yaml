@@ -39,13 +39,13 @@ services:
       - key: SITE_DISPLAY_NAME
         value: Utilities MW
       - key: BUSINESS_EMAIL
-        value: info@utilities.mw
+        value: support@utilities.mw
       - key: SENDER_EMAIL
         value: noreply@utilities.mw
       - key: SENDER_NAME
         value: utilities.mw
       - key: REACT_APP_CONTACT_EMAIL
-        value: info@utilities.mw
+        value: support@utilities.mw
       - key: PAYCHANGU_BASE_URL
         value: https://api.paychangu.com
       - key: DEMO_MODE

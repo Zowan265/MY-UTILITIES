@@ -18,7 +18,7 @@ IS_PRODUCTION = ENV in ('production', 'prod')
 SITE_DOMAIN = os.environ.get('SITE_DOMAIN', 'utilities.mw')
 SITE_DISPLAY_NAME = os.environ.get('SITE_DISPLAY_NAME', 'Utilities MW')
 BUSINESS_EMAIL = os.environ.get(
-    'BUSINESS_EMAIL', 'info@utilities.mw'
+    'BUSINESS_EMAIL', 'support@utilities.mw'
 ).strip().lower()
 DEFAULT_SITE_URL = f"https://{SITE_DOMAIN}"
 
@@ -126,10 +126,10 @@ SENDER_NAME = os.environ.get('SENDER_NAME', 'utilities.mw')
 
 # Admin security alerts — a real-time email fires when someone fails to log
 # in or fails to register, so it can be seen as a phone notification via the
-# Mail/Gmail app. `info@utilities.mw` has no MX record today (the domain
-# cannot receive mail until DNS/email hosting is set up), so this defaults
-# to the Gmail fallback inbox until that is configured. Override with
-# ADMIN_ALERT_EMAIL once domain email is live.
+# Mail/Gmail app. `support@utilities.mw` now forwards to this same Gmail
+# inbox via Cloudflare Email Routing, so this defaults directly to Gmail to
+# skip the extra forwarding hop. Override with ADMIN_ALERT_EMAIL to point
+# alerts elsewhere.
 ADMIN_ALERT_EMAIL = os.environ.get('ADMIN_ALERT_EMAIL', 'info.utilities.mw@gmail.com').strip().lower()
 ADMIN_SECURITY_ALERTS_ENABLED = os.environ.get('ADMIN_SECURITY_ALERTS_ENABLED', 'true').lower() == 'true'
 

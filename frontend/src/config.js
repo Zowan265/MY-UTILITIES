@@ -49,7 +49,7 @@ export const SITE_URL =
   process.env.REACT_APP_SITE_URL || 'https://utilities.mw';
 export const SITE_NAME = process.env.REACT_APP_SITE_NAME || 'Utilities MW';
 export const CONTACT_EMAIL =
-  process.env.REACT_APP_CONTACT_EMAIL || 'info@utilities.mw';
+  process.env.REACT_APP_CONTACT_EMAIL || 'support@utilities.mw';
 
 /** WhatsApp Business number for user support (E.164, no leading +/spaces for wa.me). */
 export const SUPPORT_WHATSAPP_NUMBER =

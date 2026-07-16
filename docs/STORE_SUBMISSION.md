@@ -5,7 +5,7 @@ Bundle ID: **`com.smartpay.myutilities`**
 Privacy: https://utilities.mw/privacy  
 Terms: https://utilities.mw/terms  
 Account deletion: https://utilities.mw/account/delete  
-Support: info@utilities.mw  
+Support: support@utilities.mw  
 
 ---
 
@@ -259,7 +259,7 @@ SmartPay Utilities makes paying utility bills in Malawi simple and secure.
 
 Payments are processed securely through PayChangu. Your PIN and biometric data stay protected on your device.
 
-Support: info@utilities.mw
+Support: support@utilities.mw
 Privacy: https://utilities.mw/privacy
 ```
 

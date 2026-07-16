@@ -52,12 +52,12 @@ Live keys are in gitignored `.env`. See **[docs/PAYCHANGU_SETUP.md](docs/PAYCHAN
 Configured in **gitignored** `backend/.env` and root `.env`:
 
 - **Sender (OTP, receipts, notifications):** `noreply@utilities.mw` — display name `utilities.mw` (`SENDER_EMAIL`, `SENDER_NAME`)
-- **Support / contact:** `info@utilities.mw` (`BUSINESS_EMAIL`, `REACT_APP_CONTACT_EMAIL`)
+- **Support / contact:** `support@utilities.mw` (`BUSINESS_EMAIL`, `REACT_APP_CONTACT_EMAIL`)
 - **API:** SendGrid (`SENDGRID_API_KEY`) — `sendgrid` package in `backend/requirements.txt`
 
 Verify `noreply@utilities.mw` in SendGrid **Sender Authentication** (domain or single sender) before going live.
 
-OTP and payment emails send from the noreply address with reply-to support at `info@utilities.mw`. `ALLOW_DEV_OTP=false` so codes are not returned in API responses.
+OTP and payment emails send from the noreply address with reply-to support at `support@utilities.mw`. `ALLOW_DEV_OTP=false` so codes are not returned in API responses.
 
 Optional SMTP fallback: set `SMTP_USER` + `SMTP_PASSWORD` if SendGrid is unavailable.
 

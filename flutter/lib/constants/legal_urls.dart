@@ -7,5 +7,5 @@ class LegalUrls {
   static const String terms = 'https://utilities.mw/terms';
   static const String contact = 'https://utilities.mw/contact';
   static const String accountDeletion = 'https://utilities.mw/account/delete';
-  static const String supportEmail = 'info@utilities.mw';
+  static const String supportEmail = 'support@utilities.mw';
 }
