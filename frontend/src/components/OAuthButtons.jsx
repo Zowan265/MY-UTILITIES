@@ -31,6 +31,14 @@ function GoogleSignInButtonInner({ clientId, onSuccess, disabled }) {
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(false);
 
+  // Keep the latest onSuccess in a ref so the GIS callback identity never
+  // changes — otherwise every parent re-render (e.g. a keystroke in the
+  // form) would tear down and rebuild the button/iframe mid-flight.
+  const onSuccessRef = useRef(onSuccess);
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+  }, [onSuccess]);
+
   const handleCredential = useCallback(async (response) => {
     if (!response?.credential) return;
     setLoading(true);
@@ -38,14 +46,14 @@ function GoogleSignInButtonInner({ clientId, onSuccess, disabled }) {
       const res = await axios.post(`${API_URL}/auth/oauth/google`, {
         id_token: response.credential,
       });
-      onSuccess(res.data);
+      onSuccessRef.current?.(res.data);
     } catch (error) {
       const detail = error.response?.data?.detail;
       toast.error(typeof detail === 'string' ? detail : 'Google sign-in failed');
     } finally {
       setLoading(false);
     }
-  }, [onSuccess]);
+  }, []);
 
   const renderGoogleButton = useCallback(() => {
     if (!buttonRef.current || !window.google?.accounts?.id || !clientId) return;
@@ -65,6 +73,7 @@ function GoogleSignInButtonInner({ clientId, onSuccess, disabled }) {
     if (!clientId || disabled) return undefined;
 
     let cancelled = false;
+    let rafId = null;
 
     (async () => {
       try {
@@ -79,17 +88,22 @@ function GoogleSignInButtonInner({ clientId, onSuccess, disabled }) {
         });
 
         renderGoogleButton();
-        if (!cancelled && !ready) {
-          requestAnimationFrame(() => {
-            if (!cancelled) renderGoogleButton();
-          });
-        }
+        rafId = requestAnimationFrame(() => {
+          if (!cancelled) renderGoogleButton();
+        });
       } catch {
         if (!cancelled) toast.error('Could not load Google sign-in');
       }
     })();
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    };
+    // handleCredential and renderGoogleButton are now stable across parent
+    // re-renders (see onSuccessRef above), so this effect only actually
+    // re-runs when clientId/disabled genuinely change — not on every
+    // keystroke in the surrounding form.
   }, [clientId, disabled, handleCredential, renderGoogleButton]);
 
   return (
