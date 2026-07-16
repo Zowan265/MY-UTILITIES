@@ -32,9 +32,16 @@ export default function SmartAutomationPage() {
   const [showAddRule, setShowAddRule] = useState(false);
   const [showAddGroup, setShowAddGroup] = useState(false);
   const [showAddBeneficiary, setShowAddBeneficiary] = useState(false);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [showAddMeter, setShowAddMeter] = useState(false);
+  const [showCreateSplit, setShowCreateSplit] = useState(false);
+  const [activeGroupId, setActiveGroupId] = useState(null);
   const [ruleForm, setRuleForm] = useState({ meter_number: "", provider_code: "ESCOM", rule_name: "", trigger_type: "low_balance", payment_amount: 5000, balance_threshold: 50 });
   const [groupForm, setGroupForm] = useState({ name: "", group_type: "household", description: "", split_method: "equal" });
   const [beneficiaryForm, setBeneficiaryForm] = useState({ meter_number: "", provider_code: "ESCOM", nickname: "" });
+  const [memberForm, setMemberForm] = useState({ name: "", phone: "", share_percentage: "" });
+  const [meterForm, setMeterForm] = useState({ meter_number: "", provider_code: "ESCOM", name: "" });
+  const [splitForm, setSplitForm] = useState({ meter_number: "", provider_code: "ESCOM", total_amount: "", due_date: "" });
 
   useEffect(() => { fetchData(); }, []);
 
@@ -102,6 +109,84 @@ export default function SmartAutomationPage() {
       fetchData();
     } catch (err) {
       toast.error(classifyError(err).message || "Failed to create group");
+    }
+  };
+
+  const openAddMember = (groupId) => {
+    setActiveGroupId(groupId);
+    setMemberForm({ name: "", phone: "", share_percentage: "" });
+    setShowAddMember(true);
+  };
+
+  const openAddMeter = (groupId) => {
+    setActiveGroupId(groupId);
+    setMeterForm({ meter_number: "", provider_code: "ESCOM", name: "" });
+    setShowAddMeter(true);
+  };
+
+  const openCreateSplit = (groupId) => {
+    const group = groups.find(g => g.id === groupId);
+    const firstMeter = group?.meters?.[0];
+    setActiveGroupId(groupId);
+    setSplitForm({
+      meter_number: firstMeter?.meter_number || "",
+      provider_code: firstMeter?.provider_code || "ESCOM",
+      total_amount: "",
+      due_date: ""
+    });
+    setShowCreateSplit(true);
+  };
+
+  const addGroupMember = async () => {
+    if (!memberForm.name || !memberForm.phone) {
+      toast.error("Name and phone are required");
+      return;
+    }
+    try {
+      const params = { name: memberForm.name, phone: memberForm.phone };
+      if (memberForm.share_percentage !== "") params.share_percentage = parseFloat(memberForm.share_percentage);
+      await api.post(`/groups/${activeGroupId}/members`, null, { params });
+      toast.success("Member added");
+      setShowAddMember(false);
+      fetchData();
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to add member");
+    }
+  };
+
+  const addGroupMeter = async () => {
+    if (!meterForm.meter_number || !meterForm.name) {
+      toast.error("Meter number and name are required");
+      return;
+    }
+    try {
+      await api.post(`/groups/${activeGroupId}/meters`, null, { params: meterForm });
+      toast.success("Meter added");
+      setShowAddMeter(false);
+      fetchData();
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to add meter");
+    }
+  };
+
+  const createSplitBill = async () => {
+    if (!splitForm.meter_number || !splitForm.total_amount) {
+      toast.error("Meter number and amount are required");
+      return;
+    }
+    try {
+      const params = {
+        meter_number: splitForm.meter_number,
+        provider_code: splitForm.provider_code,
+        total_amount: parseFloat(splitForm.total_amount),
+      };
+      if (splitForm.due_date) params.due_date = splitForm.due_date;
+      await api.post(`/groups/${activeGroupId}/contributions`, null, { params });
+      toast.success("Split bill created");
+      setShowCreateSplit(false);
+      fetchData();
+    } catch (err) {
+      toast.error(classifyError(err).message || "Failed to create split bill");
     }
   };
 
@@ -280,10 +365,17 @@ export default function SmartAutomationPage() {
                       <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500">Active</span>
                     </div>
                     {group.description && <p className="text-sm text-muted-foreground mb-2">{group.description}</p>}
+                    {group.meters?.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {group.meters.map((m, i) => (
+                          <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500">{m.name} - {m.meter_number}</span>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex gap-2 mt-3">
-                      <button className="text-xs px-2 py-1 bg-muted rounded">Add Member</button>
-                      <button className="text-xs px-2 py-1 bg-muted rounded">Add Meter</button>
-                      <button className="text-xs px-2 py-1 bg-blue-500/20 text-blue-500 rounded">Create Split Bill</button>
+                      <button onClick={() => openAddMember(group.id)} className="text-xs px-2 py-1 bg-muted rounded hover:bg-muted/70">Add Member</button>
+                      <button onClick={() => openAddMeter(group.id)} className="text-xs px-2 py-1 bg-muted rounded hover:bg-muted/70">Add Meter</button>
+                      <button onClick={() => openCreateSplit(group.id)} className="text-xs px-2 py-1 bg-blue-500/20 text-blue-500 rounded hover:bg-blue-500/30">Create Split Bill</button>
                     </div>
                   </div>
                 ))}
@@ -491,6 +583,101 @@ export default function SmartAutomationPage() {
               <div className="flex gap-2 mt-6">
                 <button onClick={() => setShowAddGroup(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
                 <button onClick={createGroup} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg">Create Group</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Add Member Modal */}
+      <AnimatePresence>
+        {showAddMember && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-4">Add Member</h3>
+              <div className="space-y-4">
+                <input placeholder="Name" value={memberForm.name} onChange={e => setMemberForm({...memberForm, name: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <input placeholder="Phone Number" value={memberForm.phone} onChange={e => setMemberForm({...memberForm, phone: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <div>
+                  <label className="text-xs text-muted-foreground">Share percentage (optional, for percentage split)</label>
+                  <input type="number" placeholder="e.g. 25" value={memberForm.share_percentage} onChange={e => setMemberForm({...memberForm, share_percentage: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                </div>
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowAddMember(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
+                <button onClick={addGroupMember} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg">Add Member</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Add Meter Modal */}
+      <AnimatePresence>
+        {showAddMeter && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-4">Add Meter to Group</h3>
+              <div className="space-y-4">
+                <input placeholder="Meter Name (e.g., House Electricity)" value={meterForm.name} onChange={e => setMeterForm({...meterForm, name: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <input placeholder="Meter Number" value={meterForm.meter_number} onChange={e => setMeterForm({...meterForm, meter_number: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                <select value={meterForm.provider_code} onChange={e => setMeterForm({...meterForm, provider_code: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg">
+                  <option value="ESCOM">ESCOM (Electricity)</option>
+                  <option value="LWB">Lilongwe Water Board</option>
+                  <option value="BWB">Blantyre Water Board</option>
+                  <option value="NRWB">Northern Region Water Board</option>
+                </select>
+              </div>
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowAddMeter(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
+                <button onClick={addGroupMeter} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg">Add Meter</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Create Split Bill Modal */}
+      <AnimatePresence>
+        {showCreateSplit && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-4">Create Split Bill</h3>
+              {(() => {
+                const group = groups.find(g => g.id === activeGroupId);
+                const meters = group?.meters || [];
+                return meters.length > 0 ? (
+                  <div className="space-y-4">
+                    <select
+                      value={`${splitForm.meter_number}|${splitForm.provider_code}`}
+                      onChange={e => {
+                        const [meter_number, provider_code] = e.target.value.split("|");
+                        setSplitForm({...splitForm, meter_number, provider_code});
+                      }}
+                      className="w-full p-2 bg-background border border-border/50 rounded-lg">
+                      {meters.map((m, i) => (
+                        <option key={i} value={`${m.meter_number}|${m.provider_code}`}>{m.name} - {m.meter_number}</option>
+                      ))}
+                    </select>
+                    <div>
+                      <label className="text-xs text-muted-foreground">Total amount (MWK)</label>
+                      <input type="number" placeholder="e.g. 20000" value={splitForm.total_amount} onChange={e => setSplitForm({...splitForm, total_amount: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                    </div>
+                    <div>
+                      <label className="text-xs text-muted-foreground">Due date (optional)</label>
+                      <input type="date" value={splitForm.due_date} onChange={e => setSplitForm({...splitForm, due_date: e.target.value})} className="w-full p-2 bg-background border border-border/50 rounded-lg" />
+                    </div>
+                    <p className="text-xs text-muted-foreground">Split among {group.members?.length || 0} member(s) using the group's {group.split_method} split method.</p>
+                  </div>
+                ) : (
+                  <div className="text-center py-4">
+                    <p className="text-sm text-muted-foreground">This group has no meters yet. Add a meter first before creating a split bill.</p>
+                  </div>
+                );
+              })()}
+              <div className="flex gap-2 mt-6">
+                <button onClick={() => setShowCreateSplit(false)} className="flex-1 py-2 bg-muted rounded-lg">Cancel</button>
+                <button onClick={createSplitBill} disabled={!groups.find(g => g.id === activeGroupId)?.meters?.length} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg disabled:opacity-50 disabled:cursor-not-allowed">Create Split Bill</button>
               </div>
             </motion.div>
           </motion.div>
