@@ -28,6 +28,7 @@ from services.paychangu_service import (
     verify_direct_charge,
     initiate_bank_transfer_charge,
     verify_bank_transfer_charge,
+    normalize_account_type,
 )
 from services.meter_engine import credit_meter_from_transaction
 from services.push_service import create_and_deliver_notification
@@ -120,6 +121,7 @@ async def _run_bill_fulfillment(tx: dict) -> dict:
         amount=float(tx["amount"]),
         reference=tx["reference"],
         customer_name=customer_name,
+        account_type=tx.get("account_type"),
     )
 
 
@@ -326,11 +328,13 @@ async def create_transaction(
     payment_expires_at = (datetime.now(timezone.utc) + timedelta(minutes=PAYMENT_TIMEOUT_MINUTES)).isoformat()
     
     validated_name = (tx.customer_name or "").strip() or None
+    account_type = normalize_account_type(tx.provider_code, tx.account_type)
 
     transaction = Transaction(
         user_id=current_user["id"],
         provider_code=tx.provider_code,
         account_number=tx.account_number,
+        account_type=account_type,
         amount=tx.amount,
         package_name=tx.package_name,
         customer_name=validated_name,

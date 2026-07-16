@@ -22,7 +22,7 @@ const Layout = ({ children }) => {
   const navItems = [
     { path: "/", icon: Home, label: "Home" },
     { path: "/wallet", icon: Wallet, label: "Wallet" },
-    { path: "/buy", icon: CreditCard, label: "Buy Token" },
+    { path: "/buy", icon: CreditCard, label: "Pay Bill" },
     { path: "/smart", icon: Sparkles, label: "Smart" },
     { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
     { path: "/monitoring", icon: Activity, label: "Monitoring" },

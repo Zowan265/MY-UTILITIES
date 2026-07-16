@@ -32,7 +32,7 @@ from utils.config import (
 )
 from utils.fees import PLATFORM_FEE_PERCENT, calculate_platform_fee, calculate_total_with_fee
 from utils.amount_limits import validate_payment_amount, validate_wallet_amount
-from services.paychangu_service import fulfill_utility_purchase, verify_payment_by_tx_ref
+from services.paychangu_service import fulfill_utility_purchase, verify_payment_by_tx_ref, normalize_account_type
 
 _PAID_STATUSES = {"success", "successful", "completed", "paid", "approved"}
 
@@ -44,6 +44,7 @@ class AddFundsRequest(BaseModel):
 class WalletPayRequest(BaseModel):
     provider_code: str
     account_number: str
+    account_type: Optional[str] = None  # e.g. "PRN" or "TPIN" for MRA tax payments
     amount: float
     # In-app payment PIN (or a token from /security/transaction-pin/verify) —
     # required whenever wallet funds are spent.
@@ -513,6 +514,8 @@ async def pay_from_wallet(
             detail=f"Insufficient balance. Need MWK {total:,.0f} (includes {PLATFORM_FEE_PERCENT}% fee), have MWK {wallet['balance']:,.0f}"
         )
 
+    account_type = normalize_account_type(request.provider_code, request.account_type)
+
     try:
         fulfillment = await fulfill_utility_purchase(
             provider_code=request.provider_code,
@@ -520,6 +523,7 @@ async def pay_from_wallet(
             amount=request.amount,
             reference=reference,
             customer_name=current_user.get("full_name"),
+            account_type=account_type,
         )
     except Exception:
         # Refund the reserved amount if the provider call blows up.
@@ -541,6 +545,7 @@ async def pay_from_wallet(
         "user_id": current_user["id"],
         "provider_code": request.provider_code,
         "account_number": request.account_number,
+        "account_type": account_type,
         "amount": request.amount,
         "fee": fee,
         "fee_percent": PLATFORM_FEE_PERCENT,

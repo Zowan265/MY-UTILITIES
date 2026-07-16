@@ -117,6 +117,7 @@ class Transaction(BaseModel):
     user_id: str
     provider_code: str
     account_number: str
+    account_type: Optional[str] = None  # e.g. "PRN" or "TPIN" for MRA tax payments
     amount: float
     fee: Optional[float] = None
     total: Optional[float] = None
@@ -137,6 +138,7 @@ class Transaction(BaseModel):
 class TransactionCreate(BaseModel):
     provider_code: str
     account_number: str
+    account_type: Optional[str] = None  # e.g. "PRN" or "TPIN" for MRA tax payments
     amount: float
     location: Optional[dict] = None
     package_name: Optional[str] = None

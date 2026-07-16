@@ -368,7 +368,7 @@ export default function RealTimeMonitoringPage() {
             data-testid="monitor-meter-select"
           >
             <option value="">
-              {meterOptions.length === 0 ? "No meters available — save a meter in Buy Token first" : "Select a meter…"}
+              {meterOptions.length === 0 ? "No meters available — save a meter in Pay Bill first" : "Select a meter…"}
             </option>
             {meterOptions.map((m) => {
               const key = meterKey(m.meter_number, m.provider_code);

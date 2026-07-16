@@ -96,6 +96,28 @@ def provider_to_biller(provider_code: str) -> str:
     return PROVIDER_TO_BILLER.get(code, code.lower())
 
 
+# MRA duty payments can be identified either by a Payment Registration Number
+# (PRN, generated per-bill on the MRA msmpay portal) or by the taxpayer's TPIN
+# (Taxpayer Identification Number, a standing account identifier).
+MRA_ACCOUNT_TYPES = {"PRN", "TPIN"}
+
+
+def normalize_account_type(provider_code: str, account_type: Optional[str]) -> Optional[str]:
+    """Normalize/validate the account identifier type for a provider.
+
+    Only MRA currently supports multiple identifier types (PRN or TPIN).
+    Unknown/blank values fall back to PRN for MRA (the historical default)
+    and are ignored for every other biller.
+    """
+    biller = provider_to_biller(provider_code)
+    if biller != "mra":
+        return None
+    normalized = (account_type or "").strip().upper()
+    if normalized not in MRA_ACCOUNT_TYPES:
+        return "PRN"
+    return normalized
+
+
 # Tax/duty billers (e.g. MRA) confirm a payment reference but never issue a
 # redeemable prepaid token — there is no meter to credit. Everything else
 # (electricity, water, TV) is expected to return a real token/voucher/receipt
@@ -773,6 +795,7 @@ async def validate_bill(
     """Validate a bill/meter account with PayChangu or local demo rules."""
     biller = biller_id.lower().strip()
     account = account_number.strip()
+    account_type = normalize_account_type(biller, account_type)
 
     if not account:
         return {"success": False, "valid": False, "message": "Account number is required"}
@@ -1196,6 +1219,7 @@ async def fulfill_utility_purchase(
     amount: float,
     reference: str,
     customer_name: Optional[str] = None,
+    account_type: Optional[str] = None,
     wait_for_settlement: bool = True,
 ) -> dict:
     """
@@ -1223,6 +1247,7 @@ async def fulfill_utility_purchase(
     utility_amount = float(amount)
     bill_ref = bill_pay_reference(reference)
     issues_token = biller_issues_token(provider_code)
+    normalized_account_type = normalize_account_type(provider_code, account_type)
 
     for lookup_ref in (bill_ref, reference):
         existing = await get_bill_transaction_details(lookup_ref)
@@ -1262,6 +1287,7 @@ async def fulfill_utility_purchase(
             amount=utility_amount,
             reference=bill_ref,
             customer_name=customer_name,
+            account_type=normalized_account_type,
         )
         if result.get("success") and (result.get("token") or not issues_token):
             result["wallet"] = wallet_snapshot

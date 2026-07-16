@@ -50,6 +50,22 @@ function isTaxProvider(provider) {
   return provider?.type === "tax" || provider?.code === "MRA";
 }
 
+// MRA duty payments can be identified either by a per-bill Payment
+// Registration Number (PRN) or by the taxpayer's standing TPIN.
+function accountFieldLabel(provider, accountType) {
+  if (isTaxProvider(provider)) {
+    return accountType === "TPIN" ? "Taxpayer Identification Number (TPIN)" : "Duty Payment Reference (PRN)";
+  }
+  return provider?.account_label || "Meter Number";
+}
+
+function accountFieldPlaceholder(provider, accountType) {
+  if (isTaxProvider(provider)) {
+    return accountType === "TPIN" ? "Enter your TPIN" : "Enter your duty payment reference (PRN)";
+  }
+  return `Enter ${(provider?.account_label || "meter number").toLowerCase()}`;
+}
+
 function flowCopy(provider) {
   if (isTaxProvider(provider)) {
     return {
@@ -58,8 +74,7 @@ function flowCopy(provider) {
       validatingBtn: "Validating reference...",
       confirmTitle: "Confirm payment",
       verifiedTitle: "Payment reference verified (PayChangu)",
-      amountHint: "Enter the exact duty/tax amount from your MRA PRN",
-      referencePlaceholder: "Enter your duty payment reference (PRN)",
+      amountHint: "Enter the exact duty/tax amount from your MRA PRN or TPIN statement",
     };
   }
   return {
@@ -69,7 +84,6 @@ function flowCopy(provider) {
     confirmTitle: "Confirm Purchase",
     verifiedTitle: "Account verified (PayChangu)",
     amountHint: null,
-    referencePlaceholder: null,
   };
 }
 
@@ -106,6 +120,7 @@ export default function BuyTokenPage() {
   const [validationResult, setValidationResult] = useState(null);
   const [formData, setFormData] = useState({
     account_number: "",
+    account_type: "PRN", // "PRN" or "TPIN" — only used for MRA tax payments
     amount: "",
     location: null,
     useGPS: false,
@@ -201,6 +216,7 @@ export default function BuyTokenPage() {
           biller_id: billerId,
           account_number: formData.account_number,
           amount: parseFloat(formData.amount) || undefined,
+          ...(isTaxProvider(selectedProvider) ? { account_type: formData.account_type } : {}),
         },
         { timeout: 120000 }
       );
@@ -266,6 +282,7 @@ export default function BuyTokenPage() {
       location: formData.location,
       package_name: formData.package?.name || null,
       ...(holderName ? { customer_name: holderName } : {}),
+      ...(isTaxProvider(selectedProvider) ? { account_type: formData.account_type } : {}),
     });
     return txRes.data;
   };
@@ -281,7 +298,8 @@ export default function BuyTokenPage() {
       try {
         const res = await api.get(`/payments/status/${txId}`);
         const { status, token } = res.data;
-        if (status === "success" && token) {
+        // Tokenless billers (e.g. MRA) confirm payment without issuing a token.
+        if (status === "success" && (token || isTaxProvider(selectedProvider))) {
           setTransaction(res.data);
           setAwaitingApproval(false);
           setAwaitingBankTransfer(false);
@@ -352,14 +370,16 @@ export default function BuyTokenPage() {
           account_number: formData.account_number,
           amount: parseFloat(formData.amount),
           payment_pin: paymentPin,
+          ...(isTaxProvider(selectedProvider) ? { account_type: formData.account_type } : {}),
         });
-        if (payRes.data.success && payRes.data.token) {
+        // Tokenless billers (e.g. MRA) confirm payment without issuing a token.
+        if (payRes.data.success && (payRes.data.token || isTaxProvider(selectedProvider))) {
           setTransaction({
             ...payRes.data,
             customer_name: formData.customer_name || validatedCustomerName(validationResult),
           });
           setStep(4);
-          toast.success("Payment successful — token ready!");
+          toast.success(payRes.data.token ? "Payment successful — token ready!" : "Payment successful — receipt confirmed!");
         }
         return;
       }
@@ -463,7 +483,7 @@ export default function BuyTokenPage() {
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {typeProviders.map((provider) => (
-                    <button key={provider.code} onClick={() => { setSelectedProvider(provider); setFormData(prev => ({ ...prev, package: null, amount: "" })); setStep(2); }}
+                    <button key={provider.code} onClick={() => { setSelectedProvider(provider); setFormData(prev => ({ ...prev, package: null, amount: "", account_number: "", account_type: "PRN" })); setStep(2); }}
                       className="p-6 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all" data-testid={`provider-${provider.code}`}>
                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${getProviderColor(provider)}`}>
                         {getProviderIcon(provider)}
@@ -483,7 +503,7 @@ export default function BuyTokenPage() {
       {/* Step 2: Enter Details */}
       {step === 2 && selectedProvider && (
         <div className="space-y-6">
-          <button onClick={() => { setStep(1); setSelectedProvider(null); setFormData({ account_number: "", amount: "", location: null, useGPS: false, package: null, customer_name: null }); setValidationResult(null); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
+          <button onClick={() => { setStep(1); setSelectedProvider(null); setFormData({ account_number: "", account_type: "PRN", amount: "", location: null, useGPS: false, package: null, customer_name: null }); setValidationResult(null); }} className="flex items-center gap-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
           <div className="flex items-center gap-4">
@@ -509,8 +529,32 @@ export default function BuyTokenPage() {
             </div>
           )}
           <form onSubmit={handleSubmit} className="space-y-4">
+            {isTaxProvider(selectedProvider) && (
+              <div>
+                <label className="block text-sm font-medium mb-2">Pay using</label>
+                <div className="grid grid-cols-2 gap-3">
+                  {["PRN", "TPIN"].map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => {
+                        setFormData((prev) => ({ ...prev, account_type: type, account_number: "", customer_name: null }));
+                        setValidationResult(null);
+                      }}
+                      className={`p-3 rounded-xl border text-left transition-all ${formData.account_type === type ? "bg-violet-500/10 border-violet-500 text-violet-500" : "bg-card border-border hover:border-violet-500/50"}`}
+                      data-testid={`account-type-${type.toLowerCase()}`}
+                    >
+                      <p className="font-medium">{type}</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {type === "PRN" ? "Per-bill payment reference" : "Taxpayer ID number"}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
-              <label className="block text-sm font-medium mb-2">{selectedProvider.account_label || "Meter Number"}</label>
+              <label className="block text-sm font-medium mb-2">{accountFieldLabel(selectedProvider, formData.account_type)}</label>
               <input
                 type="text"
                 value={formData.account_number}
@@ -518,7 +562,7 @@ export default function BuyTokenPage() {
                   setFormData((prev) => ({ ...prev, account_number: e.target.value, customer_name: null }));
                   setValidationResult(null);
                 }}
-                placeholder={copy.referencePlaceholder || `Enter ${(selectedProvider.account_label || "meter number").toLowerCase()}`}
+                placeholder={accountFieldPlaceholder(selectedProvider, formData.account_type)}
                 className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="meter-input" />
             </div>
             {selectedProvider.type === "tv" && selectedProvider.packages && (
@@ -619,7 +663,7 @@ export default function BuyTokenPage() {
               <span className="font-medium">{selectedProvider.code}</span>
             </div>
             <div className="flex justify-between items-center pb-4 border-b border-border/50">
-              <span className="text-muted-foreground">{selectedProvider.account_label || "Meter Number"}</span>
+              <span className="text-muted-foreground">{accountFieldLabel(selectedProvider, formData.account_type)}</span>
               <span className="font-mono">{formData.account_number}</span>
             </div>
             {selectedProvider.type !== "tv" && (
@@ -818,7 +862,7 @@ export default function BuyTokenPage() {
               <p className="text-sm text-muted-foreground mb-2">
                 {isTaxProvider(selectedProvider) ? "Receipt Reference" : selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}
               </p>
-              <p className="font-mono text-xl font-bold text-emerald-400 break-all" data-testid="token-value">{transaction.token}</p>
+              <p className="font-mono text-xl font-bold text-emerald-400 break-all" data-testid="token-value">{transaction.token || transaction.reference}</p>
             </div>
             {transaction.token_units && (
               <div className="flex justify-between text-sm">
@@ -831,7 +875,7 @@ export default function BuyTokenPage() {
               <span className="font-mono text-xs">{transaction.reference}</span>
             </div>
           </div>
-          <button onClick={() => { navigator.clipboard.writeText(transaction.token); toast.success(isTaxProvider(selectedProvider) ? "Reference copied!" : "Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
+          <button onClick={() => { navigator.clipboard.writeText(transaction.token || transaction.reference); toast.success(isTaxProvider(selectedProvider) ? "Reference copied!" : "Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
             <Copy className="w-4 h-4" /> {isTaxProvider(selectedProvider) ? "Copy Reference" : "Copy Token"}
           </button>
           <button onClick={() => navigate("/")} className="text-primary hover:underline">Back to Dashboard</button>

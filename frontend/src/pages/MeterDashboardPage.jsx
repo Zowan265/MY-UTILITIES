@@ -132,7 +132,7 @@ export default function MeterDashboardPage() {
           <h3 className="text-lg font-semibold mb-2">No Meters Found</h3>
           <p className="text-muted-foreground mb-4">Start purchasing electricity or water tokens to track your usage</p>
           <button onClick={() => navigate("/buy")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-all" data-testid="buy-tokens-btn">
-            Buy Tokens
+            Pay Bill
           </button>
         </div>
       </motion.div>

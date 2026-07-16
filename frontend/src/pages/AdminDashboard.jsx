@@ -780,7 +780,17 @@ const AdminDashboard = () => {
       {activeTab === "users" && (
         <div className="bg-card border border-border/50 rounded-xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 className="font-semibold">Users</h3>
+            <div className="flex items-center gap-2">
+              <h3 className="font-semibold">Users</h3>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-blue-500/10 text-blue-500 text-xs font-medium rounded-full">
+                <Users className="w-3.5 h-3.5" />
+                {usersLoading && users == null
+                  ? '…'
+                  : userSearch && users?.total != null
+                    ? `${users.total.toLocaleString()} matching`
+                    : `${(users?.total ?? analytics?.users?.total ?? 0).toLocaleString()} total`}
+              </span>
+            </div>
             <form onSubmit={handleUserSearchSubmit} className="flex items-center gap-2">
               <input
                 type="text"
@@ -1289,17 +1299,28 @@ const AdminDashboard = () => {
         <div className="bg-card border border-border/50 rounded-xl p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-semibold">All Transactions</h3>
-            {pendingCount > 0 && (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleCompleteAllPending}
-                disabled={actionLoading || transactionsLoading}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-600/90 disabled:opacity-50 text-sm font-medium"
+                onClick={loadAdminTransactions}
+                disabled={transactionsLoading}
+                className="inline-flex items-center gap-2 px-3 py-2 bg-muted rounded-lg text-sm hover:bg-muted/80 disabled:opacity-50"
               >
-                {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                Complete all pending ({pendingCount})
+                <RefreshCw className={`w-4 h-4 ${transactionsLoading ? 'animate-spin' : ''}`} />
+                Refresh
               </button>
-            )}
+              {pendingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleCompleteAllPending}
+                  disabled={actionLoading || transactionsLoading}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-600/90 disabled:opacity-50 text-sm font-medium"
+                >
+                  {actionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
+                  Complete all pending ({pendingCount})
+                </button>
+              )}
+            </div>
           </div>
 
           {transactionsLoading ? (
