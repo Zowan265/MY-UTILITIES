@@ -15,6 +15,21 @@ class ApiService {
   // Set offlineMode=true only for UI demos without a backend.
   static const bool offlineMode = false;
 
+  /// Invoked once when an authenticated request comes back 401 with an
+  /// invalid/expired token — lets the app clear its session and redirect to
+  /// login instead of every screen independently surfacing its own
+  /// "session expired" error. Registered by the app root (see main.dart).
+  static void Function()? onUnauthorized;
+  static bool _sessionExpiredHandled = false;
+
+  static void _notifyUnauthorizedIfNeeded(AppError error) {
+    if (error.kind != AppErrorKind.unauthorized || _token == null) return;
+    if (_sessionExpiredHandled) return;
+    _sessionExpiredHandled = true;
+    clearAuth();
+    onUnauthorized?.call();
+  }
+
   static String get _localPcIp => const String.fromEnvironment(
         'LOCAL_PC_IP',
         defaultValue: ApiConfig.localPcIp,
@@ -90,7 +105,9 @@ class ApiService {
       decoded = null;
     }
     final detail = _responseErrorDetail(decoded) ?? fallback;
-    throw ApiException(AppError.fromStatusCode(response.statusCode, detail: detail));
+    final error = AppError.fromStatusCode(response.statusCode, detail: detail);
+    _notifyUnauthorizedIfNeeded(error);
+    throw ApiException(error);
   }
 
   /// Classifies a thrown exception (network/timeout/decode failure) and
@@ -262,6 +279,7 @@ class ApiService {
   static Future<void> _saveAuth(String token, User user) async {
     _token = token;
     _currentUser = user;
+    _sessionExpiredHandled = false;
     await _storage.write(key: 'auth_token', value: token);
     await _storage.write(key: 'user_data', value: jsonEncode(user.toJson()));
   }
@@ -1077,6 +1095,39 @@ class ApiService {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
       _throwForResponse(response, fallback: 'Failed to load wallet balance');
+    } catch (e) {
+      _throwForException(e);
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateAutoTopUp({
+    required bool enabled,
+    required double threshold,
+    required double amount,
+    String paymentMethod = 'paychangu',
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {'success': true, 'message': 'Auto top-up settings updated'};
+    }
+
+    try {
+      final response = await http
+          .put(
+            Uri.parse('$baseUrl/wallet/auto-topup'),
+            headers: await _authHeaders,
+            body: jsonEncode({
+              'enabled': enabled,
+              'threshold': threshold,
+              'amount': amount,
+              'payment_method': paymentMethod,
+            }),
+          )
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      _throwForResponse(response, fallback: 'Failed to update auto top-up settings');
     } catch (e) {
       _throwForException(e);
     }

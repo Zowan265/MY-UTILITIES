@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { motion } from 'framer-motion';
 import { Zap, Droplets, Tv, Receipt, Shield, Clock, Smartphone, Bell, FileText, ChevronRight, Play, Users, TrendingUp, Check } from 'lucide-react';
+import appIcon from '../assets/brand/app-icon.png';
 
 const LandingPage = () => {
   const navigate = useNavigate();
@@ -66,9 +67,7 @@ const LandingPage = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center">
-                <Zap className="w-5 h-5 text-white" />
-              </div>
+              <img src={appIcon} alt="SmartPay Utilities" className="w-10 h-10 rounded-xl" />
               <span className="font-bold text-xl">SmartPay Utilities</span>
             </div>
             <div className="hidden md:flex items-center gap-8">
@@ -301,9 +300,7 @@ const LandingPage = () => {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-12 mb-12">
             <div>
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 bg-gradient-to-br from-primary to-purple-400 rounded-xl flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-white" />
-                </div>
+                <img src={appIcon} alt="SmartPay Utilities" className="w-10 h-10 rounded-xl" />
                 <span className="font-bold text-xl">SmartPay Utilities</span>
               </div>
               <p className="text-gray-400 text-sm mb-4">

@@ -4,13 +4,14 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
+import {
   Home, CreditCard, Sparkles, Tv, Activity, Users, 
-  History, Wallet, User, Shield, Zap, LogOut, Menu, Bookmark
+  History, Wallet, User, Shield, LogOut, Menu, Bookmark
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsDropdown from './NotificationsDropdown';
 import ThemeToggle from './ThemeToggle';
+import appIcon from '../assets/brand/app-icon.png';
 
 const Layout = ({ children }) => {
   const { user, logout } = useAuth();
@@ -41,9 +42,7 @@ const Layout = ({ children }) => {
       <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-card border-r border-border/50 flex-col">
         <div className="p-6 border-b border-border/50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 bg-primary/20 rounded-xl flex items-center justify-center">
-              <Zap className="w-5 h-5 text-primary" />
-            </div>
+            <img src={appIcon} alt="SmartPay Utilities" className="w-10 h-10 rounded-xl shrink-0" />
             <div>
               <h1 className="font-bold text-foreground">SmartPay Utilities</h1>
               <p className="text-xs text-muted-foreground">Token Manager</p>
@@ -89,9 +88,7 @@ const Layout = ({ children }) => {
         className="md:hidden fixed top-0 left-0 right-0 h-[calc(4rem+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] bg-card/95 backdrop-blur-lg border-b border-border/50 z-40 px-4 flex items-center justify-between"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 bg-primary/20 rounded-lg flex items-center justify-center shrink-0">
-            <Zap className="w-4 h-4 text-primary" />
-          </div>
+          <img src={appIcon} alt="SmartPay Utilities" className="w-8 h-8 rounded-lg shrink-0" />
           <h1 className="font-bold truncate">SmartPay Utilities</h1>
         </div>
         <div className="flex items-center gap-1 shrink-0">

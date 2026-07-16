@@ -1,6 +1,8 @@
 /**
- * Gradient brand mark for auth screens (replaces electricity bolt icon).
+ * Brand mark for auth screens, built from the real SmartPay Utilities app icon.
  */
+import appIcon from '../assets/brand/app-icon.png';
+
 export const APP_BRAND_NAME = 'SMARTPAY UTILITIES';
 
 export function AppBrandLogo({ banner = false, className = '' }) {
@@ -26,18 +28,17 @@ export function AppBrandLogo({ banner = false, className = '' }) {
   if (banner) {
     return (
       <div
-        className={`w-full rounded-2xl bg-gradient-to-r from-primary to-purple-500 shadow-lg shadow-primary/30 py-7 px-4 flex items-center justify-center ${className}`}
+        className={`w-full rounded-2xl bg-gradient-to-r from-primary to-purple-500 shadow-lg shadow-primary/30 py-6 px-4 flex items-center justify-center gap-4 ${className}`}
       >
+        <img src={appIcon} alt="SmartPay Utilities" className="w-14 h-14 rounded-2xl shrink-0" />
         {inner}
       </div>
     );
   }
 
   return (
-    <div
-      className={`w-20 h-20 rounded-2xl bg-gradient-to-br from-primary to-purple-500 shadow-lg shadow-primary/30 flex items-center justify-center mx-auto ${className}`}
-    >
-      {inner}
+    <div className={`flex flex-col items-center gap-2 mx-auto ${className}`}>
+      <img src={appIcon} alt="SmartPay Utilities" className="w-20 h-20 rounded-2xl shadow-lg shadow-primary/30" />
     </div>
   );
 }

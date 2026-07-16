@@ -6,11 +6,13 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'providers/auth_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/language_provider.dart';
+import 'services/api_service.dart';
 import 'services/notification_service.dart';
 import 'services/payment_deep_link_service.dart';
 import 'services/meter_alert_poller.dart';
 import 'utils/theme.dart';
 import 'utils/ios_ui.dart';
+import 'screens/login_screen.dart';
 import 'screens/splash_screen.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -49,12 +51,27 @@ class _MyUtilitiesAppState extends State<MyUtilitiesApp> {
     super.initState();
     PaymentDeepLinkService.instance.init(rootNavigatorKey);
     MeterAlertPoller.instance.start();
+    ApiService.onUnauthorized = _handleSessionExpired;
   }
 
   @override
   void dispose() {
     MeterAlertPoller.instance.stop();
     super.dispose();
+  }
+
+  /// Any authenticated request coming back 401 lands here: clear the stale
+  /// session and drop the user back on the login screen, instead of leaving
+  /// every open page stuck repeating its own "session expired" error.
+  void _handleSessionExpired() {
+    final navState = rootNavigatorKey.currentState;
+    final context = navState?.context;
+    if (context == null) return;
+    Provider.of<AuthProvider>(context, listen: false).logout();
+    navState!.pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      (route) => false,
+    );
   }
 
   @override

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:provider/provider.dart';
+import 'package:provider/provider.dart' hide Provider;
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
