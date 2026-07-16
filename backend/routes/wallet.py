@@ -526,15 +526,15 @@ async def pay_from_wallet(
         await db.atomic_balance_delta("wallets", current_user["id"], total)
         raise
 
-    if not fulfillment.get("success") or not fulfillment.get("token"):
-        # Provider did not issue a token — refund the reservation.
+    if not fulfillment.get("success"):
+        # Provider did not confirm the bill payment — refund the reservation.
         await db.atomic_balance_delta("wallets", current_user["id"], total)
         raise HTTPException(
             status_code=502,
-            detail=fulfillment.get("message", "Could not issue utility token from provider"),
+            detail=fulfillment.get("message", "Could not complete payment with provider"),
         )
 
-    token = fulfillment["token"]
+    token = fulfillment.get("token")
 
     transaction = {
         "id": txn_id,
@@ -566,8 +566,12 @@ async def pay_from_wallet(
     await db.notifications.insert_one({
         "id": str(uuid.uuid4()),
         "user_id": current_user["id"],
-        "title": "Token Ready",
-        "message": f"Paid MWK {request.amount:,.0f} for {request.provider_code}. Token: {token[:12]}...",
+        "title": "Token Ready" if token else "Payment Confirmed",
+        "message": (
+            f"Paid MWK {request.amount:,.0f} for {request.provider_code}. Token: {token[:12]}..."
+            if token else
+            f"Paid MWK {request.amount:,.0f} for {request.provider_code}. Payment confirmed."
+        ),
         "type": "payment_success",
         "data": {"transaction_id": txn_id, "token": token},
         "read": False,
@@ -585,7 +589,7 @@ async def pay_from_wallet(
         "total": total,
         "new_balance": new_balance,
         "reference": reference,
-        "message": f"Payment successful! Token: {token}"
+        "message": f"Payment successful! Token: {token}" if token else "Payment successful!"
     }
 
 @router.post("/transfer")

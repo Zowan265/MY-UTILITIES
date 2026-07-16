@@ -7,11 +7,10 @@ from pydantic import BaseModel
 from typing import Optional, List
 from datetime import datetime, timezone
 import uuid
-import secrets
-import os
 from jose import jwt, JWTError
 
 from utils.database import db
+from services.paychangu_service import fulfill_utility_purchase
 
 router = APIRouter(prefix="/split-bills", tags=["Split Bills"])
 
@@ -159,7 +158,9 @@ async def contribute_to_bill(bill_id: str, contribution: ContributionCreate, cur
 
 @router.post("/bills/{bill_id}/pay")
 async def pay_split_bill(bill_id: str, current_user: dict = Depends(get_current_user)):
-    """Pay the utility bill once fully collected"""
+    """Pay the utility bill once fully collected — issues a real provider token via PayChangu.
+    Never fabricates a token; if the provider can't be paid, the bill stays in
+    'collecting' state so the creator can retry."""
     bill = await db.split_bills.find_one({"id": bill_id}, {"_id": 0})
     if not bill:
         raise HTTPException(status_code=404, detail="Bill not found")
@@ -169,16 +170,33 @@ async def pay_split_bill(bill_id: str, current_user: dict = Depends(get_current_
         raise HTTPException(status_code=400, detail="Bill not fully collected yet")
     if bill["status"] == "paid":
         raise HTTPException(status_code=400, detail="Bill already paid")
-    token = ''.join(secrets.choice("0123456789") for _ in range(20))
+
     txn_id = str(uuid.uuid4())
-    reference = f"SPLIT{datetime.now().strftime('%Y%m%d%H%M%S')}"
-    transaction = {"id": txn_id, "user_id": current_user["id"], "provider_code": bill["provider_code"], "account_number": bill["account_number"], "amount": bill["total_amount"], "fee": 0, "status": "success", "token": token, "token_units": round(bill["total_amount"] / 50, 2), "reference": reference, "payment_method": "split_bill", "split_bill_id": bill_id, "created_at": datetime.now(timezone.utc).isoformat(), "completed_at": datetime.now(timezone.utc).isoformat()}
+    reference = f"SPLIT{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:6].upper()}"
+
+    fulfillment = await fulfill_utility_purchase(
+        provider_code=bill["provider_code"],
+        account_number=bill["account_number"],
+        amount=bill["total_amount"],
+        reference=reference,
+        customer_name=current_user.get("full_name"),
+    )
+    if not fulfillment.get("success"):
+        raise HTTPException(
+            status_code=502,
+            detail=fulfillment.get("message", "Could not complete payment with provider"),
+        )
+
+    token = fulfillment.get("token")
+    token_units = fulfillment.get("token_units")
+    transaction = {"id": txn_id, "user_id": current_user["id"], "provider_code": bill["provider_code"], "account_number": bill["account_number"], "amount": bill["total_amount"], "fee": 0, "status": "success", "token": token, "token_units": token_units, "reference": reference, "payment_method": "split_bill", "split_bill_id": bill_id, "created_at": datetime.now(timezone.utc).isoformat(), "completed_at": datetime.now(timezone.utc).isoformat()}
     await db.transactions.insert_one(transaction)
-    await db.split_bills.update_one({"id": bill_id}, {"$set": {"status": "paid", "transaction_id": txn_id, "token": token, "paid_at": datetime.now(timezone.utc).isoformat()}})
+    await db.split_bills.update_one({"id": bill_id}, {"$set": {"status": "paid", "transaction_id": txn_id, "token": token, "token_units": token_units, "paid_at": datetime.now(timezone.utc).isoformat()}})
     group = await db.split_groups.find_one({"id": bill["group_id"]}, {"_id": 0})
     for member in group["members"]:
-        await db.notifications.insert_one({"id": str(uuid.uuid4()), "user_id": member["user_id"], "title": "Split Bill Paid!", "message": f"Token: {token}", "type": "payment_success", "data": {"bill_id": bill_id, "token": token}, "read": False, "created_at": datetime.now(timezone.utc).isoformat()})
-    return {"success": True, "transaction_id": txn_id, "token": token, "reference": reference}
+        notif_message = f"Token: {token}" if token else "Payment confirmed."
+        await db.notifications.insert_one({"id": str(uuid.uuid4()), "user_id": member["user_id"], "title": "Split Bill Paid!", "message": notif_message, "type": "payment_success", "data": {"bill_id": bill_id, "token": token}, "read": False, "created_at": datetime.now(timezone.utc).isoformat()})
+    return {"success": True, "transaction_id": txn_id, "token": token, "token_units": token_units, "reference": reference}
 
 @router.get("/my-pending")
 async def get_my_pending_contributions(current_user: dict = Depends(get_current_user)):

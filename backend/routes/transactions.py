@@ -105,8 +105,10 @@ async def create_notification(user_id: str, title: str, message: str, notificati
 
 async def _run_bill_fulfillment(tx: dict) -> dict:
     """Pay utility via PayChangu bills/pay and return real provider token."""
-    if tx.get("bill_fulfilled") and tx.get("token"):
-        return {"success": True, "token": tx["token"], "token_units": tx.get("token_units")}
+    if tx.get("bill_fulfilled"):
+        # Already fulfilled — tax/duty payments (e.g. MRA) are confirmed without
+        # ever receiving a token, so don't require one to short-circuit here.
+        return {"success": True, "token": tx.get("token"), "token_units": tx.get("token_units")}
 
     user = await db.users.find_one({"id": tx["user_id"]}, {"_id": 0})
     customer_name = (tx.get("customer_name") or "").strip() or (user or {}).get("full_name")
@@ -142,8 +144,8 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
         fulfillment = await _run_bill_fulfillment(tx)
         provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
 
-        if fulfillment.get("success") and fulfillment.get("token"):
-            token = fulfillment["token"]
+        if fulfillment.get("success"):
+            token = fulfillment.get("token")
             token_units = fulfillment.get("token_units")
             success_update = {
                 "status": "success",
@@ -162,10 +164,14 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
             await db.transactions.update_one({"reference": reference}, {"$set": success_update})
             await save_meter_number(tx["user_id"], tx, provider)
             await credit_meter_from_transaction(tx, token_units)
+            if token:
+                notif_title, notif_message = "Token Ready", f"Your {tx['provider_code']} token is ready. Token: {token[:12]}..."
+            else:
+                notif_title, notif_message = "Payment Confirmed", f"Your {tx['provider_code']} payment (MWK {tx['amount']:,.0f}) has been confirmed."
             await create_notification(
                 user_id=tx["user_id"],
-                title="Token Ready",
-                message=f"Your {tx['provider_code']} token is ready. Token: {token[:12]}...",
+                title=notif_title,
+                message=notif_message,
                 notification_type="payment_success",
                 data={
                     "transaction_id": tx["id"],
@@ -174,7 +180,7 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
                     "token": token,
                 },
             )
-            logger.info("Transaction %s fulfilled with provider token", reference)
+            logger.info("Transaction %s fulfilled (token=%s)", reference, bool(token))
             return "success"
 
         err_msg = fulfillment.get("message", "Bill fulfillment failed")
@@ -255,13 +261,13 @@ async def _sync_pending_from_paychangu(tx: dict) -> dict:
     if status in ("fulfillment_failed", "processing", "paid_settling") and tx.get("reference"):
         fulfillment = await _run_bill_fulfillment(tx)
         reference = tx["reference"]
-        if fulfillment.get("success") and fulfillment.get("token"):
+        if fulfillment.get("success"):
             await db.transactions.update_one(
                 {"reference": reference},
                 {
                     "$set": {
                         "status": "success",
-                        "token": fulfillment["token"],
+                        "token": fulfillment.get("token"),
                         "token_units": fulfillment.get("token_units"),
                         "bill_fulfilled": True,
                         "fulfillment_error": None,
@@ -453,9 +459,10 @@ async def retry_bill_fulfillment(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if tx.get("bill_fulfilled") and tx.get("token"):
+    if tx.get("bill_fulfilled"):
         plain = decrypt_transaction_for_api(tx)
-        return {"success": True, "message": "Token already issued", "transaction": plain}
+        message = "Token already issued" if tx.get("token") else "Payment already fulfilled"
+        return {"success": True, "message": message, "transaction": plain}
 
     if tx.get("status") not in ("processing", "fulfillment_failed", "success"):
         raise HTTPException(
@@ -465,8 +472,8 @@ async def retry_bill_fulfillment(
 
     fulfillment = await _run_bill_fulfillment(tx)
     reference = tx.get("reference")
-    if fulfillment.get("success") and fulfillment.get("token"):
-        token = fulfillment["token"]
+    if fulfillment.get("success"):
+        token = fulfillment.get("token")
         await db.transactions.update_one(
             {"reference": reference},
             {
@@ -484,7 +491,7 @@ async def retry_bill_fulfillment(
         updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
         return {
             "success": True,
-            "message": "Utility token issued",
+            "message": "Utility token issued" if token else "Payment confirmed",
             "transaction": decrypt_transaction_for_api(updated),
         }
 

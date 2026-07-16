@@ -21,7 +21,7 @@ from services.settlement_service import (
     sync_paychangu_charges_for_transactions,
 )
 from utils.database import db
-from utils.auth import get_admin_user, generate_token
+from utils.auth import get_admin_user
 from utils.transaction_crypto import decrypt_transaction_for_api
 from utils.fees import PLATFORM_FEE_PERCENT
 from services.refund_service import refund_failed_fulfillment
@@ -503,10 +503,10 @@ async def admin_retry_stuck_fulfillment(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if tx.get("bill_fulfilled") and tx.get("token"):
+    if tx.get("bill_fulfilled"):
         return {
             "success": True,
-            "message": "Token already issued",
+            "message": "Token already issued" if tx.get("token") else "Payment already fulfilled",
             "transaction": decrypt_transaction_for_api(tx),
         }
 
@@ -519,8 +519,8 @@ async def admin_retry_stuck_fulfillment(
     reference = tx.get("reference")
     fulfillment = await _run_bill_fulfillment(tx)
 
-    if fulfillment.get("success") and fulfillment.get("token"):
-        token = fulfillment["token"]
+    if fulfillment.get("success"):
+        token = fulfillment.get("token")
         provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
         success_update = {
             "status": "success",
@@ -540,8 +540,8 @@ async def admin_retry_stuck_fulfillment(
         await save_meter_number(tx["user_id"], tx, provider)
         await create_notification(
             user_id=tx["user_id"],
-            title="Token Ready",
-            message=f"Your {tx['provider_code']} token is ready.",
+            title="Token Ready" if token else "Payment Confirmed",
+            message=f"Your {tx['provider_code']} token is ready." if token else f"Your {tx['provider_code']} payment has been confirmed.",
             notification_type="payment_success",
             data={"transaction_id": tx["id"], "provider_code": tx["provider_code"], "token": token},
         )
@@ -549,7 +549,7 @@ async def admin_retry_stuck_fulfillment(
         logger.info("Admin retried fulfillment OK for %s", reference)
         return {
             "success": True,
-            "message": "Utility token issued via PayChangu",
+            "message": "Utility token issued via PayChangu" if token else "Payment confirmed via PayChangu",
             "token": token,
             "transaction": decrypt_transaction_for_api(updated),
         }
@@ -633,10 +633,10 @@ async def admin_sync_token_from_paychangu(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if tx.get("bill_fulfilled") and tx.get("token"):
+    if tx.get("bill_fulfilled"):
         return {
             "success": True,
-            "message": "Token already on file",
+            "message": "Token already on file" if tx.get("token") else "Payment already fulfilled (no token expected for this biller)",
             "transaction": decrypt_transaction_for_api(tx),
         }
 
@@ -694,10 +694,10 @@ async def admin_close_stuck_as_refunded(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    if tx.get("bill_fulfilled") and tx.get("token"):
+    if tx.get("bill_fulfilled"):
         raise HTTPException(
             status_code=400,
-            detail="Token already issued — cannot close as refunded",
+            detail="Payment already fulfilled — cannot close as refunded",
         )
 
     if tx.get("status") not in STUCK_PAYMENT_STATUSES and tx.get("status") != "refunded":
@@ -819,31 +819,37 @@ async def toggle_user_admin(
 
 
 async def _complete_transaction_record(tx: dict) -> dict:
-    """Mark a pending transaction successful and attach a utility token."""
+    """
+    Verify payment with PayChangu and run real bill fulfillment for a pending
+    transaction. Never fabricates a token — if PayChangu hasn't confirmed the
+    payment yet, or bill pay doesn't succeed, this raises instead of forcing
+    the transaction to "success" with a made-up value.
+    """
     if tx.get("status") not in ("pending", "processing"):
         raise HTTPException(
             status_code=400,
             detail=f"Transaction is already {tx.get('status')}",
         )
 
-    token = generate_token()
-    token_units = round(tx["amount"] / 50, 2)
-    update_data = {
-        "status": "success",
-        "token": token,
-        "token_units": token_units,
-        "completed_at": datetime.now(timezone.utc).isoformat(),
-    }
+    from routes.transactions import _verify_paychangu_payment, _apply_payment_status_update
 
-    provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
-    if provider and provider.get("type") == "tv":
-        update_data["expires_at"] = (
-            datetime.now(timezone.utc) + timedelta(days=30)
-        ).isoformat()
+    verification = await _verify_paychangu_payment(tx)
+    if not verification.get("success"):
+        raise HTTPException(
+            status_code=409,
+            detail=verification.get("message") or "PayChangu has not confirmed this payment yet",
+        )
 
-    await db.transactions.update_one({"id": tx["id"]}, {"$set": update_data})
+    new_status = await _apply_payment_status_update(tx, verification.get("paychangu_status", "pending"))
     updated = await db.transactions.find_one({"id": tx["id"]}, {"_id": 0})
-    return updated or {**tx, **update_data}
+
+    if new_status != "success":
+        raise HTTPException(
+            status_code=502,
+            detail=(updated or {}).get("fulfillment_error") or "PayChangu bill fulfillment did not succeed",
+        )
+
+    return updated or {**tx, "status": new_status}
 
 
 @router.post("/transactions/{transaction_id}/complete")

@@ -183,7 +183,7 @@ const AdminDashboard = () => {
       toast.info('No pending transactions');
       return;
     }
-    if (!window.confirm(`Complete all ${pending.length} pending transaction(s)? Tokens will be generated for each.`)) {
+    if (!window.confirm(`Verify and complete all ${pending.length} pending transaction(s) with PayChangu? Only payments PayChangu confirms will be completed.`)) {
       return;
     }
     const token = getAdminAuthToken();

@@ -96,6 +96,18 @@ def provider_to_biller(provider_code: str) -> str:
     return PROVIDER_TO_BILLER.get(code, code.lower())
 
 
+# Tax/duty billers (e.g. MRA) confirm a payment reference but never issue a
+# redeemable prepaid token — there is no meter to credit. Everything else
+# (electricity, water, TV) is expected to return a real token/voucher/receipt
+# code from the provider, and we must never fabricate one locally.
+TOKENLESS_BILLERS = {"mra"}
+
+
+def biller_issues_token(provider_code: str) -> bool:
+    """Whether PayChangu is expected to return a redeemable token for this biller."""
+    return provider_to_biller(provider_code) not in TOKENLESS_BILLERS
+
+
 def _dig(obj: Any, *keys: str) -> Any:
     if not isinstance(obj, dict):
         return None
@@ -328,7 +340,9 @@ async def get_bill_transaction_details(reference: str) -> dict:
         parsed = parse_bill_pay_response(body)
         data = body.get("data") if isinstance(body.get("data"), dict) else {}
         return {
-            "success": bool(parsed.get("token")),
+            # Tax/duty billers (e.g. MRA) confirm success without ever returning
+            # a token, so fall back to the parsed status when there's no token.
+            "success": bool(parsed.get("token")) or bool(parsed.get("success")),
             "token": parsed.get("token"),
             "token_units": parsed.get("token_units"),
             "message": parsed.get("message") or "Bill transaction retrieved",
@@ -1065,6 +1079,7 @@ async def pay_bill(
     biller = provider_to_biller(provider_code)
     account = (account_number or "").strip()
     ref = (reference or "").strip()
+    issues_token = biller not in TOKENLESS_BILLERS
 
     if not account:
         return {"success": False, "message": "Account number is required"}
@@ -1137,7 +1152,7 @@ async def pay_bill(
                     "raw": body,
                 }
 
-        if not parsed.get("token"):
+        if not parsed.get("token") and issues_token:
             lookup = await get_bill_transaction_details(ref)
             if lookup.get("token"):
                 parsed["token"] = lookup["token"]
@@ -1153,6 +1168,10 @@ async def pay_bill(
                     "biller": biller,
                     "raw": body,
                 }
+        elif not parsed.get("token") and not issues_token:
+            # Tax/duty payment (e.g. MRA) — PayChangu confirms the payment itself;
+            # there is no prepaid token to redeem, so success does not require one.
+            logger.info("PayChangu bills/pay OK for %s biller=%s (no token expected)", ref, biller)
 
         logger.info("PayChangu bills/pay OK for %s biller=%s", ref, biller)
         return {
@@ -1203,6 +1222,7 @@ async def fulfill_utility_purchase(
 
     utility_amount = float(amount)
     bill_ref = bill_pay_reference(reference)
+    issues_token = biller_issues_token(provider_code)
 
     for lookup_ref in (bill_ref, reference):
         existing = await get_bill_transaction_details(lookup_ref)
@@ -1243,7 +1263,7 @@ async def fulfill_utility_purchase(
             reference=bill_ref,
             customer_name=customer_name,
         )
-        if result.get("success") and result.get("token"):
+        if result.get("success") and (result.get("token") or not issues_token):
             result["wallet"] = wallet_snapshot
             result["bill_pay_reference"] = bill_ref
             return result

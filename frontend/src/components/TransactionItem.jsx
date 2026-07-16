@@ -23,6 +23,8 @@ const TransactionItem = ({ transaction, compact = false, showDownload = false })
     transaction.token && !String(transaction.token).startsWith("enc:")
       ? formatUtilityToken(transaction.token)
       : null;
+  const isTaxPayment = transaction.provider_code === "MRA";
+  const tokenLabel = isTaxPayment ? "Receipt reference" : "Your token";
 
   const getIcon = () => {
     if (transaction.provider_code === "ESCOM") return <Zap className="w-5 h-5 text-yellow-500" />;
@@ -114,7 +116,7 @@ const TransactionItem = ({ transaction, compact = false, showDownload = false })
 
       {displayToken && (
         <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/25 px-3 py-2.5">
-          <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 mb-1">Your token</p>
+          <p className="text-xs font-medium text-emerald-800 dark:text-emerald-300 mb-1">{tokenLabel}</p>
           <p className="font-mono text-sm font-semibold text-emerald-900 dark:text-emerald-100 break-all leading-relaxed">
             {displayToken}
           </p>

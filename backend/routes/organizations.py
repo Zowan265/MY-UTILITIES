@@ -177,30 +177,53 @@ async def process_cheque_request(
     request_id: str,
     admin_user: dict = Depends(get_admin_user)
 ):
-    """Process an approved cheque request (generate tokens)"""
+    """
+    Process an approved cheque request — pays each meter for real via PayChangu
+    and stores the token it returns. Never fabricates a token; meters that fail
+    to fulfill are reported back and the request stays open for retry.
+    """
     cheque_req = await db.cheque_requests.find_one({"id": request_id})
     if not cheque_req:
         raise HTTPException(status_code=404, detail="Cheque request not found")
     
     if cheque_req["status"] != "approved":
         raise HTTPException(status_code=400, detail="Request must be approved first")
-    
-    import secrets
+
+    from services.paychangu_service import fulfill_utility_purchase
 
     tokens = []
+    failures = []
     for meter in cheque_req["meters"]:
-        token = ''.join(secrets.choice("0123456789") for _ in range(20))
+        txn_id = str(uuid.uuid4())
+        reference = f"CHQ{datetime.now().strftime('%Y%m%d%H%M%S')}{txn_id[:6].upper()}"
+
+        fulfillment = await fulfill_utility_purchase(
+            provider_code=meter["provider_code"],
+            account_number=meter["meter_number"],
+            amount=meter["amount"],
+            reference=reference,
+        )
+        if not fulfillment.get("success"):
+            failures.append({
+                "meter_number": meter["meter_number"],
+                "provider_code": meter["provider_code"],
+                "error": fulfillment.get("message", "Bill fulfillment failed"),
+            })
+            continue
+
+        token = fulfillment.get("token")
+        token_units = fulfillment.get("token_units")
         tokens.append({
             "meter_number": meter["meter_number"],
             "provider_code": meter["provider_code"],
             "amount": meter["amount"],
             "token": token,
-            "units": meter["amount"] / 50
+            "units": token_units,
         })
-        
+
         # Create transaction record
         tx = {
-            "id": str(uuid.uuid4()),
+            "id": txn_id,
             "user_id": cheque_req["submitted_by"],
             "organization_id": cheque_req["organization_id"],
             "provider_code": meter["provider_code"],
@@ -208,24 +231,27 @@ async def process_cheque_request(
             "amount": meter["amount"],
             "status": "success",
             "token": token,
-            "token_units": meter["amount"] / 50,
+            "token_units": token_units,
+            "reference": reference,
             "payment_method": "cheque",
             "cheque_request_id": request_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "completed_at": datetime.now(timezone.utc).isoformat()
         }
         await db.transactions.insert_one(tx)
-    
+
+    new_status = "completed" if not failures else "processing"
     await db.cheque_requests.update_one(
         {"id": request_id},
         {"$set": {
-            "status": "completed",
+            "status": new_status,
             "processed_at": datetime.now(timezone.utc).isoformat(),
-            "tokens": tokens
+            "tokens": tokens,
+            "processing_failures": failures,
         }}
     )
     
-    return {"success": True, "tokens": tokens}
+    return {"success": not failures, "tokens": tokens, "failures": failures}
 
 
 # Admin routes

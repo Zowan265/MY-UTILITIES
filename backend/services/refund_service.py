@@ -87,10 +87,10 @@ async def refund_failed_fulfillment(
             "message": "Payment was already refunded to your wallet",
         }
 
-    if tx.get("bill_fulfilled") and tx.get("token"):
+    if tx.get("bill_fulfilled"):
         return {
             "success": False,
-            "message": "A utility token was already issued — refund not available",
+            "message": "Payment was already fulfilled — refund not available",
         }
 
     if tx.get("status") not in REFUNDABLE_STATUSES:
