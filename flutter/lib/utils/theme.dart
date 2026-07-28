@@ -3,23 +3,23 @@ import 'package:google_fonts/google_fonts.dart';
 import '../constants/accent_palettes.dart';
 
 class AppColors {
-  // Default indigo brand — overridden at runtime via Theme.colorScheme.primary.
-  static const Color primary = Color(0xFF4F46E5);
-  static const Color primaryLight = Color(0xFF6366F1);
-  static const Color primaryDeep = Color(0xFF4338CA);
-  static const Color secondary = Color(0xFF27272A);
+  // SmartPay green brand — overridden at runtime via Theme.colorScheme.primary.
+  static const Color primary = Color(0xFF2E7D32);
+  static const Color primaryLight = Color(0xFF4CAF50);
+  static const Color primaryDeep = Color(0xFF1B5E20);
+  static const Color secondary = Color(0xFF1565C0);
 
   static const Color electricity = Color(0xFFF59E0B);
-  static const Color water = Color(0xFF0EA5E9);
+  static const Color water = Color(0xFF3B82F6);
   static const Color tv = Color(0xFF8B5CF6);
   static const Color tax = Color(0xFF6366F1);
 
-  static const Color success = Color(0xFF059669);
-  static const Color warning = Color(0xFFD97706);
-  static const Color error = Color(0xFFDC2626);
-  static const Color info = Color(0xFF2563EB);
+  static const Color success = Color(0xFF2D7A4F);
+  static const Color warning = Color(0xFFB45309);
+  static const Color error = Color(0xFFB91C1C);
+  static const Color info = Color(0xFF1565C0);
 
-  static const Color backgroundLight = Color(0xFFF5F7FA);
+  static const Color backgroundLight = Color(0xFFF5F5F5);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color cardLight = Color(0xFFFFFFFF);
   static const Color textPrimaryLight = Color(0xFF0B1220);

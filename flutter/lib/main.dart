@@ -8,6 +8,7 @@ import 'providers/theme_provider.dart';
 import 'providers/language_provider.dart';
 import 'services/api_service.dart';
 import 'services/notification_service.dart';
+import 'services/session_timeout_service.dart';
 import 'services/payment_deep_link_service.dart';
 import 'services/meter_alert_poller.dart';
 import 'utils/theme.dart';
@@ -19,6 +20,8 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await SessionTimeoutService.instance.initialize();
 
   NotificationService().initialize().catchError((Object e, StackTrace st) {
     debugPrint('Notification init skipped: $e');

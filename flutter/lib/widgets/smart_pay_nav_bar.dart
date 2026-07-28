@@ -44,7 +44,7 @@ class SmartPayNavBar extends StatelessWidget {
     return Container(
       margin: EdgeInsets.fromLTRB(16, 0, 16, bottomInset > 0 ? bottomInset : 20),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.xl),
+        borderRadius: BorderRadius.circular(24),
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(

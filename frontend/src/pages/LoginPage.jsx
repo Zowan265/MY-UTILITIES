@@ -11,9 +11,11 @@ import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { API_URL, BACKEND_URL } from '../config';
 import { GoogleOAuthSection } from '../components/OAuthButtons';
+import { useNoIndex } from '../lib/useNoIndex';
 
 
 const LoginPage = () => {
+  useNoIndex();
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
   const [loading, setLoading] = useState(false);

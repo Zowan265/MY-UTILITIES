@@ -3399,4 +3399,295 @@ class ApiService {
       _throwForException(e);
     }
   }
+
+  // ========== REWARDS ==========
+  static Future<Map<String, dynamic>> getRewardsSummary() async {
+    if (offlineMode) {
+      return {
+        'points': 1250,
+        'total_earned_points': 2500,
+        'points_value_mwk': 625,
+        'referrals': 2,
+        'referral_code': 'REFDEMO01',
+        'achievements_earned': 3,
+        'achievements_total': 9,
+      };
+    }
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/rewards/summary'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {'error': _responseErrorDetail(jsonDecode(response.body)) ?? 'Failed to load rewards'};
+    } catch (e) {
+      return {'error': e.toString()};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getRewardsAchievements() async {
+    if (offlineMode) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/rewards/achievements'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is List) {
+          return data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        }
+        return List<Map<String, dynamic>>.from(data['achievements'] ?? []);
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> redeemRewardsPoints(int points, {String type = 'cash'}) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/rewards/redeem'),
+        headers: await _authHeaders,
+        body: jsonEncode({'points': points, 'redemption_type': type}),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Redemption failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> applyReferralCode(String code) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/rewards/apply-referral'),
+        headers: await _authHeaders,
+        body: jsonEncode({'referral_code': code}),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Invalid referral code'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  // ========== SPLIT BILLS ==========
+  static Future<List<Map<String, dynamic>>> getSplitBillGroups() async {
+    if (offlineMode) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/split-bills/groups'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(jsonDecode(response.body) as List);
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> createSplitBillGroup({
+    required String name,
+    required List<String> memberPhones,
+    String? description,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/split-bills/groups'),
+        headers: await _authHeaders,
+        body: jsonEncode({
+          'name': name,
+          'members': memberPhones,
+          if (description != null) 'description': description,
+        }),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Failed to create group'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createSplitBill({
+    required String groupId,
+    required String providerCode,
+    required String accountNumber,
+    required double totalAmount,
+    String? description,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/split-bills/bills'),
+        headers: await _authHeaders,
+        body: jsonEncode({
+          'group_id': groupId,
+          'provider_code': providerCode,
+          'account_number': accountNumber,
+          'total_amount': totalAmount,
+          if (description != null) 'description': description,
+        }),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Failed to create bill'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getPendingSplitBills() async {
+    if (offlineMode) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/split-bills/my-pending'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(jsonDecode(response.body) as List);
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> contributeToSplitBill(String billId, double amount) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/split-bills/bills/$billId/contribute'),
+        headers: await _authHeaders,
+        body: jsonEncode({'amount': amount}),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Contribution failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  // ========== SCHEDULING ==========
+  static Future<List<Map<String, dynamic>>> getScheduledPayments() async {
+    if (offlineMode) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/scheduling/scheduled'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(jsonDecode(response.body) as List);
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> createScheduledPayment({
+    required String providerCode,
+    required String accountNumber,
+    required double amount,
+    required String frequency,
+    required String startDate,
+    String? nickname,
+  }) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/scheduling/scheduled'),
+        headers: await _authHeaders,
+        body: jsonEncode({
+          'provider_code': providerCode,
+          'account_number': accountNumber,
+          'amount': amount,
+          'frequency': frequency,
+          'start_date': startDate,
+          if (nickname != null) 'nickname': nickname,
+        }),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Failed to schedule payment'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> toggleScheduledPayment(String scheduleId) async {
+    try {
+      final response = await http.put(
+        Uri.parse('$baseUrl/scheduling/scheduled/$scheduleId/toggle'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Toggle failed'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> getSchedulingUpcoming() async {
+    if (offlineMode) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/scheduling/upcoming'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return List<Map<String, dynamic>>.from(jsonDecode(response.body) as List);
+      }
+      return [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateNotificationSettings({
+    bool? pushEnabled,
+    bool? emailEnabled,
+    bool? smsEnabled,
+  }) async {
+    try {
+      final body = <String, dynamic>{};
+      if (pushEnabled != null) body['push_enabled'] = pushEnabled;
+      if (emailEnabled != null) body['email_enabled'] = emailEnabled;
+      if (smsEnabled != null) body['sms_enabled'] = smsEnabled;
+
+      final response = await http.put(
+        Uri.parse('$baseUrl/notifications/settings'),
+        headers: await _authHeaders,
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {'success': false};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getNotificationSettings() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/notifications/settings'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
 }

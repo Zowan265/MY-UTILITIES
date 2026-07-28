@@ -11,6 +11,7 @@
 .svn/
 .swiftpm/
 migrate_working_dir/
+pubspec.lock
 
 # IntelliJ related
 *.iml
@@ -23,20 +24,16 @@ migrate_working_dir/
 # is commented out by default.
 #.vscode/
 
-# Per-machine API target for physical device dev (copy from dart_defines.dev.example.json)
-dart_defines.dev.json
-
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
 /build/
-/coverage/
-/vendor/bundle/
-/.bundle/
+/web/
 
 # Symbolication related
 app.*.symbols
@@ -48,3 +45,4 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+android/app/.cxx

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../theme/app_theme.dart';
 import '../utils/ios_ui.dart';
-import '../widgets/app_background.dart';
 import '../widgets/biller_picker_sheet.dart';
+import '../widgets/session_activity_listener.dart';
 import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
 import 'wallet_tab.dart';
@@ -70,10 +71,9 @@ class _MainScreenState extends State<MainScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     applyIosSystemChrome(isDark: isDark);
 
-    return AppBackground(
-      subtle: true,
+    return SessionActivityListener(
       child: Scaffold(
-        backgroundColor: Colors.transparent,
+        backgroundColor: AppTheme.backgroundLight,
         extendBody: true,
         body: IndexedStack(index: _currentIndex, children: _tabs),
         bottomNavigationBar: SmartPayNavBar(

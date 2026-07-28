@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 
 import LandingPage from "./components/LandingPage";
 import Layout from "./components/Layout";
+import SessionTimeoutManager from "./components/SessionTimeoutManager";
 import {
   AuthProvider,
   useAuth,
@@ -102,6 +103,7 @@ function App() {
             <div className="App">
               <ToasterWithTheme />
               <BrowserRouter>
+              <SessionTimeoutManager />
               <Routes>
                 <Route path="/welcome" element={<LandingPage />} />
                 <Route path="/login" element={<LoginPage />} />

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/session_timeout_service.dart';
 import '../models/models.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -41,6 +42,7 @@ class AuthProvider extends ChangeNotifier {
     
     if (result['success'] == true) {
       _user = result['user'];
+      await SessionTimeoutService.instance.recordActivity();
       notifyListeners();
       return true;
     } else {
@@ -112,6 +114,7 @@ class AuthProvider extends ChangeNotifier {
     
     if (result['success'] == true) {
       _user = result['user'];
+      await SessionTimeoutService.instance.recordActivity();
       notifyListeners();
       return true;
     } else {
@@ -131,6 +134,7 @@ class AuthProvider extends ChangeNotifier {
 
     if (result['success'] == true) {
       _user = result['user'];
+      await SessionTimeoutService.instance.recordActivity();
       notifyListeners();
       return true;
     }
@@ -169,6 +173,8 @@ class AuthProvider extends ChangeNotifier {
   }
   
   Future<void> logout() async {
+    SessionTimeoutService.instance.stop();
+    await SessionTimeoutService.instance.clearLastActivity();
     await ApiService.clearAuth();
     _user = null;
     _error = null;

@@ -1,4 +1,5 @@
 {
   "USE_LOCAL_BACKEND": "true",
-  "LOCAL_PC_IP": "127.0.0.1"
+  "LOCAL_PC_IP": "192.168.1.188",
+  "GOOGLE_CLIENT_ID": "your_google_web_client_id"
 }

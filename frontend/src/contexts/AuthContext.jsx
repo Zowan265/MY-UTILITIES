@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
 import { API_URL } from '../config';
+import {
+  bootstrapActivityIfMissing,
+  clearLastActivity,
+  isSessionExpired,
+  recordActivity,
+} from '../lib/sessionTimeout';
 
 const AuthContext = createContext(null);
 
@@ -20,6 +26,16 @@ export const AuthProvider = ({ children }) => {
     const token = localStorage.getItem("auth_token");
     const savedUser = localStorage.getItem("user");
     if (token && savedUser) {
+      if (isSessionExpired()) {
+        localStorage.removeItem("auth_token");
+        localStorage.removeItem("user");
+        clearLastActivity();
+        setLoading(false);
+        return;
+      }
+
+      bootstrapActivityIfMissing();
+
       try {
         setUser(JSON.parse(savedUser));
       } catch {
@@ -41,6 +57,7 @@ export const AuthProvider = ({ children }) => {
   const login = (token, userData) => {
     localStorage.setItem("auth_token", token);
     localStorage.setItem("user", JSON.stringify(userData));
+    recordActivity();
     setUser(userData);
     return userData;
   };
@@ -59,6 +76,7 @@ export const AuthProvider = ({ children }) => {
   const logout = () => {
     localStorage.removeItem("auth_token");
     localStorage.removeItem("user");
+    clearLastActivity();
     setUser(null);
   };
 

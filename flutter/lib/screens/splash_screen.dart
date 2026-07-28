@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
+import '../services/session_timeout_service.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_brand_logo.dart';
@@ -56,6 +57,13 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
     if (!mounted) return;
 
+    if (authProvider.isLoggedIn &&
+        await SessionTimeoutService.instance.hasExpiredSinceLastActivity()) {
+      await authProvider.logout();
+    }
+
+    if (!mounted) return;
+
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
@@ -89,7 +97,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [AppColors.primaryDeep, AppColors.primary],
+              colors: [Color(0xFF1B5E20), Color(0xFF2E7D32), Color(0xFF388E3C)],
             ),
           ),
           child: AnimatedBuilder(

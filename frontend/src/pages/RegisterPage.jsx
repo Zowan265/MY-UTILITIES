@@ -13,8 +13,10 @@ import CountdownTimer from '../components/CountdownTimer';
 import { API_URL, ALLOW_DEV_OTP, OTP_TIMEOUT_SECONDS } from '../config';
 import { applyOtpPaste, handleOtpPasteEvent } from '../lib/otpUtils';
 import { GoogleOAuthSection } from '../components/OAuthButtons';
+import { useNoIndex } from '../lib/useNoIndex';
 
 const RegisterPage = () => {
+  useNoIndex();
   const [step, setStep] = useState(1);
   const [formData, setFormData] = useState({ identifier: "", fullName: "", pin: "", confirmPin: "" });
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);

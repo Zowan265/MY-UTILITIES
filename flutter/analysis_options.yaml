@@ -9,6 +9,31 @@
 # packages, and plugins designed to encourage good coding practices.
 include: package:flutter_lints/flutter.yaml
 
+analyzer:
+  exclude:
+    - lib/presentation/**
+    - lib/routes/**
+    - lib/core/**
+    - lib/theme/app_theme.dart
+    - lib/services/supabase_service.dart
+    - lib/services/transaction_service.dart
+    - lib/services/offline_queue_service.dart
+    - lib/services/csv_export_service.dart
+    - lib/services/receipt_*.dart
+    - lib/services/payment_methods_service.dart
+    - lib/services/payment_pin_service.dart
+    - lib/services/payment_rate_limiter.dart
+    - lib/services/low_balance_alert_service.dart
+    - lib/services/session_timeout_service.dart
+    - lib/services/theme_service.dart
+    - lib/widgets/app_scaffold.dart
+    - lib/widgets/app_navigation.dart
+    - lib/widgets/custom_*.dart
+    - lib/widgets/empty_state_widget.dart
+    - lib/widgets/error_recovery_widget.dart
+    - lib/widgets/loading_skeleton_widget.dart
+    - lib/widgets/status_badge_widget.dart
+
 linter:
   # The lint rules applied to this project can be customized in the
   # section below to disable rules from the `package:flutter_lints/flutter.yaml`

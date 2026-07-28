@@ -81,6 +81,7 @@ from routes.insights import router as insights_router
 from routes.security import router as security_router
 from routes.beneficiaries import router as beneficiaries_router
 from routes.automation import router as automation_router
+from routes.rewards import router as rewards_router
 from routes.health import router as health_router
 from routes.paychangu import router as paychangu_router
 from routes.app_unlock import router as app_unlock_router
@@ -106,6 +107,7 @@ app.include_router(insights_router, prefix="/api")
 app.include_router(security_router, prefix="/api")
 app.include_router(beneficiaries_router, prefix="/api")
 app.include_router(automation_router, prefix="/api")
+app.include_router(rewards_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 app.include_router(paychangu_router, prefix="/api")
 

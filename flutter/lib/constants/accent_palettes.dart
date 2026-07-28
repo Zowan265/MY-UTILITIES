@@ -24,9 +24,16 @@ class AccentPalette {
 class AccentPalettes {
   AccentPalettes._();
 
-  static const String defaultId = 'indigo';
+  static const String defaultId = 'forest';
 
   static const List<AccentPalette> all = [
+    AccentPalette(
+      id: 'forest',
+      name: 'Forest',
+      deep: Color(0xFF1B5E20),
+      main: Color(0xFF2E7D32),
+      light: Color(0xFF4CAF50),
+    ),
     AccentPalette(
       id: 'indigo',
       name: 'Indigo',

@@ -1,11 +1,11 @@
 {
-    "name": "SmartPay Utilities",
-    "short_name": "SmartPay",
+    "name": "smartpay",
+    "short_name": "smartpay",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#ffffff",
-    "theme_color": "#6366F1",
-    "description": "Pay utility bills, buy electricity tokens, and manage subscriptions.",
+    "background_color": "#0175C2",
+    "theme_color": "#0175C2",
+    "description": "A new Flutter project.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

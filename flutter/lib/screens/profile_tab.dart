@@ -11,11 +11,15 @@ import '../models/models.dart' show User;
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
 import '../services/notification_service.dart';
+import '../services/session_timeout_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../utils/admin_navigation.dart';
 import '../widgets/fintech_components.dart';
 import 'login_screen.dart';
+import 'rewards_tab.dart';
+import 'split_bills_tab.dart';
+import 'scheduling_tab.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -29,12 +33,23 @@ class _ProfileTabState extends State<ProfileTab> {
   bool _biometricEnabled = false;
   String _biometricLabel = 'Biometrics';
   bool _pushNotificationsEnabled = true;
+  int _sessionTimeoutMinutes = SessionTimeoutService.defaultTimeoutMinutes;
 
   @override
   void initState() {
     super.initState();
     _loadBiometricSettings();
     _loadNotificationSettings();
+    _loadSessionTimeout();
+  }
+
+  Future<void> _loadSessionTimeout() async {
+    await SessionTimeoutService.instance.initialize();
+    if (mounted) {
+      setState(() {
+        _sessionTimeoutMinutes = SessionTimeoutService.instance.timeoutMinutes;
+      });
+    }
   }
 
   Future<void> _loadBiometricSettings() async {
@@ -53,9 +68,11 @@ class _ProfileTabState extends State<ProfileTab> {
 
   Future<void> _loadNotificationSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final settings = await ApiService.getNotificationSettings();
     if (mounted) {
       setState(() {
-        _pushNotificationsEnabled = prefs.getBool('push_notifications') ?? true;
+        _pushNotificationsEnabled =
+            settings['push_enabled'] as bool? ?? prefs.getBool('push_notifications') ?? true;
       });
     }
   }
@@ -69,7 +86,7 @@ class _ProfileTabState extends State<ProfileTab> {
     final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: AppColors.backgroundLight,
       appBar: AppBar(
         title: const Text('Profile'),
         elevation: 0,
@@ -98,6 +115,35 @@ class _ProfileTabState extends State<ProfileTab> {
             ),
             const SizedBox(height: 24),
           ],
+
+          FintechSettingsGroup(
+            title: 'Features',
+            children: [
+              FintechSettingsTile(
+                icon: Icons.stars_rounded,
+                iconColor: AppColors.electricity,
+                title: 'Rewards & Points',
+                subtitle: 'Earn 2% back on every payment',
+                onTap: () => AppNavigation.push(context, const RewardsTab()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.groups_rounded,
+                iconColor: AppColors.tv,
+                title: 'Split Bills',
+                subtitle: 'Share utility costs with others',
+                onTap: () => AppNavigation.push(context, const SplitBillsTab()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.event_repeat_rounded,
+                iconColor: AppColors.water,
+                title: 'Payment Schedules',
+                subtitle: 'Recurring bills and reminders',
+                onTap: () => AppNavigation.push(context, const SchedulingTab()),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 24),
 
           FintechSettingsGroup(
             title: 'Settings',
@@ -207,6 +253,13 @@ class _ProfileTabState extends State<ProfileTab> {
                 title: 'Change PIN',
                 subtitle: 'Update your security PIN',
                 onTap: () => _showChangePinDialog(),
+              ),
+              FintechSettingsTile(
+                icon: Icons.timer_outlined,
+                iconColor: AppColors.info,
+                title: 'Session Timeout',
+                subtitle: 'Auto-logout after ${_sessionTimeoutMinutes}m inactivity',
+                onTap: () => _showSessionTimeoutDialog(),
               ),
               FintechSettingsTile(
                 icon: Icons.help_outline,
@@ -411,6 +464,7 @@ class _ProfileTabState extends State<ProfileTab> {
                     final messenger = ScaffoldMessenger.of(sheetContext);
                     final prefs = await SharedPreferences.getInstance();
                     await prefs.setBool('push_notifications', value);
+                    await ApiService.updateNotificationSettings(pushEnabled: value);
 
                     if (value) {
                       await NotificationService().requestPermissions();
@@ -622,6 +676,40 @@ class _ProfileTabState extends State<ProfileTab> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showSessionTimeoutDialog() {
+    const options = [1, 2, 5, 10, 15, 30];
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Session Timeout'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Auto-logout after inactivity:'),
+            const SizedBox(height: 8),
+            ...options.map(
+              (min) => ListTile(
+                dense: true,
+                title: Text('$min minute${min > 1 ? 's' : ''}'),
+                trailing: _sessionTimeoutMinutes == min
+                    ? Icon(Icons.check_rounded, color: AppColors.primary)
+                    : null,
+                onTap: () async {
+                  await SessionTimeoutService.instance.setTimeoutMinutes(min);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (mounted) {
+                    setState(() => _sessionTimeoutMinutes = min);
+                  }
+                },
+              ),
             ),
           ],
         ),
