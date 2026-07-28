@@ -4,6 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/accent_palettes.dart';
 import '../constants/legal_urls.dart';
+import '../constants/support_contact.dart';
+import '../presentation/help_support_screen/help_support_screen.dart';
+import '../widgets/contact_support_buttons.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/language_provider.dart';
@@ -99,6 +102,12 @@ class _ProfileTabState extends State<ProfileTab> {
             subtitle: user?.phone ?? user?.email ?? '',
             badge: user?.isAdmin == true ? 'Admin' : null,
           ),
+          const SizedBox(height: 24),
+
+          FintechCard(
+            child: ContactSupportButtons(),
+          ),
+
           const SizedBox(height: 24),
 
           if (user?.isAdmin == true) ...[
@@ -265,8 +274,11 @@ class _ProfileTabState extends State<ProfileTab> {
                 icon: Icons.help_outline,
                 iconColor: AppColors.info,
                 title: 'Help & Support',
-                subtitle: 'Get help with the app',
-                onTap: () {},
+                subtitle: SupportContact.displayPhone,
+                onTap: () => AppNavigation.push(
+                  context,
+                  const HelpSupportScreen(),
+                ),
               ),
               FintechSettingsTile(
                 icon: Icons.info_outline,

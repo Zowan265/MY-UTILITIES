@@ -29,6 +29,7 @@ from services.paychangu_service import (
     initiate_bank_transfer_charge,
     verify_bank_transfer_charge,
     normalize_account_type,
+    ensure_collection_in_main_balance,
 )
 from services.meter_engine import credit_meter_from_transaction
 from services.push_service import create_and_deliver_notification
@@ -143,6 +144,8 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
         update_data["settlement_status"] = "not_settled"
         await db.transactions.update_one({"reference": reference}, {"$set": update_data})
 
+        await ensure_collection_in_main_balance(float(tx.get("amount") or 0))
+
         fulfillment = await _run_bill_fulfillment(tx)
         provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
 
@@ -210,16 +213,6 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
             data={"transaction_id": tx["id"], "reference": reference},
         )
         logger.error("Transaction %s fulfillment: %s", reference, err_msg)
-
-        if not settling and new_status == "fulfillment_failed":
-            updated_tx = await db.transactions.find_one({"reference": reference}, {"_id": 0})
-            if updated_tx:
-                refund = await refund_failed_fulfillment(
-                    updated_tx,
-                    source="auto_fulfillment_failure",
-                )
-                if refund.get("success") and not refund.get("already_refunded"):
-                    return "refunded"
 
         return new_status
     elif new_status == "failed":
@@ -514,22 +507,12 @@ async def retry_bill_fulfillment(
     )
     if not settling:
         updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
-        if updated:
-            refund = await refund_failed_fulfillment(
-                updated,
-                source="retry_fulfillment_failure",
-            )
-            if refund.get("success"):
-                plain = decrypt_transaction_for_api(
-                    await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
-                )
-                return {
-                    "success": True,
-                    "refunded": True,
-                    "message": refund.get("message"),
-                    "refund_amount": refund.get("refund_amount"),
-                    "transaction": plain,
-                }
+        plain = decrypt_transaction_for_api(updated) if updated else None
+        return {
+            "success": False,
+            "message": err,
+            "transaction": plain,
+        }
     raise HTTPException(status_code=502, detail=err)
 
 
@@ -539,7 +522,8 @@ async def request_fulfillment_refund(
     current_user: dict = Depends(get_current_user),
 ):
     """
-    Refund a paid transaction to the user's wallet when utility delivery failed.
+    Refund a paid transaction to the customer's original payment method when utility
+    delivery failed. Wallet payments are credited back to the in-app wallet.
     """
     tx = await db.transactions.find_one(
         {"id": transaction_id, "user_id": current_user["id"]},
@@ -548,7 +532,11 @@ async def request_fulfillment_refund(
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    result = await refund_failed_fulfillment(tx, source="user_request")
+    result = await refund_failed_fulfillment(
+        tx,
+        source="user_request",
+        user=current_user,
+    )
     if not result.get("success"):
         raise HTTPException(status_code=400, detail=result.get("message", "Refund failed"))
 

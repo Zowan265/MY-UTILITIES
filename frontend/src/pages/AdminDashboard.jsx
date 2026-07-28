@@ -3,7 +3,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, Users, TrendingUp, Activity, BarChart3, RefreshCw, Zap, Tv, Droplets, CheckCircle, Loader2, AlertTriangle, Wallet, ExternalLink, Landmark } from 'lucide-react';
+import { Shield, Users, TrendingUp, Activity, BarChart3, RefreshCw, Zap, Tv, Droplets, CheckCircle, Loader2, AlertTriangle, Wallet, ExternalLink, Landmark, Search } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { API_URL } from '../config';
@@ -23,6 +23,7 @@ import {
   fetchSettlementReconciliation,
   syncSettlementCharges,
   markSettlements,
+  settlePaychanguCollection,
   fetchAdminEarnings,
   fetchAdminUsers,
   toggleUserAdmin,
@@ -55,11 +56,16 @@ const AdminDashboard = () => {
   const [earningsLoading, setEarningsLoading] = useState(false);
   const [earningsError, setEarningsError] = useState(null);
   const [stuckError, setStuckError] = useState(null);
+  const [settlingCollection, setSettlingCollection] = useState(false);
   const [users, setUsers] = useState(null);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState(null);
   const [userSearch, setUserSearch] = useState('');
   const [togglingAdminId, setTogglingAdminId] = useState(null);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerQueries, setCustomerQueries] = useState(null);
+  const [customerLoading, setCustomerLoading] = useState(false);
+  const [customerError, setCustomerError] = useState(null);
 
   useEffect(() => { fetchAnalytics(); }, []);
 
@@ -78,6 +84,9 @@ const AdminDashboard = () => {
     }
     if (activeTab === 'users') {
       loadUsers();
+    }
+    if (activeTab === 'customer-queries') {
+      loadCustomerQueries();
     }
   }, [activeTab, settlementFilter]);
 
@@ -156,6 +165,30 @@ const AdminDashboard = () => {
     } finally {
       setTransactionsLoading(false);
     }
+  };
+
+  const loadCustomerQueries = async (search = customerSearch) => {
+    const token = getAdminAuthToken();
+    if (!token) return;
+    setCustomerLoading(true);
+    setCustomerError(null);
+    try {
+      const data = await fetchAdminTransactions(token, {
+        limit: 100,
+        search: search?.trim() || undefined,
+      });
+      setCustomerQueries(data);
+    } catch (error) {
+      handleAdminApiError(error, 'Failed to load customer transactions');
+      setCustomerError(classifyError(error));
+    } finally {
+      setCustomerLoading(false);
+    }
+  };
+
+  const handleCustomerSearchSubmit = (event) => {
+    event.preventDefault();
+    loadCustomerQueries(customerSearch);
   };
 
   const handleCompleteOne = async (transactionId) => {
@@ -301,6 +334,32 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleSettlePaychanguCollection = async () => {
+    const token = getAdminAuthToken();
+    if (!token) return;
+    setSettlingCollection(true);
+    try {
+      const result = await settlePaychanguCollection(token);
+      if (result.settled) {
+        toast.success(result.message || 'Collection moved to main balance');
+      } else if (result.skipped) {
+        toast.info(result.message || 'No collection balance to move');
+      } else {
+        toast.success(result.message || 'Settlement check complete');
+      }
+      await loadStuckPayments();
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      const msg = typeof detail === 'object' ? detail.message : detail;
+      handleAdminApiError(error, msg || 'Could not move collection to main balance');
+      if (detail?.manual_required) {
+        toast.info('Use PayChangu dashboard → Wallet to transfer collection to main balance.');
+      }
+    } finally {
+      setSettlingCollection(false);
+    }
+  };
+
   const loadUsers = async (search = userSearch) => {
     const token = getAdminAuthToken();
     if (!token) return;
@@ -406,7 +465,7 @@ const AdminDashboard = () => {
     const label = tx.reference || tx.id;
     if (
       !window.confirm(
-        `Close ${label} as refunded?\n\nThis credits the customer's wallet and closes the stuck case. No token will be issued.`
+        `Close ${label} as refunded?\n\nThis refunds the customer to their original payment method and closes the stuck case. No token will be issued.`
       )
     ) {
       return;
@@ -562,6 +621,7 @@ const AdminDashboard = () => {
           { id: 'overview', label: 'Overview' },
           { id: 'earnings', label: 'Earnings' },
           { id: 'users', label: 'Users' },
+          { id: 'customer-queries', label: 'Customer queries' },
           { id: 'transactions', label: 'Transactions' },
           { id: 'stuck', label: stuckCount > 0 ? `Stuck (${stuckCount})` : 'Stuck payments' },
           {
@@ -909,6 +969,21 @@ const AdminDashboard = () => {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                {(stuckPayments?.wallet?.collection_balance ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSettlePaychanguCollection}
+                    disabled={settlingCollection || stuckLoading}
+                    className="inline-flex items-center gap-2 px-3 py-2 bg-emerald-600 text-white rounded-lg text-sm hover:bg-emerald-600/90 disabled:opacity-50"
+                  >
+                    {settlingCollection ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Wallet className="w-4 h-4" />
+                    )}
+                    Move collection → main
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={loadStuckPayments}
@@ -1292,6 +1367,125 @@ const AdminDashboard = () => {
               <p className="text-muted-foreground text-center py-8">No transactions for this filter.</p>
             )}
           </div>
+        </div>
+      )}
+
+      {activeTab === 'customer-queries' && (
+        <div className="bg-card border border-border/50 rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold flex items-center gap-2">
+                <Search className="w-5 h-5 text-primary" />
+                Customer queries
+              </h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Look up who made a payment by phone, email, or PayChangu reference when customers contact support.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadCustomerQueries()}
+              disabled={customerLoading}
+              className="inline-flex items-center gap-2 px-3 py-2 bg-muted rounded-lg text-sm hover:bg-muted/80 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${customerLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+
+          <form onSubmit={handleCustomerSearchSubmit} className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={customerSearch}
+              onChange={(e) => setCustomerSearch(e.target.value)}
+              placeholder="Phone, email, or payment reference"
+              className="flex-1 min-w-[220px] px-3 py-2 text-sm rounded-lg border border-border/50 bg-background focus:outline-none focus:ring-2 focus:ring-primary/40"
+            />
+            <button
+              type="submit"
+              disabled={customerLoading}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm rounded-lg bg-primary text-primary-foreground disabled:opacity-60"
+            >
+              <Search className="w-4 h-4" />
+              Search
+            </button>
+            {customerSearch && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerSearch('');
+                  loadCustomerQueries('');
+                }}
+                className="text-sm text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </button>
+            )}
+          </form>
+
+          {customerLoading && !customerQueries ? (
+            <div className="space-y-3">
+              {[1, 2, 3].map((i) => <div key={i} className="h-14 loading-shimmer rounded-lg" />)}
+            </div>
+          ) : customerError && !customerQueries ? (
+            <ErrorState error={customerError} onRetry={() => loadCustomerQueries()} />
+          ) : customerQueries?.transactions?.length > 0 ? (
+            <div className="overflow-x-auto">
+              <p className="text-xs text-muted-foreground mb-3">
+                Showing {customerQueries.transactions.length} of {customerQueries.total} transaction(s)
+                {customerSearch ? ` matching "${customerSearch}"` : ''}
+              </p>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border/50">
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Customer</th>
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Phone / Email</th>
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Reference</th>
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Service</th>
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Account</th>
+                    <th className="text-right py-3 px-3 text-muted-foreground font-medium">Amount</th>
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Status</th>
+                    <th className="text-left py-3 px-3 text-muted-foreground font-medium">Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {customerQueries.transactions.map((tx) => (
+                    <tr key={tx.id} className="border-b border-border/30 hover:bg-muted/30">
+                      <td className="py-3 px-3">
+                        <div className="font-medium">{tx.user?.full_name || tx.customer_name || '—'}</div>
+                        <div className="text-xs text-muted-foreground font-mono">{tx.user?.id || tx.user_id || '—'}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-mono text-xs">{tx.user?.phone || '—'}</div>
+                        <div className="text-xs text-muted-foreground">{tx.user?.email || '—'}</div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-xs">{tx.reference}</td>
+                      <td className="py-3 px-3">{tx.provider_code}</td>
+                      <td className="py-3 px-3 font-mono text-xs">{tx.account_number || '—'}</td>
+                      <td className="py-3 px-3 text-right font-semibold">{formatMwk(tx.amount)}</td>
+                      <td className="py-3 px-3">
+                        <span className={`px-2 py-0.5 text-xs rounded ${
+                          tx.status === 'success' ? 'bg-emerald-500/20 text-emerald-600' :
+                          tx.status === 'failed' || tx.status === 'expired' ? 'bg-red-500/20 text-red-600' :
+                          tx.status === 'refunded' ? 'bg-zinc-500/20 text-zinc-600' :
+                          'bg-amber-500/20 text-amber-700'
+                        }`}>
+                          {tx.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-xs text-muted-foreground whitespace-nowrap">
+                        {tx.created_at ? new Date(tx.created_at).toLocaleString() : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-center py-8">
+              {customerSearch ? 'No transactions match that phone, email, or reference.' : 'No transactions yet.'}
+            </p>
+          )}
         </div>
       )}
 

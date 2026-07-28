@@ -13,6 +13,7 @@ from services.paychangu_service import (
     check_bill_pay_funding,
     get_bill_transaction_details,
     get_wallet_balance,
+    settle_collection_to_main_balance,
 )
 from services.settlement_service import (
     SETTLEMENT_FAILED,
@@ -375,18 +376,64 @@ async def get_all_transactions(
     limit: int = 50,
     status: Optional[str] = None,
     provider: Optional[str] = None,
+    search: Optional[str] = None,
     admin_user: dict = Depends(get_admin_user)
 ):
-    """Get all transactions (admin only)"""
-    query = {}
+    """Get all transactions with customer details (admin only). Search by reference, phone, or email."""
+    limit = min(limit, 200)
+    query: dict[str, Any] = {}
     if status:
         query["status"] = status
     if provider:
         query["provider_code"] = provider
-    
+
+    search_term = (search or "").strip()
+    if search_term:
+        or_clauses: list[dict[str, Any]] = [{"reference": search_term}]
+        _, normalized = normalize_identifier(search_term)
+        search_hash = lookup_hash(normalized)
+        matching_users = await db.users.find(
+            {
+                "$or": [
+                    {"phone_lookup": search_hash},
+                    {"email_lookup": search_hash},
+                    {"id": search_term},
+                ]
+            },
+            {"_id": 0, "id": 1},
+        ).to_list(20)
+        user_ids = [u["id"] for u in matching_users if u.get("id")]
+        if user_ids:
+            or_clauses.append({"user_id": {"$in": user_ids}})
+        query["$or"] = or_clauses
+
     transactions = await db.transactions.find(query, {"_id": 0}).skip(skip).limit(limit).sort("created_at", -1).to_list(limit)
     total = await db.transactions.count_documents(query)
-    return {"transactions": transactions, "total": total, "skip": skip, "limit": limit}
+
+    user_ids = list({tx["user_id"] for tx in transactions if tx.get("user_id")})
+    users_map: dict[str, dict] = {}
+    if user_ids:
+        users_raw = await db.users.find({"id": {"$in": user_ids}}, {"_id": 0}).to_list(len(user_ids))
+        for user in users_raw:
+            users_map[user["id"]] = _sanitize_user_for_admin(user)
+
+    enriched = []
+    for tx in transactions:
+        plain = decrypt_transaction_for_api(tx) or tx
+        user = users_map.get(tx.get("user_id"), {})
+        enriched.append(
+            {
+                **plain,
+                "user": {
+                    "id": user.get("id") or tx.get("user_id"),
+                    "full_name": user.get("full_name"),
+                    "phone": user.get("phone"),
+                    "email": user.get("email"),
+                },
+            }
+        )
+
+    return {"transactions": enriched, "total": total, "skip": skip, "limit": limit}
 
 
 def _wallet_settlement_hints(main: float, collection: float) -> list[str]:
@@ -688,7 +735,7 @@ async def admin_close_stuck_as_refunded(
     admin_user: dict = Depends(get_admin_user),
 ):
     """
-    Refund a stuck paid transaction to the customer's wallet (no token issued).
+    Refund a stuck paid transaction to the customer's original payment method (no token issued).
     """
     tx = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
     if not tx:
@@ -706,34 +753,37 @@ async def admin_close_stuck_as_refunded(
             detail=f"Transaction status '{tx.get('status')}' is not a stuck payment",
         )
 
+    customer = await db.users.find_one({"id": tx.get("user_id")}, {"_id": 0}) or {}
+
     note = (body.note or "").strip() or "Refunded by admin — no token issued"
     result = await refund_failed_fulfillment(
         tx,
         source="admin_close",
         admin_user_id=admin_user.get("id"),
         note=note,
+        user=customer,
     )
     if not result.get("success") and not result.get("already_refunded"):
         raise HTTPException(status_code=400, detail=result.get("message", "Refund failed"))
 
     reference = tx.get("reference")
-    now = datetime.now(timezone.utc).isoformat()
+    close_update: dict[str, Any] = {
+        "settlement_status": SETTLEMENT_FAILED,
+        "settlement_note": note,
+        "paychangu_status": "refunded",
+    }
+    if result.get("already_refunded"):
+        close_update["status"] = "refunded"
     await db.transactions.update_one(
         {"id": transaction_id},
-        {
-            "$set": {
-                "settlement_status": SETTLEMENT_FAILED,
-                "settlement_note": note,
-                "paychangu_status": "refunded",
-            }
-        },
+        {"$set": close_update},
     )
 
     updated = await db.transactions.find_one({"id": transaction_id}, {"_id": 0})
     logger.info("Admin closed stuck payment as refunded: %s (%s)", reference, transaction_id)
     return {
         "success": True,
-        "message": result.get("message") or "Transaction refunded to customer wallet",
+        "message": result.get("message") or "Transaction refunded to customer's original payment method",
         "refund_amount": result.get("refund_amount"),
         "transaction": decrypt_transaction_for_api(updated),
     }
@@ -800,6 +850,40 @@ async def settlements_history(
         min(limit, 200)
     ).to_list(min(limit, 200))
     return {"success": True, "records": records, "count": len(records)}
+
+
+@router.post("/paychangu/settle-collection")
+async def admin_settle_paychangu_collection(
+    admin_user: dict = Depends(get_admin_user),
+):
+    """
+    Move PayChangu collection_balance → main_balance when checkout funds are stuck
+    in collection (required for bills/pay and wallet-backed utility payments).
+    """
+    result = await settle_collection_to_main_balance()
+    if not result.get("success") and not result.get("skipped"):
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": result.get("message", "Could not settle collection to main"),
+                "wallet": {
+                    "main_balance": result.get("main_balance"),
+                    "collection_balance": result.get("collection_balance"),
+                },
+                "manual_required": result.get("manual_required", False),
+                "dashboard_url": result.get("dashboard_url"),
+            },
+        )
+    logger.info(
+        "Admin PayChangu collection settle by %s: settled=%s collection=%s→%s main=%s→%s",
+        admin_user.get("id"),
+        result.get("settled"),
+        result.get("collection_balance_before"),
+        result.get("collection_balance_after", result.get("collection_balance")),
+        result.get("main_balance_before"),
+        result.get("main_balance_after", result.get("main_balance")),
+    )
+    return {"success": True, **result}
 
 
 @router.put("/users/{user_id}/toggle-admin")

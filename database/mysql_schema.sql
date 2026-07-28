@@ -439,7 +439,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
 -- SEED DATA - PROVIDERS
 -- ============================================
 INSERT INTO providers (id, code, name, type, icon, color, description, account_label, paychangu_biller_id, validation_required, sort_order) VALUES
-    (UUID(), 'ESCOM', 'ESCOM', 'electricity', 'Zap', '#EAB308', 'Electricity Company of Malawi - Prepaid and Postpaid electricity tokens', 'Meter Number', 'escom', TRUE, 1),
+    (UUID(), 'ESCOM', 'ESCOM', 'electricity', 'Zap', '#EAB308', 'ESCOM Prepaid electricity tokens', 'Meter Number', 'escom', TRUE, 1),
     (UUID(), 'LWB', 'Lilongwe Water Board', 'water', 'Droplets', '#06B6D4', 'Lilongwe Water Board - Water bill payments', 'Account Number', 'llwb', TRUE, 2),
     (UUID(), 'BWB', 'Blantyre Water Board', 'water', 'Droplets', '#0EA5E9', 'Blantyre Water Board - Water bill payments', 'Account Number', 'blwb', TRUE, 3),
     (UUID(), 'NRWB', 'Northern Region Water Board', 'water', 'Droplets', '#14B8A6', 'Northern Region Water Board - Water bill payments', 'Account Number', 'nrwb', TRUE, 4),

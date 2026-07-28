@@ -906,10 +906,10 @@ class ApiService {
     if (offlineMode) {
       await Future.delayed(const Duration(milliseconds: 300));
       return [
-        Provider(code: 'ESCOM_PREPAID', name: 'ESCOM Prepaid', type: 'electricity', icon: 'bolt'),
-        Provider(code: 'ESCOM_POSTPAID', name: 'ESCOM Postpaid', type: 'electricity', icon: 'bolt'),
-        Provider(code: 'WATERBOARD_PREPAID', name: 'Water Board Prepaid', type: 'water', icon: 'water_drop'),
-        Provider(code: 'WATERBOARD_POSTPAID', name: 'Water Board Postpaid', type: 'water', icon: 'water_drop'),
+        Provider(code: 'ESCOM', name: 'ESCOM Prepaid', type: 'electricity', icon: 'bolt'),
+        Provider(code: 'LWB', name: 'Lilongwe Water Board', type: 'water', icon: 'water_drop'),
+        Provider(code: 'BWB', name: 'Blantyre Water Board', type: 'water', icon: 'water_drop'),
+        Provider(code: 'NRWB', name: 'Northern Region Water Board', type: 'water', icon: 'water_drop'),
         Provider(code: 'DSTV', name: 'DStv', type: 'tv', icon: 'tv'),
         Provider(code: 'GOTV', name: 'GOtv', type: 'tv', icon: 'tv'),
         Provider(code: 'STARTIMES', name: 'StarTimes', type: 'tv', icon: 'tv'),
@@ -1312,6 +1312,7 @@ class ApiService {
     required double amount,
     required String paymentPin,
     String? pinVerificationToken,
+    String? customerName,
   }) async {
     if (offlineMode) {
       await Future.delayed(const Duration(milliseconds: 500));
@@ -1331,6 +1332,9 @@ class ApiService {
       };
       if (pinVerificationToken != null) {
         body['pin_verification_token'] = pinVerificationToken;
+      }
+      if (customerName != null && customerName.trim().isNotEmpty) {
+        body['customer_name'] = customerName.trim();
       }
 
       final response = await http
@@ -1406,14 +1410,23 @@ class ApiService {
   static String? _billerIdForProvider(String providerCode) {
     const map = {
       'ESCOM': 'escom',
+      'ESCOM_PREPAID': 'escom',
       'LWB': 'llwb',
       'LLWB': 'llwb',
+      'WATERBOARD_PREPAID': 'llwb',
       'BWB': 'bwb',
       'NRWB': 'nrwb',
       'MRA': 'mra',
       'MASM': 'masm',
     };
-    return map[providerCode.toUpperCase()] ?? providerCode.toLowerCase();
+    final normalized = providerCode.toUpperCase();
+    if (map.containsKey(normalized)) {
+      return map[normalized];
+    }
+    if (normalized.startsWith('WATER')) {
+      return 'llwb';
+    }
+    return providerCode.toLowerCase();
   }
 
   static Future<Map<String, dynamic>> validateMeter(
@@ -1427,7 +1440,7 @@ class ApiService {
         'valid': true,
         'customer_name': 'Demo Customer',
         'address': 'Area 49, Lilongwe',
-        'meter_type': providerCode.contains('PREPAID') ? 'Prepaid' : 'Postpaid',
+        'meter_type': 'Prepaid',
       };
     }
 

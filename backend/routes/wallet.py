@@ -32,7 +32,12 @@ from utils.config import (
 )
 from utils.fees import PLATFORM_FEE_PERCENT, calculate_platform_fee, calculate_total_with_fee
 from utils.amount_limits import validate_payment_amount, validate_wallet_amount
-from services.paychangu_service import fulfill_utility_purchase, verify_payment_by_tx_ref, normalize_account_type
+from services.paychangu_service import (
+    fulfill_utility_purchase,
+    verify_payment_by_tx_ref,
+    normalize_account_type,
+    ensure_collection_in_main_balance,
+)
 
 _PAID_STATUSES = {"success", "successful", "completed", "paid", "approved"}
 
@@ -46,6 +51,7 @@ class WalletPayRequest(BaseModel):
     account_number: str
     account_type: Optional[str] = None  # e.g. "PRN" or "TPIN" for MRA tax payments
     amount: float
+    customer_name: Optional[str] = None  # validated meter/account holder from PayChangu
     # In-app payment PIN (or a token from /security/transaction-pin/verify) —
     # required whenever wallet funds are spent.
     payment_pin: Optional[str] = None
@@ -236,6 +242,9 @@ async def _finalize_wallet_topup(txn_id: str, user_id: str) -> dict:
             "reference": txn.get("reference"),
             "message": "Top-up already processed",
         }
+
+    topup_total = float(txn.get("total") or calculate_total_with_fee(txn["amount"]))
+    await ensure_collection_in_main_balance(topup_total)
 
     await get_or_create_wallet(user_id)
     new_balance = await db.atomic_balance_delta(
@@ -515,6 +524,7 @@ async def pay_from_wallet(
         )
 
     account_type = normalize_account_type(request.provider_code, request.account_type)
+    holder_name = (request.customer_name or "").strip() or current_user.get("full_name")
 
     try:
         fulfillment = await fulfill_utility_purchase(
@@ -522,7 +532,7 @@ async def pay_from_wallet(
             account_number=request.account_number,
             amount=request.amount,
             reference=reference,
-            customer_name=current_user.get("full_name"),
+            customer_name=holder_name,
             account_type=account_type,
         )
     except Exception:
@@ -556,6 +566,7 @@ async def pay_from_wallet(
         "bill_fulfilled": True,
         "reference": reference,
         "payment_method": "wallet",
+        "customer_name": holder_name,
         "currency": "MWK",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "completed_at": datetime.now(timezone.utc).isoformat()

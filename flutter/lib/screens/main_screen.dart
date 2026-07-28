@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import '../utils/ios_ui.dart';
 import '../widgets/biller_picker_sheet.dart';
 import '../widgets/session_activity_listener.dart';
+import '../constants/support_contact.dart';
 import '../widgets/smart_pay_nav_bar.dart';
 import 'home_tab.dart';
 import 'wallet_tab.dart';
@@ -75,7 +77,38 @@ class _MainScreenState extends State<MainScreen> {
       child: Scaffold(
         backgroundColor: AppTheme.backgroundLight,
         extendBody: true,
-        body: IndexedStack(index: _currentIndex, children: _tabs),
+        body: Stack(
+          children: [
+            IndexedStack(index: _currentIndex, children: _tabs),
+            Positioned(
+              right: 16,
+              bottom: 96,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'support-call',
+                    backgroundColor: AppTheme.primary,
+                    onPressed: () => launchUrl(Uri.parse(SupportContact.telUrl)),
+                    child: const Icon(Icons.phone, color: Colors.white),
+                  ),
+                  const SizedBox(height: 8),
+                  FloatingActionButton.small(
+                    heroTag: 'support-whatsapp',
+                    backgroundColor: const Color(0xFF25D366),
+                    onPressed: () => launchUrl(
+                      Uri.parse(
+                        '${SupportContact.whatsAppUrl}?text=${Uri.encodeComponent(SupportContact.whatsAppPrefill)}',
+                      ),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    child: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
         bottomNavigationBar: SmartPayNavBar(
           currentIndex: _currentIndex,
           onTap: (i) => setState(() => _currentIndex = i),

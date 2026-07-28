@@ -92,7 +92,7 @@ class _ServicesTabState extends State<ServicesTab> {
                   const SizedBox(height: 24),
                   _buildSection(
                     'Electricity',
-                    'Buy prepaid or pay postpaid electricity',
+                    'Buy ESCOM prepaid electricity tokens',
                     Icons.bolt,
                     AppColors.electricity,
                     electricity,
@@ -100,7 +100,7 @@ class _ServicesTabState extends State<ServicesTab> {
                   const SizedBox(height: 24),
                   _buildSection(
                     'Water',
-                    'Pay water bills and buy prepaid tokens',
+                    'Pay water prepaid tokens',
                     Icons.water_drop,
                     AppColors.water,
                     water,

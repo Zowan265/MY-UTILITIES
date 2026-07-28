@@ -45,6 +45,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
   bool _loadingLocation = false;
   
   Map<String, dynamic>? _validationResult;
+  String? _validationKey;
   List<models.TvPackage> _packages = [];
   bool _packagesLoading = false;
   AppError? _packagesError;
@@ -268,6 +269,13 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     return amount;
   }
 
+  String _holderLabel() {
+    if (widget.provider.type == 'electricity') return 'Meter holder';
+    if (widget.provider.type == 'water') return 'Account holder';
+    if (_isTaxProvider) return 'Taxpayer';
+    return 'Account holder';
+  }
+
   Future<void> _validateAccount() async {
     final account = _accountController.text.trim();
     if (account.isEmpty) {
@@ -287,6 +295,14 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     final amount = _parsedAmount();
     if (amount == null) return;
 
+    final validationKey = '${account}|$amount';
+    if (_validationResult != null &&
+        _validationKey == validationKey &&
+        (_validationResult!['valid'] == true || _validationResult!['success'] == true)) {
+      setState(() => _step = 2);
+      return;
+    }
+
     setState(() {
       _validating = true;
       _actionError = null;
@@ -299,13 +315,14 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     );
 
     if (mounted) {
-      setState(() => _validating = false);
+      setState(() {
+        _validating = false;
+        _validationResult = result;
+        _validationKey = validationKey;
+      });
 
       if (result['valid'] == true || result['success'] == true) {
-        setState(() {
-          _validationResult = result;
-          _step = 2;
-        });
+        final holderName = ApiService.customerNameFromValidation(result);
         if (result['validation_degraded'] == true) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -315,9 +332,17 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
               ),
             ),
           );
+        } else if (holderName != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('${_holderLabel()} verified: $holderName'),
+              backgroundColor: AppColors.success,
+            ),
+          );
         }
       } else {
         setState(() {
+          _validationKey = null;
           _actionError = AppError.fromApiResult(
             result['message']?.toString(),
             fallback: 'We could not verify that account/meter number.',
@@ -547,6 +572,21 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         ),
         const SizedBox(height: 24),
 
+        if (_validationResult != null &&
+            _validationKey == '${_accountController.text.trim()}|${_parsedAmount(showErrors: false) ?? ''}' &&
+            (_validationResult!['valid'] == true || _validationResult!['success'] == true))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: FintechBanner(
+              type: FintechBannerType.success,
+              icon: Icons.check_circle,
+              title: ApiService.customerNameFromValidation(_validationResult) != null
+                  ? '${_holderLabel()}: ${ApiService.customerNameFromValidation(_validationResult)}'
+                  : (_isTaxProvider ? 'Reference Verified' : 'Account Verified'),
+              message: _accountController.text.trim(),
+            ),
+          ),
+
         ElevatedButton(
           onPressed: _validating ? null : _validateAccount,
           style: ElevatedButton.styleFrom(
@@ -561,7 +601,15 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
               : Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(_isTaxProvider ? 'Validate & continue' : 'Continue'),
+                    Text(
+                      _validationResult != null &&
+                              _validationKey ==
+                                  '${_accountController.text.trim()}|${_parsedAmount(showErrors: false) ?? ''}' &&
+                              (_validationResult!['valid'] == true ||
+                                  _validationResult!['success'] == true)
+                          ? 'Continue to payment'
+                          : (_isTaxProvider ? 'Validate reference' : 'Verify meter'),
+                    ),
                     const SizedBox(width: 8),
                     const Icon(Icons.arrow_forward),
                   ],
@@ -679,7 +727,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (holderName != null) _buildReviewRow('Account Holder', holderName),
+              if (holderName != null) _buildReviewRow(_holderLabel(), holderName),
               _buildReviewRow(accountLabel, _accountController.text),
               if (widget.provider.type == 'tv' && _selectedPackage != null)
                 _buildReviewRow('Package', _selectedPackage!.name)

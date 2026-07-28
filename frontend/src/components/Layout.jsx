@@ -6,11 +6,12 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home, CreditCard, Sparkles, Tv, Activity, Users, 
-  History, Wallet, User, Shield, LogOut, Menu, Bookmark
+  History, Wallet, User, Shield, LogOut, Menu, Bookmark, Phone, MessageCircle
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import NotificationsDropdown from './NotificationsDropdown';
 import ThemeToggle from './ThemeToggle';
+import ContactSupportButtons, { supportTelHref, supportWhatsAppHref } from './ContactSupportButtons';
 import appIcon from '../assets/brand/app-icon.png';
 
 const Layout = ({ children }) => {
@@ -61,8 +62,9 @@ const Layout = ({ children }) => {
           ))}
         </nav>
 
-        <div className="p-4 border-t border-border/50">
-          <div className="flex items-center gap-3 mb-4">
+        <div className="p-4 border-t border-border/50 space-y-4">
+          <ContactSupportButtons compact />
+          <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center shrink-0">
               {user?.is_admin ? <Shield className="w-5 h-5 text-primary" /> : <User className="w-5 h-5 text-muted-foreground" />}
             </div>
@@ -123,7 +125,8 @@ const Layout = ({ children }) => {
                   </button>
                 ))}
               </nav>
-              <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-border/50 shrink-0">
+              <div className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] border-t border-border/50 shrink-0 space-y-4">
+                <ContactSupportButtons compact />
                 <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-500/10 rounded-lg">
                   <LogOut className="w-4 h-4" /> Logout
                 </button>
@@ -150,6 +153,28 @@ const Layout = ({ children }) => {
       <main className="md:ml-64 pt-[calc(4rem+env(safe-area-inset-top))] md:pt-14 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0 min-h-screen">
         <div className="p-4 md:p-8">{children}</div>
       </main>
+
+      {/* Mobile floating support — WhatsApp + call */}
+      <div className="md:hidden fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] right-4 z-30 flex flex-col gap-2">
+        <a
+          href={supportTelHref}
+          className="w-12 h-12 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center"
+          aria-label="Call support"
+          data-testid="support-call-fab"
+        >
+          <Phone className="w-5 h-5" />
+        </a>
+        <a
+          href={supportWhatsAppHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-12 h-12 rounded-full bg-emerald-600 text-white shadow-lg flex items-center justify-center"
+          aria-label="WhatsApp support"
+          data-testid="support-whatsapp-fab"
+        >
+          <MessageCircle className="w-5 h-5" />
+        </a>
+      </div>
     </div>
   );
 };

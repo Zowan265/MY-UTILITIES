@@ -13,6 +13,7 @@ import '../utils/theme.dart';
 import '../widgets/countdown_timer.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/contact_support_buttons.dart';
 import 'main_screen.dart';
 
 class PaymentScreen extends StatefulWidget {
@@ -197,6 +198,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
         accountNumber: widget.transaction.accountNumber,
         amount: amount,
         paymentPin: pin,
+        customerName: widget.transaction.customerName,
       );
 
       if (!mounted) return;
@@ -458,7 +460,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
         SnackBar(
           content: Text(
             result['message']?.toString() ??
-                'Payment refunded to your wallet',
+                'Refund initiated to your original payment method',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -483,7 +485,7 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
         SnackBar(
           content: Text(
             result['message']?.toString() ??
-                'Payment refunded to your wallet',
+                'Refund initiated to your original payment method',
           ),
           backgroundColor: AppColors.success,
         ),
@@ -802,12 +804,14 @@ class _PaymentScreenState extends State<PaymentScreen> with WidgetsBindingObserv
                     const SizedBox(height: 8),
                     ElevatedButton.icon(
                       onPressed: _loading ? null : _requestRefund,
-                      icon: const Icon(Icons.account_balance_wallet),
-                      label: const Text('Refund to wallet'),
+                      icon: const Icon(Icons.payment),
+                      label: const Text('Refund to original payment method'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.primary,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    const ContactSupportButtons(compact: true),
                   ],
                 ],
               ),

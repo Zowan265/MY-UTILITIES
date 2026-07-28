@@ -79,7 +79,7 @@ function flowCopy(provider) {
   }
   return {
     progress: ["Provider", "Details", "Confirm", "Done"],
-    continueBtn: "Continue",
+    continueBtn: "Verify meter",
     validatingBtn: "Validating Account...",
     confirmTitle: "Confirm Purchase",
     verifiedTitle: "Account verified (PayChangu)",
@@ -156,7 +156,7 @@ export default function BuyTokenPage() {
     }
   }, [step]);
 
-  const billerMapping = { "ESCOM": "escom", "LWB": "llwb", "BWB": "blwb", "NRWB": "nrwb", "MRA": "mra", "MASM": "masm" };
+  const billerMapping = { "ESCOM": "escom", "LWB": "llwb", "BWB": "bwb", "NRWB": "nrwb", "MRA": "mra", "MASM": "masm" };
 
   useEffect(() => { fetchData(); }, []);
 
@@ -247,11 +247,17 @@ export default function BuyTokenPage() {
         toast.error("Amount is required to validate MRA duty payments");
         return;
       }
+      const validationKey = `${formData.account_number}|${formData.amount}|${formData.account_type || ""}`;
+      if (validationResult?.valid && validationResult._key === validationKey) {
+        setStep(3);
+        return;
+      }
       setValidating(true);
       const validation = await validateAccount();
       setValidating(false);
       if (!validation.skipped) {
-        setValidationResult(validation);
+        const stamped = { ...validation, _key: validationKey };
+        setValidationResult(stamped);
         if (!validation.success && !validation.valid) {
           setSubmitError({ kind: 'validation', message: validation.message || 'We could not verify that account/meter number.' });
           return;
@@ -263,11 +269,15 @@ export default function BuyTokenPage() {
         if (validation.validation_degraded) {
           toast.warning(validation.message || "PayChangu validation timed out — you can still continue.");
         } else if (validation.valid && holderName) {
-          toast.success(taxFlow ? `Reference verified: ${holderName}` : `Account verified: ${holderName}`);
+          toast.success(taxFlow ? `Reference verified: ${holderName}` : `Meter verified: ${holderName}`);
         } else if (validation.valid) {
           toast.success(taxFlow ? "Payment reference verified with PayChangu" : "Account verified with PayChangu");
         }
+        if (validation.valid && !holderName && !validation.validation_degraded) {
+          toast.warning("Account verified but meter holder name was not returned — you can still continue.");
+        }
       }
+      return;
     }
     setStep(3);
   };
@@ -370,6 +380,7 @@ export default function BuyTokenPage() {
           account_number: formData.account_number,
           amount: parseFloat(formData.amount),
           payment_pin: paymentPin,
+          customer_name: formData.customer_name || validatedCustomerName(validationResult),
           ...(isTaxProvider(selectedProvider) ? { account_type: formData.account_type } : {}),
         });
         // Tokenless billers (e.g. MRA) confirm payment without issuing a token.
@@ -582,7 +593,10 @@ export default function BuyTokenPage() {
             {selectedProvider.type !== "tv" && (
               <div>
                 <label className="block text-sm font-medium mb-2">Amount (MWK)</label>
-                <input type="number" value={formData.amount} onChange={(e) => setFormData((prev) => ({ ...prev, amount: e.target.value }))}
+                <input type="number" value={formData.amount} onChange={(e) => {
+                  setFormData((prev) => ({ ...prev, amount: e.target.value, customer_name: null }));
+                  setValidationResult(null);
+                }}
                   placeholder="Enter amount"
                   min={isTaxProvider(selectedProvider) ? undefined : providerAmountBounds(selectedProvider).min}
                   max={isTaxProvider(selectedProvider) ? undefined : providerAmountBounds(selectedProvider).max}
@@ -617,9 +631,50 @@ export default function BuyTokenPage() {
               </div>
             )}
             {submitError && <ErrorBanner error={submitError} />}
-            <button type="submit" disabled={validating} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
-              {validating ? <><Loader2 className="w-5 h-5 animate-spin" />{copy.validatingBtn}</> : copy.continueBtn}
-            </button>
+            {(() => {
+              const validationKey = `${formData.account_number}|${formData.amount}|${formData.account_type || ""}`;
+              const holderName = formData.customer_name || validatedCustomerName(validationResult);
+              const isValidated = validationResult?.valid && validationResult._key === validationKey;
+              return (
+                <>
+                  {isValidated && (
+                    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 space-y-2">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center">
+                          <Check className="w-5 h-5 text-emerald-500" />
+                        </div>
+                        <div>
+                          <p className="font-medium text-emerald-400">{copy.verifiedTitle}</p>
+                          {holderName ? (
+                            <p className="text-lg font-semibold text-foreground mt-1">
+                              {holderLabel(selectedProvider)}: {holderName}
+                            </p>
+                          ) : (
+                            <p className="text-sm text-amber-700 mt-1">
+                              Account verified — meter holder name will be confirmed at payment.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      {validationResult?.validation_degraded && (
+                        <p className="text-xs text-amber-700">
+                          Validation was degraded — name may be confirmed when payment is processed.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <button type="submit" disabled={validating} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
+                    {validating ? (
+                      <><Loader2 className="w-5 h-5 animate-spin" />{copy.validatingBtn}</>
+                    ) : isValidated ? (
+                      "Continue to payment"
+                    ) : (
+                      copy.continueBtn
+                    )}
+                  </button>
+                </>
+              );
+            })()}
           </form>
         </div>
       )}

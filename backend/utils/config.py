@@ -97,6 +97,13 @@ PAYCHANGU_PUBLIC_KEY = os.environ.get('PAYCHANGU_PUBLIC_KEY', '').strip() or Non
 PAYCHANGU_WEBHOOK_SECRET = os.environ.get('PAYCHANGU_WEBHOOK_SECRET', '').strip() or None
 PAYCHANGU_BASE_URL = os.environ.get('PAYCHANGU_BASE_URL', 'https://api.paychangu.com').rstrip('/')
 PAYCHANGU_WEBHOOK_URL = f"{BACKEND_URL}/api/webhook/paychangu"
+# When checkout lands in collection_balance, try to move funds to main_balance for bills/pay.
+PAYCHANGU_AUTO_SETTLE_COLLECTION = os.environ.get(
+    'PAYCHANGU_AUTO_SETTLE_COLLECTION', 'true'
+).lower() == 'true'
+PAYCHANGU_SETTLE_COLLECTION_PATH = (
+    os.environ.get('PAYCHANGU_SETTLE_COLLECTION_PATH', '').strip() or None
+)
 
 # Demo Mode — explicit only
 DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'

@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -13,8 +14,10 @@ import httpx
 
 from utils.config import (
     DEMO_MODE,
+    PAYCHANGU_AUTO_SETTLE_COLLECTION,
     PAYCHANGU_BASE_URL,
     PAYCHANGU_SECRET_KEY,
+    PAYCHANGU_SETTLE_COLLECTION_PATH,
     is_paychangu_configured,
 )
 from utils.database import db
@@ -79,6 +82,10 @@ VALIDATE_NAME_KEYS = (
     "account_holder",
     "account_holder_name",
     "holder_name",
+    "meter_holder",
+    "meter_holder_name",
+    "registered_name",
+    "registered_customer",
     "name",
     "full_name",
     "subscriber_name",
@@ -88,6 +95,18 @@ VALIDATE_NAME_KEYS = (
     "customer",
     # ESCOM validate returns registered name in `details`
     "details",
+)
+
+# Labels PayChangu/ESCOM embed before the holder name in free-text `details`.
+_DETAILS_NAME_PATTERNS = (
+    re.compile(
+        r"(?i)(?:customer(?:\s*name)?|account(?:\s*holder)?|meter(?:\s*holder)?|"
+        r"registered(?:\s*(?:to|name))?|subscriber|holder|name)\s*[:\-]\s*"
+        r"([A-Za-z][A-Za-z\s,'.\-]{2,100}?)(?:\s*(?:\||/|\n|$|meter|account|no\.?|#))",
+    ),
+    re.compile(
+        r"(?i)^\s*([A-Za-z][A-Za-z\s,'.\-]{2,80})\s*$",
+    ),
 )
 
 
@@ -153,6 +172,36 @@ def _walk_dicts(node: Any, depth: int = 0) -> list[dict]:
     return found
 
 
+def _looks_like_person_name(text: str) -> bool:
+    cleaned = text.strip()
+    if not cleaned or len(cleaned) > 120:
+        return False
+    lowered = cleaned.lower()
+    if lowered in ("null", "none", "n/a", "valid", "success", "true", "false"):
+        return False
+    if any(ch.isdigit() for ch in cleaned):
+        return False
+    if not re.search(r"[A-Za-z]{2,}", cleaned):
+        return False
+    blocked = ("meter", "account", "prepaid", "postpaid", "units", "balance", "verified")
+    return not any(word in lowered for word in blocked)
+
+
+def _extract_name_from_details_text(text: str) -> Optional[str]:
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    for pattern in _DETAILS_NAME_PATTERNS:
+        match = pattern.search(raw)
+        if match:
+            candidate = match.group(1).strip(" ,.'\"")
+            if _looks_like_person_name(candidate):
+                return candidate
+    if _looks_like_person_name(raw):
+        return raw
+    return None
+
+
 def _normalize_person_name(value: Any) -> Optional[str]:
     if value is None:
         return None
@@ -160,14 +209,19 @@ def _normalize_person_name(value: Any) -> Optional[str]:
         for key in VALIDATE_NAME_KEYS:
             nested = value.get(key)
             if nested is not None and str(nested).strip():
-                return str(nested).strip()
+                normalized = _normalize_person_name(nested)
+                if normalized:
+                    return normalized
         return None
     text = str(value).strip()
     if not text or text.lower() in ("null", "none", "n/a"):
         return None
-    if len(text) > 120:
-        return None
-    return text
+    extracted = _extract_name_from_details_text(text)
+    if extracted:
+        return extracted
+    if _looks_like_person_name(text):
+        return text
+    return None
 
 
 def parse_validate_bill_response(body: dict) -> dict:
@@ -1009,6 +1063,216 @@ async def get_wallet_balance(currency: str = "MWK") -> dict:
         return {"success": False, "message": "Wallet balance service unavailable"}
 
 
+_SETTLE_POLL_DELAYS_SECONDS = (0, 2, 5, 8, 15, 15)
+
+
+def _collection_settle_endpoints() -> list[str]:
+    paths: list[str] = []
+    if PAYCHANGU_SETTLE_COLLECTION_PATH:
+        paths.append(PAYCHANGU_SETTLE_COLLECTION_PATH)
+    paths.extend([
+        "/wallet-balance/withdraw-to-main-balance",
+        "/wallet-balance/transfer-collection-to-main",
+        "/wallet-balance/withdraw-to-main",
+    ])
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for path in paths:
+        normalized = (path or "").strip()
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            ordered.append(normalized)
+    return ordered
+
+
+def _balances_moved_to_main(
+    *,
+    main_before: float,
+    collection_before: float,
+    main_after: float,
+    collection_after: float,
+    transfer_amount: float,
+) -> bool:
+    main_delta = main_after - main_before
+    collection_delta = collection_before - collection_after
+    threshold = max(1.0, transfer_amount * 0.95)
+    return main_delta >= threshold or collection_delta >= threshold
+
+
+async def settle_collection_to_main_balance(
+    amount_mwk: Optional[float] = None,
+    currency: str = "MWK",
+    *,
+    wait_for_balance_shift: bool = True,
+) -> dict:
+    """
+    Move PayChangu collection_balance → main_balance so bills/pay can debit main.
+
+    PayChangu does not document a public settlement API; we try configured/known
+    paths and poll wallet-balance in case funds auto-settle asynchronously.
+    """
+    if DEMO_MODE or not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu settlement not available", "skipped": True}
+
+    before = await get_wallet_balance(currency)
+    if not before.get("success"):
+        return before
+
+    collection_before = float(before.get("collection_balance") or 0)
+    main_before = float(before.get("main_balance") or 0)
+
+    if collection_before <= 0:
+        return {
+            "success": True,
+            "settled": False,
+            "skipped": True,
+            "message": "No collection balance to move",
+            "main_balance": main_before,
+            "collection_balance": collection_before,
+        }
+
+    transfer_amount = int(min(collection_before, float(amount_mwk)) if amount_mwk else collection_before)
+    if transfer_amount <= 0:
+        return {
+            "success": True,
+            "settled": False,
+            "skipped": True,
+            "message": "Nothing to transfer",
+            "main_balance": main_before,
+            "collection_balance": collection_before,
+        }
+
+    attempted: list[dict[str, Any]] = []
+    settled_via_api = False
+    api_message = ""
+
+    for path in _collection_settle_endpoints():
+        payload = {
+            "currency": currency,
+            "amount": str(transfer_amount),
+            "source": "collection",
+            "destination": "main_balance",
+            "transfer_type": "collection_to_main",
+            "charge_id": f"PC-SETTLE-{uuid.uuid4().hex[:12].upper()}",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                response = await client.post(
+                    f"{PAYCHANGU_BASE_URL}{path}",
+                    json=payload,
+                    headers=_auth_headers(),
+                )
+            body = response.json() if response.content else {}
+            attempted.append({
+                "path": path,
+                "http_status": response.status_code,
+                "status": body.get("status"),
+            })
+            if response.status_code in (200, 201) and str(body.get("status", "")).lower() == "success":
+                settled_via_api = True
+                api_message = body.get("message") or "Collection moved to main balance"
+                break
+            if body.get("message"):
+                api_message = str(body.get("message"))
+        except Exception as exc:
+            attempted.append({"path": path, "error": str(exc)})
+            logger.warning("PayChangu collection settle attempt %s failed: %s", path, exc)
+
+    delays = _SETTLE_POLL_DELAYS_SECONDS if wait_for_balance_shift else (0,)
+    for delay in delays:
+        if delay:
+            await asyncio.sleep(delay)
+        after = await get_wallet_balance(currency)
+        if not after.get("success"):
+            continue
+        main_after = float(after.get("main_balance") or 0)
+        collection_after = float(after.get("collection_balance") or 0)
+        if _balances_moved_to_main(
+            main_before=main_before,
+            collection_before=collection_before,
+            main_after=main_after,
+            collection_after=collection_after,
+            transfer_amount=transfer_amount,
+        ):
+            logger.info(
+                "PayChangu collection→main: moved ~MWK %s (main %s→%s, collection %s→%s)",
+                transfer_amount,
+                main_before,
+                main_after,
+                collection_before,
+                collection_after,
+            )
+            return {
+                "success": True,
+                "settled": True,
+                "method": "api" if settled_via_api else "balance_poll",
+                "amount_mwk": transfer_amount,
+                "main_balance_before": main_before,
+                "main_balance_after": main_after,
+                "collection_balance_before": collection_before,
+                "collection_balance_after": collection_after,
+                "message": api_message or f"Moved MWK {transfer_amount:,.0f} to main balance",
+                "attempted_endpoints": attempted,
+            }
+
+    after = await get_wallet_balance(currency)
+    main_after = float(after.get("main_balance") or main_before) if after.get("success") else main_before
+    collection_after = float(after.get("collection_balance") or collection_before) if after.get("success") else collection_before
+
+    return {
+        "success": False,
+        "settled": False,
+        "manual_required": True,
+        "amount_mwk": transfer_amount,
+        "main_balance": main_after,
+        "collection_balance": collection_after,
+        "main_balance_before": main_before,
+        "collection_balance_before": collection_before,
+        "attempted_endpoints": attempted,
+        "message": (
+            f"MWK {collection_after:,.0f} still in PayChangu collection_balance. "
+            "Transfer to main balance in PayChangu dashboard → Wallet "
+            "(no public settlement API yet)."
+        ),
+        "dashboard_url": "https://dashboard.paychangu.com",
+    }
+
+
+async def ensure_collection_in_main_balance(
+    required_main_mwk: float = 0,
+    currency: str = "MWK",
+) -> dict:
+    """If collection holds real checkout funds, try to move them to main for bills/pay."""
+    if not PAYCHANGU_AUTO_SETTLE_COLLECTION:
+        return {"success": True, "skipped": True, "message": "Auto-settle disabled"}
+
+    bal = await get_wallet_balance(currency)
+    if not bal.get("success"):
+        return bal
+
+    main = float(bal.get("main_balance") or 0)
+    collection = float(bal.get("collection_balance") or 0)
+    required = max(0.0, float(required_main_mwk))
+
+    if collection <= 0:
+        return {
+            "success": True,
+            "skipped": True,
+            "main_balance": main,
+            "collection_balance": collection,
+            "message": "No collection balance",
+        }
+
+    # Move all collection funds to main (not only when main is short).
+    result = await settle_collection_to_main_balance(None, currency)
+    result["main_balance"] = result.get("main_balance_after", result.get("main_balance", main))
+    result["collection_balance"] = result.get(
+        "collection_balance_after", result.get("collection_balance", collection)
+    )
+    result["required_main_mwk"] = required
+    return result
+
+
 async def check_bill_pay_funding(utility_amount_mwk: float) -> dict:
     """
     Checkout proceeds fund collection_balance; bills/pay uses main_balance only.
@@ -1021,6 +1285,14 @@ async def check_bill_pay_funding(utility_amount_mwk: float) -> dict:
 
     main = bal["main_balance"]
     collection = bal["collection_balance"]
+
+    if collection > 0 and main < amount and PAYCHANGU_AUTO_SETTLE_COLLECTION:
+        settle = await ensure_collection_in_main_balance(amount)
+        if settle.get("settled"):
+            bal = await get_wallet_balance()
+            if bal.get("success"):
+                main = bal["main_balance"]
+                collection = bal["collection_balance"]
     negative_main = main < 0
     revenue_note = (
         "Your 4% platform fee from checkout stays in your PayChangu wallet; "
@@ -1273,6 +1545,9 @@ async def fulfill_utility_purchase(
         if delay:
             await asyncio.sleep(delay)
 
+        if PAYCHANGU_AUTO_SETTLE_COLLECTION:
+            await ensure_collection_in_main_balance(utility_amount)
+
         funding = await check_bill_pay_funding(utility_amount)
         wallet_snapshot = {
             "main_balance": funding.get("main_balance"),
@@ -1321,3 +1596,248 @@ async def fulfill_utility_purchase(
             return last_result
 
     return last_result
+
+
+def _extract_authorization_from_verify_body(body: dict) -> dict:
+    if not isinstance(body, dict):
+        return {}
+    data = body.get("data") if isinstance(body.get("data"), dict) else body
+    nested_tx = data.get("transaction") if isinstance(data.get("transaction"), dict) else {}
+    auth = data.get("authorization") if isinstance(data.get("authorization"), dict) else {}
+    if not auth and isinstance(nested_tx.get("authorization"), dict):
+        auth = nested_tx["authorization"]
+    return auth if isinstance(auth, dict) else {}
+
+
+async def refund_card_charge(charge_id: str) -> dict:
+    """POST /charge-card/refund/{charge_id}"""
+    ref = (charge_id or "").strip()
+    if not ref:
+        return {"success": False, "message": "Missing card charge id"}
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            response = await client.post(
+                f"{PAYCHANGU_BASE_URL}/charge-card/refund/{ref}",
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        ok = response.status_code in (200, 201) and str(body.get("status", "")).lower() == "success"
+        if ok:
+            return {
+                "success": True,
+                "refund_channel": "card",
+                "paychangu_refund_ref": ref,
+                "message": body.get("message", "Card refund initiated"),
+                "raw": body,
+            }
+        return {
+            "success": False,
+            "message": body.get("message", "Card refund failed"),
+            "http_status": response.status_code,
+            "raw": body,
+        }
+    except Exception as e:
+        logger.error("PayChangu card refund error for %s: %s", ref, e)
+        return {"success": False, "message": "Card refund service unavailable"}
+
+
+async def initiate_mobile_money_payout(
+    *,
+    mobile: str,
+    operator_ref_id: str,
+    amount: float,
+    charge_id: str,
+    email: Optional[str] = None,
+    first_name: Optional[str] = None,
+    last_name: Optional[str] = None,
+) -> dict:
+    """POST /mobile-money/payouts/initialize — send funds back to the customer's MoMo wallet."""
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    payload: dict[str, Any] = {
+        "mobile": mobile.strip(),
+        "mobile_money_operator_ref_id": operator_ref_id,
+        "amount": str(int(amount)),
+        "charge_id": charge_id,
+    }
+    if email:
+        payload["email"] = email
+    if first_name:
+        payload["first_name"] = first_name
+    if last_name:
+        payload["last_name"] = last_name
+
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            response = await client.post(
+                f"{PAYCHANGU_BASE_URL}/mobile-money/payouts/initialize",
+                json=payload,
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        data = body.get("data") if isinstance(body.get("data"), dict) else {}
+        ok = response.status_code in (200, 201) and str(body.get("status", "")).lower() == "success"
+        if ok:
+            return {
+                "success": True,
+                "refund_channel": "mobile_money",
+                "paychangu_refund_ref": data.get("charge_id") or charge_id,
+                "message": body.get("message", "Refund sent to mobile money"),
+                "raw": body,
+            }
+        return {
+            "success": False,
+            "message": body.get("message", "Mobile money refund failed"),
+            "http_status": response.status_code,
+            "raw": body,
+        }
+    except Exception as e:
+        logger.error("PayChangu mobile money payout error for %s: %s", charge_id, e)
+        return {"success": False, "message": "Mobile money refund service unavailable"}
+
+
+async def resolve_payment_refund_target(tx: dict) -> dict:
+    """
+    Determine how to refund a paid transaction back to the original payment method.
+    Returns {success, channel, mobile, operator_ref_id, charge_id, message}.
+    """
+    method = (tx.get("payment_method") or "paychangu_checkout").strip()
+    reference = (tx.get("reference") or "").strip()
+
+    if method == "wallet":
+        return {"success": True, "channel": "wallet"}
+
+    if method == "mobile_money_direct":
+        from utils.field_encryption import decrypt_value
+
+        mobile = decrypt_value(tx.get("momo_mobile")) or ""
+        operator_ref = tx.get("momo_operator_ref_id")
+        if not mobile or not operator_ref:
+            return {
+                "success": False,
+                "message": "Mobile money payment details are missing — contact support",
+            }
+        return {
+            "success": True,
+            "channel": "mobile_money",
+            "mobile": mobile,
+            "operator_ref_id": operator_ref,
+            "charge_id": reference,
+        }
+
+    if method == "bank_transfer_direct":
+        verification = await verify_bank_transfer_charge(reference)
+        if not verification.get("success"):
+            return {
+                "success": False,
+                "message": verification.get("message", "Could not verify bank payment"),
+            }
+        raw = verification.get("raw") or {}
+        auth = _extract_authorization_from_verify_body(raw)
+        mobile = auth.get("mobile_number")
+        if mobile and str(mobile).strip() not in ("0", ""):
+            operators = await get_mobile_money_operators()
+            operator_ref = None
+            if operators.get("success"):
+                for op in operators.get("operators") or []:
+                    if op.get("ref_id"):
+                        operator_ref = op["ref_id"]
+                        break
+            if operator_ref:
+                return {
+                    "success": True,
+                    "channel": "mobile_money",
+                    "mobile": str(mobile).strip(),
+                    "operator_ref_id": operator_ref,
+                    "charge_id": reference,
+                }
+        return {
+            "success": False,
+            "message": (
+                "Bank transfer refunds are processed manually — contact support with "
+                f"reference {reference}"
+            ),
+        }
+
+    verification = await verify_payment_by_tx_ref(reference)
+    if not verification.get("success"):
+        return {
+            "success": False,
+            "message": verification.get("message", "Could not verify original payment"),
+        }
+
+    raw = verification.get("raw") or {}
+    auth = _extract_authorization_from_verify_body(raw)
+    channel = (auth.get("channel") or "").lower()
+    charge_id = reference
+
+    if "card" in channel:
+        return {
+            "success": True,
+            "channel": "card",
+            "charge_id": charge_id,
+        }
+
+    mobile = auth.get("mobile_number")
+    if mobile and str(mobile).strip() not in ("0", ""):
+        operators = await get_mobile_money_operators()
+        operator_ref = None
+        if operators.get("success"):
+            for op in operators.get("operators") or []:
+                if op.get("ref_id"):
+                    operator_ref = op["ref_id"]
+                    break
+        if operator_ref:
+            return {
+                "success": True,
+                "channel": "mobile_money",
+                "mobile": str(mobile).strip(),
+                "operator_ref_id": operator_ref,
+                "charge_id": charge_id,
+            }
+
+    return {
+        "success": False,
+        "message": (
+            "Could not determine the original payment method for a refund — "
+            f"contact support with reference {reference}"
+        ),
+    }
+
+
+async def refund_to_original_payment_method(
+    tx: dict,
+    *,
+    amount: float,
+    refund_ref: str,
+    user: Optional[dict] = None,
+) -> dict:
+    """Execute a PayChangu refund/payout to the customer's original payment method."""
+    target = await resolve_payment_refund_target(tx)
+    if not target.get("success"):
+        return target
+
+    channel = target.get("channel")
+    if channel == "wallet":
+        return {"success": True, "channel": "wallet"}
+
+    if channel == "card":
+        return await refund_card_charge(target.get("charge_id") or refund_ref)
+
+    if channel == "mobile_money":
+        name_parts = ((user or {}).get("full_name") or "").split()
+        return await initiate_mobile_money_payout(
+            mobile=target["mobile"],
+            operator_ref_id=target["operator_ref_id"],
+            amount=amount,
+            charge_id=refund_ref,
+            email=(user or {}).get("email"),
+            first_name=name_parts[0] if name_parts else None,
+            last_name=name_parts[-1] if len(name_parts) > 1 else None,
+        )
+
+    return {"success": False, "message": "Unsupported refund channel"}

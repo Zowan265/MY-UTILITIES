@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../constants/support_contact.dart';
 import '../../theme/app_theme.dart';
 
 class HelpSupportScreen extends StatefulWidget {
@@ -213,16 +214,16 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                   icon: Icons.phone_outlined,
                   iconColor: AppTheme.primary,
                   title: 'Call Us',
-                  subtitle: '+265 999 123 456',
-                  onTap: () => _launchUrl('tel:+265999123456'),
+                  subtitle: SupportContact.displayPhone,
+                  onTap: () => _launchUrl(SupportContact.telUrl),
                 ),
                 const Divider(height: 1, indent: 68, color: Color(0xFFF0F0F0)),
                 _ContactTile(
                   icon: Icons.email_outlined,
                   iconColor: const Color(0xFF1565C0),
                   title: 'Email Support',
-                  subtitle: 'support@smartpay.mw',
-                  onTap: () => _launchUrl('mailto:support@smartpay.mw'),
+                  subtitle: SupportContact.supportEmail,
+                  onTap: () => _launchUrl(SupportContact.mailtoUrl),
                 ),
                 const Divider(height: 1, indent: 68, color: Color(0xFFF0F0F0)),
                 _ContactTile(
@@ -230,7 +231,9 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                   iconColor: const Color(0xFF25D366),
                   title: 'WhatsApp',
                   subtitle: 'Chat with us on WhatsApp',
-                  onTap: () => _launchUrl('https://wa.me/265999123456'),
+                  onTap: () => _launchUrl(
+                    '${SupportContact.whatsAppUrl}?text=${Uri.encodeComponent(SupportContact.whatsAppPrefill)}',
+                  ),
                   isLast: true,
                 ),
               ],

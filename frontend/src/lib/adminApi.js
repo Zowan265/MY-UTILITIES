@@ -58,9 +58,13 @@ export function getAdminAuthToken() {
   return localStorage.getItem('auth_token');
 }
 
-export async function fetchAdminTransactions(token, { limit = 100 } = {}) {
+export async function fetchAdminTransactions(token, { limit = 100, search, status, provider, skip = 0 } = {}) {
+  const params = { limit, skip };
+  if (search) params.search = search;
+  if (status) params.status = status;
+  if (provider) params.provider = provider;
   const response = await axios.get(`${API_URL}/admin/transactions`, {
-    params: { limit },
+    params,
     headers: getAdminApiHeaders(token),
   });
   return response.data;
@@ -150,6 +154,15 @@ export async function fetchSettlementHistory(token, { limit = 30 } = {}) {
     params: { limit },
     headers: getAdminApiHeaders(token),
   });
+  return response.data;
+}
+
+export async function settlePaychanguCollection(token) {
+  const response = await axios.post(
+    `${API_URL}/admin/paychangu/settle-collection`,
+    {},
+    { headers: getAdminApiHeaders(token), timeout: 120000 }
+  );
   return response.data;
 }
 

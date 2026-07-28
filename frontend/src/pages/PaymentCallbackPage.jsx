@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { classifyError } from '../lib/apiError';
 import { getApiUrl, PAYMENT_POLL_TIMEOUT_MS } from '../config';
+import ContactSupportButtons from '../components/ContactSupportButtons';
 
 const AUTO_HOME_SECONDS = 12;
 
@@ -215,7 +216,7 @@ const PaymentCallbackPage = () => {
       const tx = response.data?.transaction;
       setTransaction(tx || transaction);
       setStatus('refunded');
-      toast.success(response.data?.message || 'Payment refunded to your wallet');
+      toast.success(response.data?.message || 'Refund initiated to your original payment method');
     } catch (error) {
       toast.error(error.response?.data?.detail || 'Refund failed');
     }
@@ -399,7 +400,7 @@ const PaymentCallbackPage = () => {
           )}
           <p className="text-sm text-zinc-600">
             Payment was received but your utility token could not be delivered. You can retry below
-            or refund the full amount to your in-app wallet.
+            or request a refund to your original payment method.
           </p>
           {errorDetail && (
             <p className="text-xs text-amber-800 bg-amber-50 p-3 rounded-lg break-words">{errorDetail}</p>
@@ -416,7 +417,7 @@ const PaymentCallbackPage = () => {
             onClick={requestRefund}
             className="px-6 py-3 bg-emerald-600 text-white rounded-xl font-medium"
           >
-            Refund to wallet
+            Refund to original payment method
           </button>
           <button
             type="button"
@@ -425,6 +426,9 @@ const PaymentCallbackPage = () => {
           >
             View History
           </button>
+          <div className="pt-4 border-t border-zinc-200 text-left max-w-sm mx-auto">
+            <ContactSupportButtons compact />
+          </div>
         </>
       )}
 
@@ -435,14 +439,14 @@ const PaymentCallbackPage = () => {
           </div>
           <h2 className="text-2xl font-bold">Payment Refunded</h2>
           <p className="text-sm text-zinc-600">
-            The full amount has been credited to your wallet. No utility token was issued.
+            The full amount is being returned to your original payment method. No utility token was issued.
           </p>
           <button
             type="button"
-            onClick={() => navigate(user ? '/wallet' : '/login')}
+            onClick={() => navigate(user ? '/history' : '/login')}
             className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
           >
-            Open Wallet
+            View History
           </button>
         </>
       )}
