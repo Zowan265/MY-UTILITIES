@@ -342,8 +342,18 @@ const AdminDashboard = () => {
       const result = await settlePaychanguCollection(token);
       if (result.settled) {
         toast.success(result.message || 'Collection moved to main balance');
+      } else if (result.manual_required) {
+        toast.info(
+          result.message ||
+            'PayChangu has no API to move collection → main. Open the PayChangu dashboard → Wallet and transfer collection to main, then retry stuck payments.'
+        );
+        if (result.dashboard_url) {
+          window.open(result.dashboard_url, '_blank', 'noopener,noreferrer');
+        }
       } else if (result.skipped) {
         toast.info(result.message || 'No collection balance to move');
+      } else if (result.success === false) {
+        toast.error(result.message || 'Could not move collection to main balance');
       } else {
         toast.success(result.message || 'Settlement check complete');
       }
@@ -352,7 +362,7 @@ const AdminDashboard = () => {
       const detail = error.response?.data?.detail;
       const msg = typeof detail === 'object' ? detail.message : detail;
       handleAdminApiError(error, msg || 'Could not move collection to main balance');
-      if (detail?.manual_required) {
+      if (detail?.manual_required || error.response?.data?.manual_required) {
         toast.info('Use PayChangu dashboard → Wallet to transfer collection to main balance.');
       }
     } finally {

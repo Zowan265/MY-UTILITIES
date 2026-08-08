@@ -861,19 +861,27 @@ async def admin_settle_paychangu_collection(
     in collection (required for bills/pay and wallet-backed utility payments).
     """
     result = await settle_collection_to_main_balance()
-    if not result.get("success") and not result.get("skipped"):
-        raise HTTPException(
-            status_code=502,
-            detail={
-                "message": result.get("message", "Could not settle collection to main"),
-                "wallet": {
-                    "main_balance": result.get("main_balance"),
-                    "collection_balance": result.get("collection_balance"),
-                },
-                "manual_required": result.get("manual_required", False),
-                "dashboard_url": result.get("dashboard_url"),
-            },
-        )
+    # PayChangu has no public collection→main API. Return a structured 200 so the
+    # admin UI can show dashboard instructions instead of a generic 502 error.
+    if result.get("manual_required") or (
+        not result.get("success") and not result.get("skipped") and not result.get("settled")
+    ):
+        return {
+            "success": False,
+            "settled": False,
+            "manual_required": True,
+            "message": result.get("message")
+            or (
+                "PayChangu does not expose an API to move collection → main. "
+                "Open the PayChangu dashboard → Wallet and transfer collection "
+                "balance to main balance, then retry stuck payments."
+            ),
+            "main_balance": result.get("main_balance") or result.get("main_balance_after"),
+            "collection_balance": result.get("collection_balance")
+            or result.get("collection_balance_after"),
+            "dashboard_url": result.get("dashboard_url") or "https://dashboard.paychangu.com",
+            "attempted": result.get("attempted"),
+        }
     logger.info(
         "Admin PayChangu collection settle by %s: settled=%s collection=%s→%s main=%s→%s",
         admin_user.get("id"),

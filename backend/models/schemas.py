@@ -82,6 +82,7 @@ class Provider(BaseModel):
     code: str
     name: str
     type: str  # electricity, water, tv
+    billing_mode: Optional[str] = None  # prepaid | postpaid
     is_active: bool = True
     locations: List[dict] = []
     packages: Optional[List[dict]] = None

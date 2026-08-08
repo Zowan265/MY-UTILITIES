@@ -322,11 +322,15 @@ async def create_transaction(
     
     validated_name = (tx.customer_name or "").strip() or None
     account_type = normalize_account_type(tx.provider_code, tx.account_type)
+    # Never persist ciphertext pasted from a buggy client — normalize to plaintext first.
+    plain_account = decrypt_value(tx.account_number) or (tx.account_number or "").strip()
+    if not plain_account or plain_account.startswith("enc:v1:"):
+        raise HTTPException(status_code=400, detail="Invalid meter/account number")
 
     transaction = Transaction(
         user_id=current_user["id"],
         provider_code=tx.provider_code,
-        account_number=tx.account_number,
+        account_number=plain_account,
         account_type=account_type,
         amount=tx.amount,
         package_name=tx.package_name,
@@ -689,10 +693,11 @@ async def initiate_payment(
     
     provider = await db.providers.find_one({"code": tx["provider_code"]}, {"_id": 0})
     provider_name = provider["name"] if provider else tx["provider_code"]
-    
-    description = f"{provider_name} - {tx['account_number']}"
+    plain_account = decrypt_value(tx.get("account_number", "")) or ""
+
+    description = f"{provider_name} - {plain_account}"
     if tx.get("package_name"):
-        description = f"{tx['package_name']} - {tx['account_number']}"
+        description = f"{tx['package_name']} - {plain_account}"
     
     if not PAYCHANGU_SECRET_KEY:
         if IS_PRODUCTION:
@@ -737,7 +742,7 @@ async def initiate_payment(
             "meta": {
                 "transaction_id": transaction_id,
                 "provider": tx["provider_code"],
-                "account_number": tx["account_number"],
+                "account_number": plain_account,
                 "user_id": current_user["id"],
                 "utility_amount_mwk": int(tx["amount"]),
                 "platform_fee_mwk": int(tx.get("fee") or calculate_platform_fee(tx["amount"])),

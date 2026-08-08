@@ -38,6 +38,8 @@ from services.paychangu_service import (
     normalize_account_type,
     ensure_collection_in_main_balance,
 )
+from utils.field_encryption import decrypt_value
+from utils.transaction_crypto import prepare_transaction_for_storage
 
 _PAID_STATUSES = {"success", "successful", "completed", "paid", "approved"}
 
@@ -525,11 +527,15 @@ async def pay_from_wallet(
 
     account_type = normalize_account_type(request.provider_code, request.account_type)
     holder_name = (request.customer_name or "").strip() or current_user.get("full_name")
+    plain_account = decrypt_value(request.account_number) or (request.account_number or "").strip()
+    if not plain_account or plain_account.startswith("enc:v1:"):
+        await db.atomic_balance_delta("wallets", current_user["id"], total)
+        raise HTTPException(status_code=400, detail="Invalid meter/account number")
 
     try:
         fulfillment = await fulfill_utility_purchase(
             provider_code=request.provider_code,
-            account_number=request.account_number,
+            account_number=plain_account,
             amount=request.amount,
             reference=reference,
             customer_name=holder_name,
@@ -550,11 +556,11 @@ async def pay_from_wallet(
 
     token = fulfillment.get("token")
 
-    transaction = {
+    transaction = prepare_transaction_for_storage({
         "id": txn_id,
         "user_id": current_user["id"],
         "provider_code": request.provider_code,
-        "account_number": request.account_number,
+        "account_number": plain_account,
         "account_type": account_type,
         "amount": request.amount,
         "fee": fee,
@@ -570,12 +576,12 @@ async def pay_from_wallet(
         "currency": "MWK",
         "created_at": datetime.now(timezone.utc).isoformat(),
         "completed_at": datetime.now(timezone.utc).isoformat()
-    }
+    })
     await db.transactions.insert_one(transaction)
     
     await add_wallet_transaction(
         current_user["id"], "debit", total,
-        f"Payment for {request.provider_code} - {request.account_number}",
+        f"Payment for {request.provider_code} - {plain_account}",
         reference, fee
     )
     
