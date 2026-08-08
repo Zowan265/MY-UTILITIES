@@ -147,10 +147,14 @@ async def startup_event():
     if providers_count == 0:
         logger.info("Seeding default providers...")
         default_providers = [
-            {"code": "ESCOM", "name": "ESCOM Prepaid", "type": "electricity", "account_label": "Meter Number", "min_amount": 500, "max_amount": 500000, "is_active": True},
-            {"code": "LWB", "name": "Lilongwe Water Board", "type": "water", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
-            {"code": "BWB", "name": "Blantyre Water Board", "type": "water", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
-            {"code": "NRWB", "name": "Northern Region Water Board", "type": "water", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
+            {"code": "ESCOM", "name": "ESCOM Prepaid", "type": "electricity", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 500000, "is_active": True},
+            {"code": "ESCOM_POSTPAID", "name": "ESCOM Postpaid", "type": "electricity", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 500000, "is_active": True},
+            {"code": "LWB", "name": "Lilongwe Water Board (Postpaid)", "type": "water", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
+            {"code": "LWB_PREPAID", "name": "Lilongwe Water Board (Prepaid)", "type": "water", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
+            {"code": "BWB", "name": "Blantyre Water Board (Postpaid)", "type": "water", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
+            {"code": "BWB_PREPAID", "name": "Blantyre Water Board (Prepaid)", "type": "water", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
+            {"code": "NRWB", "name": "Northern Region Water Board (Postpaid)", "type": "water", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
+            {"code": "NRWB_PREPAID", "name": "Northern Region Water Board (Prepaid)", "type": "water", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 100000, "is_active": True},
             {"code": "DSTV", "name": "DStv", "type": "tv", "account_label": "Smart Card Number", "min_amount": 1000, "max_amount": 50000, "is_active": True},
             {"code": "GOTV", "name": "GOtv", "type": "tv", "account_label": "IUC Number", "min_amount": 500, "max_amount": 20000, "is_active": True},
             {"code": "STARTIMES", "name": "StarTimes", "type": "tv", "account_label": "Smart Card Number", "min_amount": 500, "max_amount": 20000, "is_active": True},
@@ -174,6 +178,24 @@ async def startup_event():
         }},
         upsert=True,
     )
+
+    # Upsert prepaid/postpaid utility billers (existing DBs already have seed data).
+    utility_billers = [
+        {"code": "ESCOM", "name": "ESCOM Prepaid", "type": "electricity", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 500000},
+        {"code": "ESCOM_POSTPAID", "name": "ESCOM Postpaid", "type": "electricity", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 500000},
+        {"code": "LWB", "name": "Lilongwe Water Board (Postpaid)", "type": "water", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000},
+        {"code": "LWB_PREPAID", "name": "Lilongwe Water Board (Prepaid)", "type": "water", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 100000},
+        {"code": "BWB", "name": "Blantyre Water Board (Postpaid)", "type": "water", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000},
+        {"code": "BWB_PREPAID", "name": "Blantyre Water Board (Prepaid)", "type": "water", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 100000},
+        {"code": "NRWB", "name": "Northern Region Water Board (Postpaid)", "type": "water", "billing_mode": "postpaid", "account_label": "Account Number", "min_amount": 500, "max_amount": 100000},
+        {"code": "NRWB_PREPAID", "name": "Northern Region Water Board (Prepaid)", "type": "water", "billing_mode": "prepaid", "account_label": "Meter Number", "min_amount": 500, "max_amount": 100000},
+    ]
+    for provider in utility_billers:
+        await db.providers.update_one(
+            {"code": provider["code"]},
+            {"$set": {**provider, "is_active": True}},
+            upsert=True,
+        )
 
     await db.providers.update_many({"is_active": {"$exists": False}}, {"$set": {"is_active": True}})
     for old_code, new_code in [("LLWB", "LWB"), ("NRW", "NRWB")]:

@@ -147,7 +147,7 @@ const AddAccountModal = ({ providers, onClose, onSuccess }) => {
             <select value={formData.provider_code} onChange={(e) => setFormData(prev => ({ ...prev, provider_code: e.target.value, location: null }))}
               className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all">
               <option value="">Select provider</option>
-              {providers.map(p => <option key={p.code} value={p.code}>{p.code} - {p.name}</option>)}
+              {providers.map(p => <option key={p.code} value={p.code}>{p.name || p.code}</option>)}
             </select>
           </div>
 

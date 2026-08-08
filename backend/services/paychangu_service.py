@@ -27,10 +27,18 @@ logger = logging.getLogger(__name__)
 # Map internal provider codes to PayChangu biller IDs
 PROVIDER_TO_BILLER = {
     "ESCOM": "escom",
+    "ESCOM_PREPAID": "escom",
+    "ESCOM_POSTPAID": "escom",
     "LWB": "llwb",
+    "LWB_PREPAID": "llwb",
+    "LWB_POSTPAID": "llwb",
     "LLWB": "llwb",
     "BWB": "bwb",
+    "BWB_PREPAID": "bwb",
+    "BWB_POSTPAID": "bwb",
     "NRWB": "nrwb",
+    "NRWB_PREPAID": "nrwb",
+    "NRWB_POSTPAID": "nrwb",
     "NRW": "nrwb",
     "DSTV": "dstv",
     "GOTV": "gotv",
@@ -40,6 +48,12 @@ PROVIDER_TO_BILLER = {
 }
 
 BILLERS_REQUIRING_AMOUNT = {"escom", "mra", "masm"}
+
+# Water boards settle account bills (no redeemable prepaid token).
+# Postpaid ESCOM is also a bill settlement, not a token purchase.
+TOKENLESS_BILLERS = {"mra", "llwb", "bwb", "nrwb"}
+POSTPAID_PROVIDER_SUFFIX = "_POSTPAID"
+PREPAID_PROVIDER_SUFFIX = "_PREPAID"
 
 # After checkout, funds land in collection_balance; bills/pay debits main_balance.
 FULFILLMENT_RETRY_SECONDS = (0, 3, 8, 15, 30, 60, 90)
@@ -112,7 +126,33 @@ _DETAILS_NAME_PATTERNS = (
 
 def provider_to_biller(provider_code: str) -> str:
     code = (provider_code or "").upper()
-    return PROVIDER_TO_BILLER.get(code, code.lower())
+    if code in PROVIDER_TO_BILLER:
+        return PROVIDER_TO_BILLER[code]
+    # ESCOM_POSTPAID / LWB_PREPAID → strip billing-mode suffix
+    for suffix in (POSTPAID_PROVIDER_SUFFIX, PREPAID_PROVIDER_SUFFIX):
+        if code.endswith(suffix):
+            base = code[: -len(suffix)]
+            if base in PROVIDER_TO_BILLER:
+                return PROVIDER_TO_BILLER[base]
+            return base.lower()
+    return code.lower()
+
+
+def provider_billing_mode(provider_code: str, provider: Optional[dict] = None) -> str:
+    """Return 'prepaid' or 'postpaid' for a provider code / document."""
+    if provider and provider.get("billing_mode") in ("prepaid", "postpaid"):
+        return provider["billing_mode"]
+    code = (provider_code or "").upper()
+    if code.endswith(POSTPAID_PROVIDER_SUFFIX):
+        return "postpaid"
+    if code.endswith(PREPAID_PROVIDER_SUFFIX):
+        return "prepaid"
+    # Legacy water board codes are postpaid account bills.
+    if code in {"LWB", "LLWB", "BWB", "NRWB", "NRW"}:
+        return "postpaid"
+    if code == "ESCOM":
+        return "prepaid"
+    return "prepaid"
 
 
 # MRA duty payments can be identified either by a Payment Registration Number
@@ -137,16 +177,19 @@ def normalize_account_type(provider_code: str, account_type: Optional[str]) -> O
     return normalized
 
 
-# Tax/duty billers (e.g. MRA) confirm a payment reference but never issue a
-# redeemable prepaid token — there is no meter to credit. Everything else
-# (electricity, water, TV) is expected to return a real token/voucher/receipt
-# code from the provider, and we must never fabricate one locally.
-TOKENLESS_BILLERS = {"mra"}
-
-
 def biller_issues_token(provider_code: str) -> bool:
     """Whether PayChangu is expected to return a redeemable token for this biller."""
-    return provider_to_biller(provider_code) not in TOKENLESS_BILLERS
+    code = (provider_code or "").upper()
+    if provider_billing_mode(code) == "postpaid":
+        return False
+    biller = provider_to_biller(code)
+    # Explicit prepaid water: prefer a token when the provider returns one,
+    # but do not fail fulfillment if PayChangu only confirms the bill.
+    if code.endswith(PREPAID_PROVIDER_SUFFIX) and biller in {"llwb", "bwb", "nrwb"}:
+        return False
+    if biller in TOKENLESS_BILLERS:
+        return False
+    return True
 
 
 def _dig(obj: Any, *keys: str) -> Any:
@@ -806,7 +849,11 @@ async def get_billers() -> dict:
             )
         if response.status_code == 200:
             data = response.json()
-            raw = data.get("data") or data.get("billers") or data
+            payload = data.get("data") if isinstance(data.get("data"), (dict, list)) else data
+            if isinstance(payload, dict):
+                raw = payload.get("billers") or payload.get("data") or []
+            else:
+                raw = payload if isinstance(payload, list) else data.get("billers") or []
             if isinstance(raw, list) and raw:
                 billers = []
                 for item in raw:
@@ -1145,6 +1192,9 @@ async def settle_collection_to_main_balance(
     attempted: list[dict[str, Any]] = []
     settled_via_api = False
     api_message = ""
+    # PayChangu has no documented collection→main API. Probe POST then GET;
+    # most paths 404/405 quickly — avoid long waits when nothing works.
+    api_available = False
 
     for path in _collection_settle_endpoints():
         payload = {
@@ -1155,30 +1205,48 @@ async def settle_collection_to_main_balance(
             "transfer_type": "collection_to_main",
             "charge_id": f"PC-SETTLE-{uuid.uuid4().hex[:12].upper()}",
         }
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.post(
-                    f"{PAYCHANGU_BASE_URL}{path}",
-                    json=payload,
-                    headers=_auth_headers(),
-                )
-            body = response.json() if response.content else {}
-            attempted.append({
-                "path": path,
-                "http_status": response.status_code,
-                "status": body.get("status"),
-            })
-            if response.status_code in (200, 201) and str(body.get("status", "")).lower() == "success":
-                settled_via_api = True
-                api_message = body.get("message") or "Collection moved to main balance"
-                break
-            if body.get("message"):
-                api_message = str(body.get("message"))
-        except Exception as exc:
-            attempted.append({"path": path, "error": str(exc)})
-            logger.warning("PayChangu collection settle attempt %s failed: %s", path, exc)
+        for method in ("POST", "GET"):
+            try:
+                async with httpx.AsyncClient(timeout=20.0) as client:
+                    if method == "POST":
+                        response = await client.post(
+                            f"{PAYCHANGU_BASE_URL}{path}",
+                            json=payload,
+                            headers=_auth_headers(),
+                        )
+                    else:
+                        response = await client.get(
+                            f"{PAYCHANGU_BASE_URL}{path}",
+                            params={
+                                "currency": currency,
+                                "amount": str(transfer_amount),
+                            },
+                            headers=_auth_headers(),
+                        )
+                body = response.json() if response.content else {}
+                attempted.append({
+                    "path": path,
+                    "method": method,
+                    "http_status": response.status_code,
+                    "status": body.get("status"),
+                })
+                if response.status_code in (200, 201) and str(body.get("status", "")).lower() == "success":
+                    settled_via_api = True
+                    api_available = True
+                    api_message = body.get("message") or "Collection moved to main balance"
+                    break
+                if response.status_code not in (404, 405):
+                    api_available = True
+                if body.get("message"):
+                    api_message = str(body.get("message"))
+            except Exception as exc:
+                attempted.append({"path": path, "method": method, "error": str(exc)})
+                logger.warning("PayChangu collection settle attempt %s %s failed: %s", method, path, exc)
+        if settled_via_api:
+            break
 
-    delays = _SETTLE_POLL_DELAYS_SECONDS if wait_for_balance_shift else (0,)
+    # If every probe was 404/405, skip the long poll — funds can only move in the dashboard.
+    delays = _SETTLE_POLL_DELAYS_SECONDS if (wait_for_balance_shift and (settled_via_api or api_available)) else (0,)
     for delay in delays:
         if delay:
             await asyncio.sleep(delay)
@@ -1374,7 +1442,7 @@ async def pay_bill(
     biller = provider_to_biller(provider_code)
     account = (account_number or "").strip()
     ref = (reference or "").strip()
-    issues_token = biller not in TOKENLESS_BILLERS
+    issues_token = biller_issues_token(provider_code)
 
     if not account:
         return {"success": False, "message": "Account number is required"}

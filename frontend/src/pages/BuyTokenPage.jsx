@@ -50,6 +50,25 @@ function isTaxProvider(provider) {
   return provider?.type === "tax" || provider?.code === "MRA";
 }
 
+function isPostpaidProvider(provider) {
+  if (!provider) return false;
+  if (provider.billing_mode === "postpaid") return true;
+  const code = (provider.code || "").toUpperCase();
+  if (code.endsWith("_POSTPAID")) return true;
+  // Legacy water board codes are postpaid account bills.
+  return ["LWB", "LLWB", "BWB", "NRWB", "NRW"].includes(code);
+}
+
+function isTokenlessProvider(provider) {
+  return isTaxProvider(provider) || isPostpaidProvider(provider);
+}
+
+function providerDisplayName(provider) {
+  if (!provider) return "";
+  if (provider.name) return provider.name;
+  return provider.code;
+}
+
 // MRA duty payments can be identified either by a per-bill Payment
 // Registration Number (PRN) or by the taxpayer's standing TPIN.
 function accountFieldLabel(provider, accountType) {
@@ -75,6 +94,16 @@ function flowCopy(provider) {
       confirmTitle: "Confirm payment",
       verifiedTitle: "Payment reference verified (PayChangu)",
       amountHint: "Enter the exact duty/tax amount from your MRA PRN or TPIN statement",
+    };
+  }
+  if (isPostpaidProvider(provider)) {
+    return {
+      progress: ["Provider", "Details", "Confirm", "Done"],
+      continueBtn: "Verify account",
+      validatingBtn: "Validating Account...",
+      confirmTitle: "Confirm Bill Payment",
+      verifiedTitle: "Account verified (PayChangu)",
+      amountHint: "Enter the amount due on your postpaid bill",
     };
   }
   return {
@@ -156,7 +185,22 @@ export default function BuyTokenPage() {
     }
   }, [step]);
 
-  const billerMapping = { "ESCOM": "escom", "LWB": "llwb", "BWB": "bwb", "NRWB": "nrwb", "MRA": "mra", "MASM": "masm" };
+  const billerMapping = {
+    ESCOM: "escom",
+    ESCOM_PREPAID: "escom",
+    ESCOM_POSTPAID: "escom",
+    LWB: "llwb",
+    LWB_PREPAID: "llwb",
+    LWB_POSTPAID: "llwb",
+    BWB: "bwb",
+    BWB_PREPAID: "bwb",
+    BWB_POSTPAID: "bwb",
+    NRWB: "nrwb",
+    NRWB_PREPAID: "nrwb",
+    NRWB_POSTPAID: "nrwb",
+    MRA: "mra",
+    MASM: "masm",
+  };
 
   useEffect(() => { fetchData(); }, []);
 
@@ -308,8 +352,8 @@ export default function BuyTokenPage() {
       try {
         const res = await api.get(`/payments/status/${txId}`);
         const { status, token } = res.data;
-        // Tokenless billers (e.g. MRA) confirm payment without issuing a token.
-        if (status === "success" && (token || isTaxProvider(selectedProvider))) {
+        // Tokenless billers (MRA / postpaid utilities) confirm without a prepaid token.
+        if (status === "success" && (token || isTokenlessProvider(selectedProvider))) {
           setTransaction(res.data);
           setAwaitingApproval(false);
           setAwaitingBankTransfer(false);
@@ -383,8 +427,8 @@ export default function BuyTokenPage() {
           customer_name: formData.customer_name || validatedCustomerName(validationResult),
           ...(isTaxProvider(selectedProvider) ? { account_type: formData.account_type } : {}),
         });
-        // Tokenless billers (e.g. MRA) confirm payment without issuing a token.
-        if (payRes.data.success && (payRes.data.token || isTaxProvider(selectedProvider))) {
+        // Tokenless billers (MRA / postpaid utilities) confirm without a prepaid token.
+        if (payRes.data.success && (payRes.data.token || isTokenlessProvider(selectedProvider))) {
           setTransaction({
             ...payRes.data,
             customer_name: formData.customer_name || validatedCustomerName(validationResult),
@@ -499,8 +543,14 @@ export default function BuyTokenPage() {
                       <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${getProviderColor(provider)}`}>
                         {getProviderIcon(provider)}
                       </div>
-                      <h3 className="font-semibold mb-1">{provider.code}</h3>
-                      <p className="text-sm text-muted-foreground line-clamp-2">{provider.name}</p>
+                      <h3 className="font-semibold mb-1">{providerDisplayName(provider)}</h3>
+                      <p className="text-sm text-muted-foreground line-clamp-2">
+                        {provider.billing_mode === "postpaid" || isPostpaidProvider(provider)
+                          ? "Pay your monthly account bill"
+                          : provider.billing_mode === "prepaid" || provider.type === "electricity" || provider.type === "water"
+                            ? "Buy prepaid units / token"
+                            : provider.name}
+                      </p>
                       {provider.packages && <p className="text-xs text-blue-400 mt-2">{provider.packages.length} packages</p>}
                     </button>
                   ))}
@@ -522,8 +572,10 @@ export default function BuyTokenPage() {
               {getProviderIcon(selectedProvider)}
             </div>
             <div>
-              <h2 className="text-xl font-semibold">{selectedProvider.code}</h2>
-              <p className="text-sm text-muted-foreground">{selectedProvider.name}</p>
+              <h2 className="text-xl font-semibold">{providerDisplayName(selectedProvider)}</h2>
+              <p className="text-sm text-muted-foreground">
+                {isPostpaidProvider(selectedProvider) ? "Postpaid bill payment" : selectedProvider.name}
+              </p>
             </div>
           </div>
           {savedAccounts.filter((a) => a.provider_code === selectedProvider.code).length > 0 && (
@@ -881,7 +933,7 @@ export default function BuyTokenPage() {
               <p className="font-semibold text-emerald-500">Approve the payment on your phone</p>
               <p className="text-sm text-muted-foreground">
                 We sent a payment request to <span className="font-mono">{momoNumber}</span>.
-                Enter your mobile money PIN on the prompt — {isTaxProvider(selectedProvider) ? "your receipt reference" : "your token"} will appear here the moment payment is confirmed.
+                Enter your mobile money PIN on the prompt — {isTokenlessProvider(selectedProvider) ? "your receipt reference" : "your token"} will appear here the moment payment is confirmed.
               </p>
             </div>
           ) : (
@@ -907,15 +959,21 @@ export default function BuyTokenPage() {
             <p className="text-muted-foreground">
               {selectedProvider?.type === "tv"
                 ? "Your subscription has been renewed"
-                : selectedProvider?.type === "tax" || selectedProvider?.code === "MRA"
+                : isTaxProvider(selectedProvider)
                   ? "Your MRA payment has been processed"
-                  : "Your token has been generated"}
+                  : isPostpaidProvider(selectedProvider)
+                    ? "Your bill payment has been processed"
+                    : "Your token has been generated"}
             </p>
           </div>
           <div className="bg-gradient-to-br from-emerald-500/20 to-blue-500/20 border border-emerald-500/30 rounded-2xl p-6 space-y-4">
             <div className="text-center">
               <p className="text-sm text-muted-foreground mb-2">
-                {isTaxProvider(selectedProvider) ? "Receipt Reference" : selectedProvider?.type === "tv" ? "Confirmation Code" : "Your Token"}
+                {isTokenlessProvider(selectedProvider)
+                  ? "Receipt Reference"
+                  : selectedProvider?.type === "tv"
+                    ? "Confirmation Code"
+                    : "Your Token"}
               </p>
               <p className="font-mono text-xl font-bold text-emerald-400 break-all" data-testid="token-value">{transaction.token || transaction.reference}</p>
             </div>
@@ -930,8 +988,8 @@ export default function BuyTokenPage() {
               <span className="font-mono text-xs">{transaction.reference}</span>
             </div>
           </div>
-          <button onClick={() => { navigator.clipboard.writeText(transaction.token || transaction.reference); toast.success(isTaxProvider(selectedProvider) ? "Reference copied!" : "Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
-            <Copy className="w-4 h-4" /> {isTaxProvider(selectedProvider) ? "Copy Reference" : "Copy Token"}
+          <button onClick={() => { navigator.clipboard.writeText(transaction.token || transaction.reference); toast.success(isTokenlessProvider(selectedProvider) ? "Reference copied!" : "Token copied!"); }} className="w-full py-3 bg-muted rounded-xl font-medium hover:bg-muted/80 transition-all flex items-center justify-center gap-2" data-testid="copy-token-btn">
+            <Copy className="w-4 h-4" /> {isTokenlessProvider(selectedProvider) ? "Copy Reference" : "Copy Token"}
           </button>
           <button onClick={() => navigate("/")} className="text-primary hover:underline">Back to Dashboard</button>
         </div>

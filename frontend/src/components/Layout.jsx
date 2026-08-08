@@ -40,8 +40,8 @@ const Layout = ({ children }) => {
   return (
     <div className="min-h-screen bg-background">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-card border-r border-border/50 flex-col">
-        <div className="p-6 border-b border-border/50">
+      <aside className="hidden md:flex fixed left-0 top-0 bottom-0 w-64 bg-card border-r border-border/50 flex-col overflow-hidden">
+        <div className="p-6 border-b border-border/50 shrink-0">
           <div className="flex items-center gap-3">
             <img src={appIcon} alt="SmartPay Utilities" className="w-10 h-10 rounded-xl shrink-0" />
             <div>
@@ -51,7 +51,7 @@ const Layout = ({ children }) => {
           </div>
         </div>
 
-        <nav className="flex-1 p-4 space-y-1">
+        <nav className="flex-1 min-h-0 overflow-y-auto p-4 space-y-1">
           {navItems.map((item) => (
             <button key={item.path} onClick={() => navigate(item.path)}
               className={`nav-link w-full ${location.pathname === item.path ? "active" : ""}`}
@@ -62,7 +62,7 @@ const Layout = ({ children }) => {
           ))}
         </nav>
 
-        <div className="p-4 border-t border-border/50 space-y-4">
+        <div className="p-4 border-t border-border/50 space-y-4 shrink-0">
           <ContactSupportButtons compact />
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-secondary rounded-full flex items-center justify-center shrink-0">
