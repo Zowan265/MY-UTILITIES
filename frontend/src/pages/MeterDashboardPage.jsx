@@ -131,7 +131,7 @@ export default function MeterDashboardPage() {
           <Gauge className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
           <h3 className="text-lg font-semibold mb-2">No Meters Found</h3>
           <p className="text-muted-foreground mb-4">Start purchasing electricity or water tokens to track your usage</p>
-          <button onClick={() => navigate("/buy")} className="px-6 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-all" data-testid="buy-tokens-btn">
+          <button onClick={() => navigate("/buy")} className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90 transition-all" data-testid="buy-tokens-btn">
             Pay Bill
           </button>
         </div>
@@ -280,7 +280,7 @@ export default function MeterDashboardPage() {
 
             {/* Postpaid Comparison */}
             <div className="space-y-6">
-              <div className="bg-gradient-to-br from-primary/20 to-purple-500/20 border border-primary/30 rounded-xl p-6">
+              <div className="bg-gradient-to-br from-primary/20 to-[#99E1D9]/20 border border-primary/30 rounded-xl p-6">
                 <h3 className="font-semibold mb-4 flex items-center gap-2">
                   <PieChart className="w-5 h-5 text-primary" /> Postpaid vs Prepaid
                 </h3>

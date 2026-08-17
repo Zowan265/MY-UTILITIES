@@ -31,25 +31,26 @@
     },
     "colors": {
       "palette": {
-        "background": "#09090b", 
-        "foreground": "#fafafa",
-        "card": "#18181b", 
-        "card_foreground": "#fafafa",
-        "popover": "#18181b",
-        "popover_foreground": "#fafafa",
-        "primary": "#7c3aed", 
-        "primary_foreground": "#ffffff",
-        "secondary": "#27272a",
-        "secondary_foreground": "#fafafa",
-        "muted": "#27272a",
-        "muted_foreground": "#a1a1aa",
-        "accent": "#27272a",
-        "accent_foreground": "#fafafa",
+        "background": "#F5F9F9", 
+        "foreground": "#0F2E2B",
+        "card": "#FFFFFF", 
+        "card_foreground": "#0F2E2B",
+        "popover": "#FFFFFF",
+        "popover_foreground": "#0F2E2B",
+        "primary": "#226D64", 
+        "primary_foreground": "#FFFFFF",
+        "brand": "#99E1D9",
+        "secondary": "#EDF7F6",
+        "secondary_foreground": "#0F2E2B",
+        "muted": "#EDF7F6",
+        "muted_foreground": "#5B716E",
+        "accent": "#C9EDE9",
+        "accent_foreground": "#0F2E2B",
         "destructive": "#ef4444",
         "destructive_foreground": "#fafafa",
-        "border": "#27272a",
-        "input": "#27272a",
-        "ring": "#7c3aed"
+        "border": "#D5E8E5",
+        "input": "#D5E8E5",
+        "ring": "#99E1D9"
       },
       "utility_colors": {
         "electricity": "#facc15", 
@@ -59,7 +60,7 @@
         "error": "#ef4444"
       },
       "gradients": {
-        "primary_glow": "radial-gradient(circle at center, rgba(124, 58, 237, 0.15) 0%, rgba(9, 9, 11, 0) 70%)",
+        "primary_glow": "radial-gradient(circle at center, rgba(153, 225, 217, 0.18) 0%, rgba(245, 249, 249, 0) 70%)",
         "escom_glow": "radial-gradient(circle at center, rgba(250, 204, 21, 0.1) 0%, rgba(9, 9, 11, 0) 70%)",
         "water_glow": "radial-gradient(circle at center, rgba(6, 182, 212, 0.1) 0%, rgba(9, 9, 11, 0) 70%)"
       }
@@ -78,7 +79,7 @@
     },
     "effects": {
       "glass": "backdrop-blur-xl bg-black/40 border border-white/10",
-      "neon_border": "border border-primary/50 shadow-[0_0_15px_rgba(124,58,237,0.3)]",
+      "neon_border": "border border-primary/50 shadow-[0_0_15px_rgba(153,225,217,0.35)]",
       "shadows": {
         "sm": "shadow-sm",
         "md": "shadow-md",
@@ -109,7 +110,7 @@
       "water_icon": "https://placehold.co/100x100/06b6d4/000000?text=Drop",
       "escom_logo": "https://placehold.co/200x80/000000/ffffff?text=ESCOM",
       "waterboard_logo": "https://placehold.co/200x80/000000/ffffff?text=LWB",
-      "paychangu_logo": "https://placehold.co/200x80/7c3aed/ffffff?text=PayChangu"
+      "paychangu_logo": "https://placehold.co/200x80/99E1D9/0F2E2B?text=PayChangu"
     },
     "icons": "Lucide React (default installed)",
     "logo_instructions": "Replace placeholder logos with official assets from brandfetch.com or client provided files."

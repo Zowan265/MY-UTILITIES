@@ -44,7 +44,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       title: 'Pay Utilities Instantly',
       subtitle:
           'Electricity, water, TV subscriptions and airtime — all in one place. Fast, secure, and always available.',
-      gradient: [Color(0xFF2E7D32), Color(0xFF1B5E20)],
+      gradient: [Color(0xFF226D64), Color(0xFF0F2E2B)],
     ),
     _OnboardingPage(
       icon: Icons.history_rounded,

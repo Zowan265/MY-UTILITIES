@@ -131,7 +131,7 @@ class _SplashScreenState extends State<SplashScreen>
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [Color(0xFF1B5E20), Color(0xFF2E7D32), Color(0xFF388E3C)],
+            colors: [Color(0xFF0F2E2B), Color(0xFF226D64), Color(0xFF99E1D9)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -177,20 +177,23 @@ class _SplashScreenState extends State<SplashScreen>
                             width: 100,
                             height: 100,
                             decoration: BoxDecoration(
-                              color: Colors.white,
                               borderRadius: BorderRadius.circular(28),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withAlpha(60),
+                                  color: const Color(0xFF99E1D9).withAlpha(90),
                                   blurRadius: 30,
                                   offset: const Offset(0, 12),
                                 ),
                               ],
                             ),
-                            child: const Icon(
-                              Icons.bolt_rounded,
-                              color: AppTheme.primary,
-                              size: 56,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(28),
+                              child: Image.asset(
+                                'assets/icon/app_icon.png',
+                                width: 100,
+                                height: 100,
+                                fit: BoxFit.cover,
+                              ),
                             ),
                           ),
                         ),
@@ -243,7 +246,7 @@ class _SplashScreenState extends State<SplashScreen>
                         child: CircularProgressIndicator(
                           strokeWidth: 2.5,
                           valueColor: AlwaysStoppedAnimation<Color>(
-                            Colors.white.withAlpha(178),
+                            const Color(0xFF0F2E2B),
                           ),
                         ),
                       ),
@@ -252,7 +255,7 @@ class _SplashScreenState extends State<SplashScreen>
                         'Loading...',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 12,
-                          color: Colors.white.withAlpha(153),
+                          color: const Color(0xFF0F2E2B).withAlpha(180),
                         ),
                       ),
                     ],

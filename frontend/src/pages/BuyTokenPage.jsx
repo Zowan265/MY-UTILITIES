@@ -486,7 +486,7 @@ export default function BuyTokenPage() {
     if (provider.type === "electricity") return <Zap className="w-6 h-6 text-yellow-500" />;
     if (provider.type === "water") return <Droplets className="w-6 h-6 text-cyan-500" />;
     if (provider.type === "tv") return <Tv className="w-6 h-6 text-blue-500" />;
-    if (provider.type === "tax" || provider.code === "MRA") return <Landmark className="w-6 h-6 text-violet-500" />;
+    if (provider.type === "tax" || provider.code === "MRA") return <Landmark className="w-6 h-6 text-primary" />;
     return <CreditCard className="w-6 h-6 text-gray-500" />;
   };
 
@@ -494,7 +494,7 @@ export default function BuyTokenPage() {
     if (provider.type === "electricity") return "bg-yellow-500/20";
     if (provider.type === "water") return "bg-cyan-500/20";
     if (provider.type === "tv") return "bg-blue-500/20";
-    if (provider.type === "tax" || provider.code === "MRA") return "bg-violet-500/20";
+    if (provider.type === "tax" || provider.code === "MRA") return "bg-primary/20";
     return "bg-gray-500/20";
   };
 
@@ -511,7 +511,7 @@ export default function BuyTokenPage() {
         {copy.progress.map((label, idx) => (
           <React.Fragment key={idx}>
             <div className={`flex items-center gap-2 ${step > idx ? "text-primary" : "text-muted-foreground"}`}>
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${step > idx ? "bg-primary text-white" : step === idx + 1 ? "bg-primary/20 text-primary" : "bg-muted"}`}>
+              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${step > idx ? "bg-primary text-primary-foreground" : step === idx + 1 ? "bg-primary/20 text-primary" : "bg-muted"}`}>
                 {step > idx + 1 ? <Check className="w-4 h-4" /> : idx + 1}
               </div>
               <span className="hidden sm:inline text-sm">{label}</span>
@@ -534,7 +534,7 @@ export default function BuyTokenPage() {
                   {type === "electricity" && <><Zap className="w-4 h-4 text-yellow-500" /> Electricity</>}
                   {type === "water" && <><Droplets className="w-4 h-4 text-cyan-500" /> Water</>}
                   {type === "tv" && <><Tv className="w-4 h-4 text-blue-500" /> TV Subscriptions</>}
-                  {type === "tax" && <><Landmark className="w-4 h-4 text-violet-500" /> Tax & Government</>}
+                  {type === "tax" && <><Landmark className="w-4 h-4 text-primary" /> Tax & Government</>}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {typeProviders.map((provider) => (
@@ -604,7 +604,7 @@ export default function BuyTokenPage() {
                         setFormData((prev) => ({ ...prev, account_type: type, account_number: "", customer_name: null }));
                         setValidationResult(null);
                       }}
-                      className={`p-3 rounded-xl border text-left transition-all ${formData.account_type === type ? "bg-violet-500/10 border-violet-500 text-violet-500" : "bg-card border-border hover:border-violet-500/50"}`}
+                      className={`p-3 rounded-xl border text-left transition-all ${formData.account_type === type ? "bg-primary/10 border-primary text-primary" : "bg-card border-border hover:border-primary/50"}`}
                       data-testid={`account-type-${type.toLowerCase()}`}
                     >
                       <p className="font-medium">{type}</p>
@@ -655,7 +655,7 @@ export default function BuyTokenPage() {
                   step={isTaxProvider(selectedProvider) ? "any" : "100"}
                   className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="amount-input" />
                 {copy.amountHint && (
-                  <p className="text-xs text-violet-600 dark:text-violet-400 mt-2">{copy.amountHint}</p>
+                  <p className="text-xs text-primary mt-2">{copy.amountHint}</p>
                 )}
                 <div className="flex flex-wrap gap-2 mt-2">
                   {(isTaxProvider(selectedProvider) ? [500, 1000, 5000, 10000, 25000] : [1000, 2000, 5000, 10000]).map((amt) => (
@@ -715,7 +715,7 @@ export default function BuyTokenPage() {
                       )}
                     </div>
                   )}
-                  <button type="submit" disabled={validating} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
+                  <button type="submit" disabled={validating} className="w-full py-4 bg-primary text-primary-foreground rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="continue-btn">
                     {validating ? (
                       <><Loader2 className="w-5 h-5 animate-spin" />{copy.validatingBtn}</>
                     ) : isValidated ? (
@@ -838,7 +838,7 @@ export default function BuyTokenPage() {
                 type="button"
                 onClick={() => setPaymentMethod("bank")}
                 disabled={awaitingApproval || awaitingBankTransfer}
-                className={`p-4 rounded-xl border text-left transition-all ${paymentMethod === "bank" ? "bg-violet-500/10 border-violet-500 text-violet-500" : "bg-card border-border hover:border-violet-500/50"}`}
+                className={`p-4 rounded-xl border text-left transition-all ${paymentMethod === "bank" ? "bg-primary/10 border-primary text-primary" : "bg-card border-border hover:border-primary/50"}`}
                 data-testid="method-bank"
               >
                 <div className="flex items-center gap-2 font-medium"><Landmark className="w-5 h-5" /> Bank Transfer</div>
@@ -856,7 +856,7 @@ export default function BuyTokenPage() {
               </button>
             </div>
             {(selectedProvider?.type === "tax" || selectedProvider?.code === "MRA") && paymentMethod !== "bank" && (
-              <p className="text-xs text-violet-600 dark:text-violet-400">MRA tax payments work best via Bank Transfer.</p>
+              <p className="text-xs text-primary">MRA tax payments work best via Bank Transfer.</p>
             )}
             {paymentMethod === "wallet" && !awaitingApproval && (
               <div className="space-y-2">
@@ -892,10 +892,10 @@ export default function BuyTokenPage() {
           </div>
 
           {awaitingBankTransfer && bankDetails ? (
-            <div className="p-6 bg-violet-500/10 border border-violet-500/30 rounded-xl space-y-4" data-testid="awaiting-bank-transfer">
+            <div className="p-6 bg-primary/10 border border-primary/30 rounded-xl space-y-4" data-testid="awaiting-bank-transfer">
               <div className="text-center">
-                <Loader2 className="w-8 h-8 animate-spin text-violet-500 mx-auto mb-3" />
-                <p className="font-semibold text-violet-500">Complete the bank transfer</p>
+                <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-3" />
+                <p className="font-semibold text-primary">Complete the bank transfer</p>
                 <p className="text-sm text-muted-foreground mt-1">
                   Open your bank app and use <strong>Instant Transfer</strong> to send the exact amount below.
                 </p>
@@ -939,7 +939,7 @@ export default function BuyTokenPage() {
           ) : (
             <>
               {submitError && <div className="mb-4"><ErrorBanner error={submitError} /></div>}
-              <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
+              <button onClick={handleConfirmPayment} disabled={processing} className="w-full py-4 bg-primary text-primary-foreground rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2" data-testid="confirm-payment-btn">
                 {processing ? <><Loader2 className="w-5 h-5 animate-spin" />Processing...</> : paymentMethod === "wallet" ? <><Wallet className="w-5 h-5" />Pay from Wallet</> : <><CreditCard className="w-5 h-5" />Pay Now</>}
               </button>
             </>
@@ -1013,7 +1013,7 @@ export default function BuyTokenPage() {
             <button
               onClick={() => { setShowPaymentPin(false); handleConfirmPayment(); }}
               disabled={processing || paymentPin.length < 4}
-              className="w-full py-3 bg-primary text-white rounded-xl font-medium disabled:opacity-50"
+              className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50"
             >
               Confirm Payment
             </button>

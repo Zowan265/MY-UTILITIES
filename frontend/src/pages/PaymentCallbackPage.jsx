@@ -275,7 +275,7 @@ const PaymentCallbackPage = () => {
     <>
       {status === 'checking' && (
         <>
-          <Loader2 className="w-16 h-16 animate-spin text-violet-600 mx-auto" />
+          <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" />
           <h2 className="text-xl font-semibold">Verifying Payment…</h2>
           <p className="text-sm text-zinc-500">Reference: {new URLSearchParams(window.location.search).get('tx_ref') || '—'}</p>
         </>
@@ -316,7 +316,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={() => navigate(user ? '/' : '/login', { replace: true })}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium"
           >
             {user ? 'Go to Dashboard now' : 'Login now'}
           </button>
@@ -338,7 +338,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={() => navigate(user ? '/wallet' : '/login', { replace: true })}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium"
           >
             {user ? 'View Wallet' : 'Login'}
           </button>
@@ -354,7 +354,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={() => navigate(user ? '/buy' : '/login')}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium"
           >
             Try Again
           </button>
@@ -363,7 +363,7 @@ const PaymentCallbackPage = () => {
 
       {status === 'processing' && (
         <>
-          <Loader2 className="w-16 h-16 animate-spin text-violet-600 mx-auto" />
+          <Loader2 className="w-16 h-16 animate-spin text-primary mx-auto" />
           <h2 className="text-2xl font-bold">Issuing Your Token…</h2>
           {transaction?.customer_name && (
             <p className="text-sm text-zinc-600">
@@ -408,7 +408,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={checkPaymentStatus}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium flex items-center justify-center gap-2 mx-auto"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium flex items-center justify-center gap-2 mx-auto"
           >
             <RefreshCw className="w-4 h-4" /> Retry token delivery
           </button>
@@ -444,7 +444,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={() => navigate(user ? '/history' : '/login')}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium"
           >
             View History
           </button>
@@ -468,7 +468,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={() => navigate(user ? '/history' : '/login')}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium"
           >
             View History
           </button>
@@ -487,7 +487,7 @@ const PaymentCallbackPage = () => {
           <button
             type="button"
             onClick={checkPaymentStatus}
-            className="px-6 py-3 bg-violet-600 text-white rounded-xl font-medium"
+            className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-medium"
           >
             Retry
           </button>

@@ -313,7 +313,7 @@ export default function SmartAutomationPage() {
                   <p className="text-xs text-muted-foreground">Change</p>
                 </div>
                 <div className="text-center p-3 bg-muted/30 rounded-lg">
-                  <p className="text-2xl font-bold text-purple-500">{insights.summary.transaction_count || 0}</p>
+                  <p className="text-2xl font-bold text-primary">{insights.summary.transaction_count || 0}</p>
                   <p className="text-xs text-muted-foreground">Transactions</p>
                 </div>
               </div>

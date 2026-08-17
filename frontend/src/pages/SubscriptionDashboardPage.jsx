@@ -209,8 +209,8 @@ export default function SubscriptionDashboardPage() {
 
         <div className="bg-card border border-border/50 rounded-xl p-6">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-purple-500/20 rounded-xl flex items-center justify-center">
-              <Monitor className="w-6 h-6 text-purple-500" />
+            <div className="w-12 h-12 bg-primary/20 rounded-xl flex items-center justify-center">
+              <Monitor className="w-6 h-6 text-primary" />
             </div>
             <div>
               <p className="text-muted-foreground text-sm">DStv</p>
@@ -304,7 +304,7 @@ export default function SubscriptionDashboardPage() {
           {/* Statistics */}
           <div className="bg-card border border-border/50 rounded-xl p-6">
             <h3 className="font-semibold mb-4 flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-purple-500" /> Statistics
+              <BarChart3 className="w-5 h-5 text-primary" /> Statistics
             </h3>
             <div className="space-y-4">
               <div className="flex justify-between items-center py-2 border-b border-border/30">

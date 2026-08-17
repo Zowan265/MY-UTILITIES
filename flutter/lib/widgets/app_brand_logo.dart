@@ -22,7 +22,7 @@ class AppBrandLogo extends StatelessWidget {
           style: TextStyle(
             fontSize: banner ? 22 : 18,
             fontWeight: FontWeight.w800,
-            color: Colors.white,
+            color: AppColors.primaryDeep,
             letterSpacing: 1.4,
             height: 1.1,
           ),
@@ -33,7 +33,7 @@ class AppBrandLogo extends StatelessWidget {
           style: TextStyle(
             fontSize: banner ? 18 : 15,
             fontWeight: FontWeight.w600,
-            color: Colors.white.withValues(alpha: 0.95),
+            color: AppColors.primaryDeep.withValues(alpha: 0.8),
             letterSpacing: 2.2,
             height: 1.1,
           ),
@@ -43,12 +43,12 @@ class AppBrandLogo extends StatelessWidget {
 
     final decoration = BoxDecoration(
       gradient: const LinearGradient(
-        colors: [AppColors.primary, AppColors.secondary],
+        colors: [AppColors.primaryLight, Color(0xFFC9EDE9)],
       ),
       borderRadius: BorderRadius.circular(banner ? 20 : 20),
       boxShadow: [
         BoxShadow(
-          color: AppColors.primary.withAlpha(77),
+          color: AppColors.primaryLight.withAlpha(90),
           blurRadius: 20,
           offset: const Offset(0, 8),
         ),

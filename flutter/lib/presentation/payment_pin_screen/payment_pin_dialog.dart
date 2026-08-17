@@ -163,7 +163,7 @@ class _PinEntrySheetState extends State<_PinEntrySheet>
             height: 56,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF2E7D32), Color(0xFF43A047)],
+                colors: [Color(0xFF226D64), Color(0xFF99E1D9)],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),

@@ -5,13 +5,13 @@ import 'package:google_fonts/google_fonts.dart';
 // Scaffold.backgroundColor = AppTheme.backgroundLight — ALL screens
 
 class AppTheme {
-  // Primary palette (defaults — overridden by ThemeService)
-  static const Color primary = Color(0xFF2E7D32);
-  static const Color primaryDark = Color(0xFF1B5E20);
-  static const Color primaryContainer = Color(0xFFA5D6A7);
+  // Turquoise brand #99E1D9 — deep teal is the readable UI primary
+  static const Color primary = Color(0xFF226D64);
+  static const Color primaryDark = Color(0xFF0F2E2B);
+  static const Color primaryContainer = Color(0xFF99E1D9);
   static const Color secondary = Color(0xFF1565C0);
   static const Color secondaryContainer = Color(0xFFBBDEFB);
-  static const Color accent = Color(0xFF4CAF50);
+  static const Color accent = Color(0xFF99E1D9);
 
   // Semantic colors
   static const Color success = Color(0xFF2D7A4F);
@@ -21,12 +21,12 @@ class AppTheme {
 
   // Light surfaces
   static const Color surfaceLight = Color(0xFFFFFFFF);
-  static const Color backgroundLight = Color(0xFFF5F5F5);
-  static const Color surfaceVariantLight = Color(0xFFF0F4F0);
+  static const Color backgroundLight = Color(0xFFF5F9F9);
+  static const Color surfaceVariantLight = Color(0xFFEDF7F6);
 
   // Dark surfaces
-  static const Color surfaceDark = Color(0xFF1E2420);
-  static const Color backgroundDark = Color(0xFF121812);
+  static const Color surfaceDark = Color(0xFF192423);
+  static const Color backgroundDark = Color(0xFF0E1615);
 
   // Text colors
   static const Color textMuted = Color(0xFF9E9E9E);
@@ -37,11 +37,14 @@ class AppTheme {
       primaryColor.withAlpha(51),
       Colors.white,
     );
+    final onPrimary = primaryColor.computeLuminance() > 0.45
+        ? const Color(0xFF0F2E2B)
+        : Colors.white;
     return ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.light(
         primary: primaryColor,
-        onPrimary: Colors.white,
+        onPrimary: onPrimary,
         primaryContainer: primaryContainer,
         onPrimaryContainer: primaryColor.withAlpha(220),
         secondary: secondary,
@@ -172,7 +175,7 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primaryColor,
-          foregroundColor: Colors.white,
+          foregroundColor: onPrimary,
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
@@ -213,14 +216,16 @@ class AppTheme {
       useMaterial3: true,
       colorScheme: ColorScheme.dark(
         primary: accentColor,
-        onPrimary: Colors.white,
+        onPrimary: accentColor.computeLuminance() > 0.45
+            ? const Color(0xFF0F2E2B)
+            : Colors.white,
         primaryContainer: primaryColor.withAlpha(80),
-        onPrimaryContainer: const Color(0xFFE8F5E9),
+        onPrimaryContainer: const Color(0xFF0F2E2B),
         secondary: const Color(0xFF42A5F5),
         onSecondary: Colors.white,
         surface: surfaceDark,
         onSurface: const Color(0xFFE6E6E6),
-        surfaceContainerHighest: const Color(0xFF2A2E2A),
+        surfaceContainerHighest: const Color(0xFF202C2B),
         error: const Color(0xFFCF6679),
         onError: Colors.white,
         outline: const Color(0xFF6A6A6A),

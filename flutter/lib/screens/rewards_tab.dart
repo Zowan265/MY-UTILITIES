@@ -83,7 +83,7 @@ class _RewardsTabState extends State<RewardsTab> {
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                        colors: [AppTheme.primaryDark, AppTheme.primary, Color(0xFF4CAF50)],
+                        colors: [AppTheme.primaryDark, AppTheme.primary, AppTheme.accent],
                       ),
                       borderRadius: BorderRadius.circular(24),
                     ),

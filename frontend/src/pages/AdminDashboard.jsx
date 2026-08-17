@@ -559,8 +559,8 @@ const AdminDashboard = () => {
 
         <div className="bg-card border border-border/50 rounded-xl p-6">
           <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-purple-500/20 rounded-xl flex items-center justify-center">
-              <Activity className="w-6 h-6 text-purple-500" />
+            <div className="w-12 h-12 bg-primary/20 rounded-xl flex items-center justify-center">
+              <Activity className="w-6 h-6 text-primary" />
             </div>
             <div>
               <p className="text-muted-foreground text-sm">Transactions</p>
@@ -618,7 +618,7 @@ const AdminDashboard = () => {
         <button
           type="button"
           onClick={() => setActiveTab('settlements')}
-          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-violet-600 text-white rounded-xl hover:bg-violet-600/90 text-sm font-medium"
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary text-primary-foreground rounded-xl hover:bg-primary/90 text-sm font-medium"
         >
           <Landmark className="w-4 h-4" />
           {notSettledBankCount} payment(s) awaiting bank settlement — reconcile
@@ -1007,7 +1007,7 @@ const AdminDashboard = () => {
                   href={stuckPayments?.paychangu_dashboard_url || 'https://dashboard.paychangu.com'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-3 py-2 bg-violet-600 text-white rounded-lg text-sm hover:bg-violet-600/90"
+                  className="inline-flex items-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm hover:bg-primary/90"
                 >
                   <ExternalLink className="w-4 h-4" />
                   PayChangu dashboard
@@ -1145,7 +1145,7 @@ const AdminDashboard = () => {
                                 closingRefundedId === tx.id ||
                                 syncingTokenId === tx.id
                               }
-                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-violet-600 text-white text-xs rounded-lg hover:bg-violet-600/90 disabled:opacity-50"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-primary text-primary-foreground text-xs rounded-lg hover:bg-primary/90 disabled:opacity-50"
                             >
                               {retryingId === tx.id ? (
                                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -1201,7 +1201,7 @@ const AdminDashboard = () => {
                 href={settlements?.paychangu_dashboard_url || 'https://dashboard.paychangu.com'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-3 py-2 bg-violet-600 text-white rounded-lg text-sm"
+                className="inline-flex items-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded-lg text-sm"
               >
                 <ExternalLink className="w-4 h-4" /> PayChangu settlements
               </a>

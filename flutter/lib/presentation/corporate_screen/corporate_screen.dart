@@ -256,7 +256,7 @@ class _CorporateScreenState extends State<CorporateScreen>
               value:
                   '${_transactionLogs.where((t) => t.status == 'Completed').length}',
               icon: Icons.check_circle_outline_rounded,
-              color: const Color(0xFF2E7D32),
+              color: const Color(0xFF226D64),
             ),
           ),
         ],
@@ -754,8 +754,8 @@ class _CorporateScreenState extends State<CorporateScreen>
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                const Color(0xFF2E7D32),
-                const Color(0xFF2E7D32).withAlpha(200),
+                const Color(0xFF226D64),
+                const Color(0xFF226D64).withAlpha(200),
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
@@ -904,7 +904,7 @@ class _CorporateScreenState extends State<CorporateScreen>
 
     switch (log.status) {
       case 'Completed':
-        statusColor = const Color(0xFF2E7D32);
+        statusColor = const Color(0xFF226D64);
         statusBg = const Color(0xFFE8F5E9);
         statusIcon = Icons.check_circle_rounded;
         break;
@@ -1040,7 +1040,7 @@ class _CorporateScreenState extends State<CorporateScreen>
     Color statusColor;
     switch (log.status) {
       case 'Completed':
-        statusColor = const Color(0xFF2E7D32);
+        statusColor = const Color(0xFF226D64);
         break;
       case 'Failed':
         statusColor = AppTheme.error;
@@ -1415,7 +1415,7 @@ class _DetailRow extends StatelessWidget {
               fontSize: 13,
               fontWeight: highlight ? FontWeight.w700 : FontWeight.w600,
               color: highlight
-                  ? const Color(0xFF2E7D32)
+                  ? const Color(0xFF226D64)
                   : const Color(0xFF1A1A1A),
             ),
           ),

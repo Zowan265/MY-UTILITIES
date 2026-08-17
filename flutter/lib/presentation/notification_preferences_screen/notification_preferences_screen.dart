@@ -214,8 +214,8 @@ class _NotificationPreferencesScreenState
             _buildDivider(),
             _buildTypeRow(
               icon: Icons.campaign_outlined,
-              iconColor: const Color(0xFF7C3AED),
-              iconBg: const Color(0xFFF5F3FF),
+              iconColor: const Color(0xFF226D64),
+              iconBg: const Color(0xFFEDF7F6),
               label: 'Promotional Offers',
               subtitle: 'Deals, cashback, and special offers',
               value: _promotionalAlerts,

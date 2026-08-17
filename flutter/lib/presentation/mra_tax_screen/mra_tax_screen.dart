@@ -154,7 +154,7 @@ class _MraTaxScreenState extends State<MraTaxScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFF2E7D32).withAlpha(20),
+              color: const Color(0xFF226D64).withAlpha(20),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -162,7 +162,7 @@ class _MraTaxScreenState extends State<MraTaxScreen> {
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: const Color(0xFF2E7D32),
+                color: const Color(0xFF226D64),
               ),
             ),
           ),
@@ -268,7 +268,7 @@ class _MraTaxScreenState extends State<MraTaxScreen> {
         suffixIcon: _isVerified
             ? const Icon(
                 Icons.verified_rounded,
-                color: Color(0xFF2E7D32),
+                color: Color(0xFF226D64),
                 size: 20,
               )
             : null,
@@ -667,12 +667,12 @@ class _MraTaxScreenState extends State<MraTaxScreen> {
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: const Color(0xFF2E7D32).withAlpha(20),
+                color: const Color(0xFF226D64).withAlpha(20),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.check_circle_rounded,
-                color: Color(0xFF2E7D32),
+                color: Color(0xFF226D64),
                 size: 36,
               ),
             ),

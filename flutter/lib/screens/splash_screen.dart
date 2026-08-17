@@ -97,7 +97,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF1B5E20), Color(0xFF2E7D32), Color(0xFF388E3C)],
+              colors: [Color(0xFF0F2E2B), Color(0xFF226D64), Color(0xFF99E1D9)],
             ),
           ),
           child: AnimatedBuilder(

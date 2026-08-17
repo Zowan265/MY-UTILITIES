@@ -41,7 +41,7 @@ const LandingPage = () => {
       title: "More Services",
       description: "Coming soon: MRA tax payments, insurance premiums, and more utility services.",
       providers: ["MRA", "Coming Soon"],
-      color: "bg-purple-100 text-purple-600"
+      color: "bg-[#EDF7F6] text-[#226D64]"
     }
   ];
 
@@ -76,13 +76,13 @@ const LandingPage = () => {
               <a href="/about" className="text-muted-foreground hover:text-foreground transition-colors">About</a>
               <button 
                 onClick={() => navigate('/login')}
-                className="px-4 py-2 border-2 border-primary text-primary rounded-xl font-semibold hover:bg-primary hover:text-white transition-all"
+                className="px-4 py-2 border-2 border-primary text-primary rounded-xl font-semibold hover:bg-primary hover:text-primary-foreground transition-all"
               >
                 Login
               </button>
               <button 
                 onClick={() => navigate('/register')}
-                className="px-4 py-2 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all"
+                className="px-4 py-2 bg-primary text-primary-foreground rounded-xl font-semibold hover:bg-primary/90 transition-all"
               >
                 Get Started
               </button>
@@ -97,7 +97,7 @@ const LandingPage = () => {
               </button>
               <button 
                 onClick={() => navigate('/register')}
-                className="px-3 py-1.5 text-sm bg-primary text-white rounded-lg font-medium"
+                className="px-3 py-1.5 text-sm bg-primary text-primary-foreground rounded-lg font-medium"
               >
                 Sign Up
               </button>
@@ -107,7 +107,7 @@ const LandingPage = () => {
       </nav>
 
       {/* Hero Section */}
-      <section className="pt-24 pb-16 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-purple-50 to-background dark:from-purple-950/20 dark:to-background">
+      <section className="pt-24 pb-16 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-[#EDF7F6] to-background dark:from-[#99E1D9]/10 dark:to-background">
         <div className="max-w-7xl mx-auto">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
             <motion.div 
@@ -126,7 +126,7 @@ const LandingPage = () => {
               <div className="flex flex-wrap gap-4 mb-10">
                 <button 
                   onClick={() => navigate('/register')}
-                  className="px-6 py-3 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all flex items-center gap-2 shadow-lg shadow-primary/30"
+                  className="px-6 py-3 bg-primary text-primary-foreground rounded-xl font-semibold hover:bg-primary/90 transition-all flex items-center gap-2 shadow-lg shadow-primary/30"
                 >
                   <Zap className="w-5 h-5" /> Get Started Free
                 </button>
@@ -249,7 +249,7 @@ const LandingPage = () => {
       </section>
 
       {/* Features Section */}
-      <section id="features" className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-background to-purple-50 dark:to-purple-950/20">
+      <section id="features" className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-background to-[#EDF7F6] dark:to-[#99E1D9]/10">
         <div className="max-w-7xl mx-auto">
           <div className="text-center mb-16">
             <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Why Choose SmartPay Utilities?</h2>
@@ -267,7 +267,7 @@ const LandingPage = () => {
                 viewport={{ once: true }}
                 className="text-center p-6"
               >
-                <div className="w-16 h-16 bg-gradient-to-br from-primary to-purple-400 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-primary/30">
+                <div className="w-16 h-16 bg-gradient-to-br from-[#226D64] to-[#99E1D9] rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg shadow-[#99E1D9]/40">
                   <feature.icon className="w-8 h-8 text-white" />
                 </div>
                 <h3 className="text-lg font-bold mb-2">{feature.title}</h3>
@@ -279,15 +279,15 @@ const LandingPage = () => {
       </section>
 
       {/* CTA Section */}
-      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-r from-primary to-purple-600">
-        <div className="max-w-4xl mx-auto text-center text-white">
+      <section className="py-20 px-4 sm:px-6 lg:px-8 bg-gradient-to-r from-[#226D64] to-[#99E1D9]">
+        <div className="max-w-4xl mx-auto text-center text-[#0F2E2B]">
           <h2 className="text-3xl sm:text-4xl font-extrabold mb-4">Ready to Simplify Your Bills?</h2>
           <p className="text-lg opacity-90 mb-8 max-w-2xl mx-auto">
             Join thousands of Malawians who trust SmartPay Utilities for their everyday payments.
           </p>
           <button 
             onClick={() => navigate('/register')}
-            className="px-8 py-4 bg-white text-primary rounded-xl font-bold text-lg hover:bg-gray-100 transition-all shadow-xl flex items-center gap-2 mx-auto"
+            className="px-8 py-4 bg-[#0F2E2B] text-[#99E1D9] rounded-xl font-bold text-lg hover:bg-[#0F2E2B]/90 transition-all shadow-xl flex items-center gap-2 mx-auto"
           >
             <Users className="w-5 h-5" /> Create Free Account
           </button>

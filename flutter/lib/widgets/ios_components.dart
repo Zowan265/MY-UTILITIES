@@ -348,7 +348,7 @@ class IosPayFab extends StatelessWidget {
             height: 52,
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [Color(0xFF5B21B6), AppColors.primary],
+                colors: [Color(0xFF0F2E2B), Color(0xFF99E1D9)],
               ),
               shape: BoxShape.circle,
               boxShadow: [

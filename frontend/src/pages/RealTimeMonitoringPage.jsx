@@ -427,8 +427,8 @@ export default function RealTimeMonitoringPage() {
         </div>
         <div className="bg-card border border-border/50 rounded-xl p-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-purple-500/10">
-              <Bell className="w-5 h-5 text-purple-500" />
+            <div className="p-2 rounded-lg bg-primary/10">
+              <Bell className="w-5 h-5 text-primary" />
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Active Alerts</p>
@@ -514,7 +514,7 @@ export default function RealTimeMonitoringPage() {
                   <p className="text-xs text-muted-foreground">Daily Average</p>
                 </div>
                 <div className="text-center p-3 bg-muted/30 rounded-lg">
-                  <p className="text-2xl font-bold text-purple-500">{meterHistory?.statistics?.reading_count || 0}</p>
+                  <p className="text-2xl font-bold text-primary">{meterHistory?.statistics?.reading_count || 0}</p>
                   <p className="text-xs text-muted-foreground">Readings</p>
                 </div>
               </div>

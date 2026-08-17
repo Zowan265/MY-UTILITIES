@@ -9,14 +9,14 @@ export function AppBrandLogo({ banner = false, className = '' }) {
   const inner = (
     <div className="text-center leading-tight">
       <div
-        className={`font-extrabold text-white tracking-wide ${
+        className={`font-extrabold text-[#0F2E2B] tracking-wide ${
           banner ? 'text-[22px]' : 'text-lg'
         }`}
       >
         SMARTPAY
       </div>
       <div
-        className={`font-semibold text-white/95 tracking-[0.2em] ${
+        className={`font-semibold text-[#0F2E2B]/80 tracking-[0.2em] ${
           banner ? 'text-lg mt-0.5' : 'text-sm mt-0.5'
         }`}
       >
@@ -28,7 +28,7 @@ export function AppBrandLogo({ banner = false, className = '' }) {
   if (banner) {
     return (
       <div
-        className={`w-full rounded-2xl bg-gradient-to-r from-primary to-purple-500 shadow-lg shadow-primary/30 py-6 px-4 flex items-center justify-center gap-4 ${className}`}
+        className={`w-full rounded-2xl bg-gradient-to-r from-[#99E1D9] to-[#C9EDE9] shadow-lg shadow-[#99E1D9]/40 py-6 px-4 flex items-center justify-center gap-4 ${className}`}
       >
         <img src={appIcon} alt="SmartPay Utilities" className="w-14 h-14 rounded-2xl shrink-0" />
         {inner}

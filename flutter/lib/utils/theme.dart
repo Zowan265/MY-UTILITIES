@@ -3,10 +3,10 @@ import 'package:google_fonts/google_fonts.dart';
 import '../constants/accent_palettes.dart';
 
 class AppColors {
-  // SmartPay green brand — overridden at runtime via Theme.colorScheme.primary.
-  static const Color primary = Color(0xFF2E7D32);
-  static const Color primaryLight = Color(0xFF4CAF50);
-  static const Color primaryDeep = Color(0xFF1B5E20);
+  // SmartPay turquoise brand — #99E1D9 identity, deep teal for UI contrast.
+  static const Color primary = Color(0xFF226D64);
+  static const Color primaryLight = Color(0xFF99E1D9);
+  static const Color primaryDeep = Color(0xFF0F2E2B);
   static const Color secondary = Color(0xFF1565C0);
 
   static const Color electricity = Color(0xFFF59E0B);
@@ -19,21 +19,21 @@ class AppColors {
   static const Color error = Color(0xFFB91C1C);
   static const Color info = Color(0xFF1565C0);
 
-  static const Color backgroundLight = Color(0xFFF5F5F5);
+  static const Color backgroundLight = Color(0xFFF5F9F9);
   static const Color surfaceLight = Color(0xFFFFFFFF);
   static const Color cardLight = Color(0xFFFFFFFF);
-  static const Color textPrimaryLight = Color(0xFF0B1220);
-  static const Color textSecondaryLight = Color(0xFF5B6472);
-  static const Color borderLight = Color(0xFFE7EAF0);
-  static const Color inputLight = Color(0xFFF1F4F9);
+  static const Color textPrimaryLight = Color(0xFF0F2E2B);
+  static const Color textSecondaryLight = Color(0xFF5B716E);
+  static const Color borderLight = Color(0xFFD5E8E5);
+  static const Color inputLight = Color(0xFFEDF7F6);
 
-  static const Color backgroundDark = Color(0xFF0A0E15);
-  static const Color surfaceDark = Color(0xFF131A24);
-  static const Color cardDark = Color(0xFF131A24);
-  static const Color textPrimaryDark = Color(0xFFF1F5F9);
-  static const Color textSecondaryDark = Color(0xFF95A3B4);
-  static const Color borderDark = Color(0xFF22303C);
-  static const Color inputDark = Color(0xFF0F1720);
+  static const Color backgroundDark = Color(0xFF0E1615);
+  static const Color surfaceDark = Color(0xFF192423);
+  static const Color cardDark = Color(0xFF192423);
+  static const Color textPrimaryDark = Color(0xFFEDF7F6);
+  static const Color textSecondaryDark = Color(0xFF95B4B0);
+  static const Color borderDark = Color(0xFF2A3C3A);
+  static const Color inputDark = Color(0xFF13201F);
 }
 
 class AppRadius {
@@ -159,6 +159,8 @@ class AppTheme {
   static ThemeData _buildTheme(Brightness brightness, AccentPalette accent) {
     final isDark = brightness == Brightness.dark;
     final primary = isDark ? accent.light : accent.main;
+    final onPrimary =
+        primary.computeLuminance() > 0.45 ? const Color(0xFF0F2E2B) : Colors.white;
     final bg = isDark ? AppColors.backgroundDark : AppColors.backgroundLight;
     final surface = isDark ? AppColors.surfaceDark : AppColors.surfaceLight;
     final card = isDark ? AppColors.cardDark : AppColors.cardLight;
@@ -179,7 +181,7 @@ class AppTheme {
       colorScheme: ColorScheme(
         brightness: brightness,
         primary: primary,
-        onPrimary: Colors.white,
+        onPrimary: onPrimary,
         secondary: accent.deep,
         onSecondary: Colors.white,
         surface: surface,
@@ -213,7 +215,7 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primary,
-          foregroundColor: Colors.white,
+          foregroundColor: onPrimary,
           elevation: 0,
           minimumSize: const Size.fromHeight(52),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),

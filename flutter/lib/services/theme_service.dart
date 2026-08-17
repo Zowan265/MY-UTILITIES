@@ -66,7 +66,7 @@ class ThemeService extends ChangeNotifier {
         return const Color(0xFFD97706);
       case AppColorScheme.green:
       default:
-        return const Color(0xFF2E7D32);
+        return const Color(0xFF226D64);
     }
   }
 
@@ -80,7 +80,7 @@ class ThemeService extends ChangeNotifier {
         return const Color(0xFF92400E);
       case AppColorScheme.green:
       default:
-        return const Color(0xFF1B5E20);
+        return const Color(0xFF0F2E2B);
     }
   }
 
@@ -94,7 +94,7 @@ class ThemeService extends ChangeNotifier {
         return const Color(0xFFF59E0B);
       case AppColorScheme.green:
       default:
-        return const Color(0xFF4CAF50);
+        return const Color(0xFF99E1D9);
     }
   }
 
@@ -108,7 +108,7 @@ class ThemeService extends ChangeNotifier {
         return 'Amber Gold';
       case AppColorScheme.green:
       default:
-        return 'Forest Green';
+        return 'Turquoise';
     }
   }
 

@@ -238,7 +238,7 @@ export default function WalletPage() {
 
       {/* Action buttons */}
       <div className="grid grid-cols-2 gap-3">
-        <button onClick={() => setShowTopUp(true)} className="flex items-center justify-center gap-2 py-3 bg-primary text-white rounded-xl font-medium hover:bg-primary/90" data-testid="wallet-topup-btn">
+        <button onClick={() => setShowTopUp(true)} className="flex items-center justify-center gap-2 py-3 bg-primary text-primary-foreground rounded-xl font-medium hover:bg-primary/90" data-testid="wallet-topup-btn">
           <Plus className="w-5 h-5" /> Top Up
         </button>
         <button onClick={() => setShowTransfer(true)} className="flex items-center justify-center gap-2 py-3 border border-border rounded-xl font-medium hover:bg-muted" data-testid="wallet-send-btn">
@@ -260,7 +260,7 @@ export default function WalletPage() {
           <p className="text-xs text-muted-foreground mt-1">{autoPayRules.filter(r => r.is_active).length} active rules</p>
         </button>
         <button onClick={() => navigate("/qr")} className="p-4 bg-card border border-border/50 rounded-xl text-left hover:border-primary/50 transition-all">
-          <div className="flex items-center gap-2 font-medium text-sm"><QrCode className="w-4 h-4 text-violet-500" /> QR Pay</div>
+          <div className="flex items-center gap-2 font-medium text-sm"><QrCode className="w-4 h-4 text-primary" /> QR Pay</div>
           <p className="text-xs text-muted-foreground mt-1">Scan or generate codes</p>
         </button>
       </div>
@@ -368,7 +368,7 @@ export default function WalletPage() {
                   Total charge: MWK {(parseFloat(topUpAmount) * (1 + feePercent / 100)).toLocaleString()} (includes {feePercent}% fee)
                 </p>
               )}
-              <button type="submit" disabled={topUpProcessing} className="w-full py-3 bg-primary text-white rounded-xl font-medium disabled:opacity-50 flex items-center justify-center gap-2">
+              <button type="submit" disabled={topUpProcessing} className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50 flex items-center justify-center gap-2">
                 {topUpProcessing ? <><Loader2 className="w-4 h-4 animate-spin" /> Starting…</> : "Continue to PayChangu"}
               </button>
             </form>
@@ -391,7 +391,7 @@ export default function WalletPage() {
                 className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl" data-testid="transfer-amount-input" />
               <input type="text" value={transferForm.note} onChange={(e) => setTransferForm(p => ({ ...p, note: e.target.value }))} placeholder="Note (optional)"
                 className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl" />
-              <button type="submit" disabled={transferProcessing} className="w-full py-3 bg-primary text-white rounded-xl font-medium disabled:opacity-50 flex items-center justify-center gap-2">
+              <button type="submit" disabled={transferProcessing} className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50 flex items-center justify-center gap-2">
                 {transferProcessing ? <><Loader2 className="w-4 h-4 animate-spin" /> Sending…</> : "Send"}
               </button>
             </form>
@@ -422,7 +422,7 @@ export default function WalletPage() {
                 <input type="number" value={autoTopUpForm.amount} onChange={(e) => setAutoTopUpForm(p => ({ ...p, amount: parseFloat(e.target.value) || 0 }))}
                   className="w-full mt-1 px-4 py-3 bg-input/50 border border-border rounded-xl" />
               </div>
-              <button onClick={handleSaveAutoTopUp} disabled={autoTopUpSaving} className="w-full py-3 bg-primary text-white rounded-xl font-medium disabled:opacity-50">
+              <button onClick={handleSaveAutoTopUp} disabled={autoTopUpSaving} className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50">
                 {autoTopUpSaving ? "Saving…" : "Save Settings"}
               </button>
             </div>
@@ -445,7 +445,7 @@ export default function WalletPage() {
                 placeholder="New payment PIN (4–6 digits)" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl text-center tracking-widest" />
               <input type="password" inputMode="numeric" maxLength={6} value={txnPinForm.confirmPin} onChange={(e) => setTxnPinForm(p => ({ ...p, confirmPin: e.target.value.replace(/\D/g, "") }))}
                 placeholder="Confirm payment PIN" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl text-center tracking-widest" />
-              <button type="submit" disabled={txnPinSaving} className="w-full py-3 bg-primary text-white rounded-xl font-medium disabled:opacity-50">
+              <button type="submit" disabled={txnPinSaving} className="w-full py-3 bg-primary text-primary-foreground rounded-xl font-medium disabled:opacity-50">
                 {txnPinSaving ? "Saving…" : "Save Payment PIN"}
               </button>
             </form>
