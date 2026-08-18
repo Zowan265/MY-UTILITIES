@@ -3,7 +3,7 @@ export const IMAGES = {
   heroHome:
     'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1920&q=80',
   heroPower:
-    'https://images.unsplash.com/photo-1473341307958-e899fb10a6b6?auto=format&fit=crop&w=1600&q=80',
+    'https://images.pexels.com/photos/414837/pexels-photo-414837.jpeg?auto=compress&cs=tinysrgb&w=1600',
   electrician:
     'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?auto=format&fit=crop&w=1200&q=80',
   phonePay:

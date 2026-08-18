@@ -145,7 +145,7 @@ const LandingPage = () => {
               transition={{ delay: index * 0.08 }}
               className="group text-left bg-card rounded-2xl overflow-hidden border border-border shadow-xl hover:-translate-y-1 hover:shadow-2xl transition-all cursor-pointer"
             >
-              <div className="relative h-32 overflow-hidden">
+              <div className="relative h-32 overflow-hidden bg-gradient-to-br from-[#226D64] to-[#99E1D9]">
                 <img src={service.photo} alt="" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
                 <div className={`absolute top-3 left-3 w-10 h-10 rounded-xl bg-gradient-to-br ${service.accent} flex items-center justify-center text-white shadow-lg`}>
