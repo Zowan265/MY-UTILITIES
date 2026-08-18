@@ -52,7 +52,10 @@ const HistoryPage = () => {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      <h1 className="text-2xl font-bold">Transaction History</h1>
+      <div>
+        <h1 className="text-2xl font-bold">Your bill history</h1>
+        <p className="text-muted-foreground text-sm">Every electricity, water, and TV payment in one place.</p>
+      </div>
       {transactions.length > 0 ? (
         <div className="space-y-3">
           {transactions.map((tx) => <TransactionItem key={tx.id} transaction={tx} />)}
@@ -60,7 +63,7 @@ const HistoryPage = () => {
       ) : (
         <div className="text-center py-12">
           <History className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
-          <p className="text-muted-foreground">No transactions yet</p>
+          <p className="text-muted-foreground">No bills paid yet — your first one is a tap away.</p>
         </div>
       )}
     </motion.div>

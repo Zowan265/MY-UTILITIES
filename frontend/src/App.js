@@ -36,6 +36,12 @@ import {
   SmartAutomationPage,
   WalletPage,
   SetupPinPage,
+  AboutPage,
+  ServicesPage,
+  HelpPage,
+  ContactPage,
+  PrivacyPage,
+  TermsPage,
 } from "./pages";
 
 const ProtectedRoute = ({ children }) => {
@@ -106,6 +112,12 @@ function App() {
               <SessionTimeoutManager />
               <Routes>
                 <Route path="/welcome" element={<LandingPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/services" element={<ServicesPage />} />
+                <Route path="/help" element={<HelpPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
                 <Route path="/forgot-pin" element={<ForgotPINPage />} />

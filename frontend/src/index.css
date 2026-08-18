@@ -224,6 +224,31 @@
   box-shadow: 0 0 0 1px hsl(var(--primary));
 }
 
+/* Marketing / landing */
+.marketing-hero-overlay {
+  background: linear-gradient(
+    105deg,
+    rgba(15, 46, 43, 0.92) 0%,
+    rgba(34, 109, 100, 0.62) 48%,
+    rgba(15, 46, 43, 0.28) 100%
+  );
+}
+
+.marketing-kenburns {
+  animation: kenburns 22s ease-in-out infinite alternate;
+}
+
+@keyframes kenburns {
+  from { transform: scale(1.05) translate3d(0, 0, 0); }
+  to { transform: scale(1.14) translate3d(-2%, -1%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-kenburns {
+    animation: none;
+  }
+}
+
 /* Debug wrapper */
 [data-debug-wrapper="true"] {
   display: contents !important;

@@ -225,7 +225,7 @@ export default function SmartAutomationPage() {
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6" data-testid="smart-dashboard">
       <div>
-        <h1 className="text-2xl font-bold">Smart Utility Assistant</h1>
+        <h1 className="text-2xl font-bold">Let SmartPay handle the boring bits</h1>
         <p className="text-muted-foreground">Automation, insights, and fraud protection</p>
       </div>
 

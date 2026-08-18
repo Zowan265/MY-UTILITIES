@@ -27,7 +27,7 @@ const Layout = ({ children }) => {
     { path: "/smart", icon: Sparkles, label: "Smart" },
     { path: "/subscriptions", icon: Tv, label: "Subscriptions" },
     { path: "/monitoring", icon: Activity, label: "Monitoring" },
-    { path: "/organization", icon: Users, label: "Corporate" },
+    { path: "/organization", icon: Users, label: "Family & teams" },
     { path: "/history", icon: History, label: "History" },
     { path: "/accounts", icon: Bookmark, label: "Saved Meters" },
     { path: "/profile", icon: User, label: "Profile" },
@@ -45,8 +45,8 @@ const Layout = ({ children }) => {
           <div className="flex items-center gap-3">
             <img src={appIcon} alt="SmartPay Utilities" className="w-10 h-10 rounded-xl shrink-0" />
             <div>
-              <h1 className="font-bold text-foreground">SmartPay Utilities</h1>
-              <p className="text-xs text-muted-foreground">Token Manager</p>
+              <h1 className="font-bold text-foreground">SmartPay</h1>
+              <p className="text-xs text-muted-foreground">Your home bills</p>
             </div>
           </div>
         </div>

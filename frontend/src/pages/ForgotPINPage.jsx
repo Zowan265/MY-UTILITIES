@@ -11,6 +11,8 @@ import { useAuth } from '../contexts/AuthContext';
 import CountdownTimer from '../components/CountdownTimer';
 import { API_URL, ALLOW_DEV_OTP, OTP_TIMEOUT_SECONDS } from '../config';
 import { applyOtpPaste, handleOtpPasteEvent } from '../lib/otpUtils';
+import AuthSplitShell from '../components/marketing/AuthSplitShell';
+import { IMAGES } from '../lib/marketingImages';
 
 const ForgotPINPage = () => {
   const [step, setStep] = useState(1);
@@ -117,16 +119,19 @@ const ForgotPINPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="absolute inset-0 gradient-primary opacity-30" />
-      
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
+    <AuthSplitShell
+      image={IMAGES.kitchen}
+      kicker="We've got you"
+      headline="Misplaced your PIN? Let's get you back to paying bills."
+      caption="A short code to your email, a new PIN, and you're home again."
+    >
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full">
         <div className="text-center mb-8">
-          <div className="w-20 h-20 bg-orange-500/20 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-lg">
-            <Shield className="w-10 h-10 text-orange-500" />
+          <div className="w-16 h-16 bg-primary/15 rounded-2xl flex items-center justify-center mx-auto mb-4">
+            <Shield className="w-8 h-8 text-primary" />
           </div>
-          <h1 className="text-3xl font-bold text-foreground">Reset PIN</h1>
-          <p className="text-muted-foreground mt-2">We'll help you recover your account</p>
+          <h1 className="text-3xl font-bold text-foreground">Reset your PIN</h1>
+          <p className="text-muted-foreground mt-2">We'll help you back into your home account</p>
         </div>
 
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl">
@@ -224,7 +229,7 @@ const ForgotPINPage = () => {
           )}
         </div>
       </motion.div>
-    </div>
+    </AuthSplitShell>
   );
 };
 

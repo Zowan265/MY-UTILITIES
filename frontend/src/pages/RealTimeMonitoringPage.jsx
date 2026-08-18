@@ -341,7 +341,7 @@ export default function RealTimeMonitoringPage() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6" data-testid="monitoring-dashboard">
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Real-Time Monitoring</h1>
+          <h1 className="text-2xl font-bold">How much power you're using</h1>
           <p className="text-muted-foreground">Choose a meter to track usage, balance, and alerts</p>
         </div>
         <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 text-xs font-medium">

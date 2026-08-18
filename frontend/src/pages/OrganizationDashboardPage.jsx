@@ -147,8 +147,8 @@ export default function OrganizationDashboardPage() {
       {/* Header */}
       <div className="flex justify-between items-center">
         <div>
-          <h1 className="text-2xl font-bold">Organization Payments</h1>
-          <p className="text-muted-foreground">Manage corporate utility payments via cheque</p>
+          <h1 className="text-2xl font-bold">Pay for the whole household</h1>
+          <p className="text-muted-foreground">Pay several meters together — for family, rentals, or a small shop.</p>
         </div>
         {organizations.length === 0 && (
           <button onClick={() => setShowRegister(true)} className="flex items-center gap-2 px-4 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all" data-testid="register-org-btn">

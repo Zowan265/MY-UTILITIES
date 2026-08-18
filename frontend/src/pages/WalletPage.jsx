@@ -204,8 +204,8 @@ export default function WalletPage() {
     <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 max-w-3xl">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold">SmartPay Wallet</h1>
-          <p className="text-muted-foreground text-sm">Pay bills, auto-pay, and QR payments from your balance</p>
+          <h1 className="text-2xl font-bold">Your pocket wallet</h1>
+          <p className="text-muted-foreground text-sm">Top up, send to family, and pay household bills from one balance</p>
         </div>
         <button onClick={fetchData} className="p-2 hover:bg-muted rounded-lg" aria-label="Refresh">
           <RefreshCw className="w-5 h-5" />

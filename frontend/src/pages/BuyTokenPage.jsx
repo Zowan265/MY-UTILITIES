@@ -506,6 +506,10 @@ export default function BuyTokenPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl mx-auto" data-testid="buy-token-page">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold">Pay a household bill</h1>
+        <p className="text-muted-foreground text-sm">Pick a service, confirm your meter, and you're done in about 30 seconds.</p>
+      </div>
       {/* Progress */}
       <div className="flex items-center gap-2 mb-8">
         {copy.progress.map((label, idx) => (

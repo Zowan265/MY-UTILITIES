@@ -92,6 +92,10 @@ export default function InsightsPage() {
 
   return (
     <div className="max-w-2xl mx-auto p-4 space-y-6" data-testid="insights-page">
+      <div>
+        <h1 className="text-2xl font-bold">Where the household money went</h1>
+        <p className="text-sm text-muted-foreground">A friendly look at electricity, water, and TV this month.</p>
+      </div>
       {/* Summary Cards */}
       <div className="grid grid-cols-2 gap-4">
         <motion.div

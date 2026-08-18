@@ -6,6 +6,8 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { User, Shield, ChevronRight, Plus, Loader2 } from 'lucide-react';
 import { AppBrandLogo } from '../components/AppBrandLogo';
+import AuthSplitShell from '../components/marketing/AuthSplitShell';
+import { IMAGES } from '../lib/marketingImages';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
@@ -66,19 +68,21 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="absolute inset-0 gradient-primary opacity-30" />
-      
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
-        {/* Logo */}
-        <div className="text-center mb-8">
+    <AuthSplitShell
+      image={IMAGES.livingRoom}
+      kicker="Welcome back"
+      headline="Your home is one PIN away from staying on."
+      caption="Pay electricity, water, and TV without leaving the sofa."
+    >
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full">
+        <div className="text-center mb-8 lg:hidden">
           <AppBrandLogo banner className="mb-4" />
-          <p className="text-muted-foreground mt-4">Pay bills, buy tokens, manage subscriptions</p>
         </div>
+        <p className="text-muted-foreground mb-6 text-center lg:text-left">Sign in to pay a bill in seconds.</p>
 
         {/* Login Card */}
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="login-card">
-          <h2 className="text-xl font-semibold mb-6 text-center">Welcome Back</h2>
+          <h2 className="text-xl font-semibold mb-6">Welcome back</h2>
           
           <form onSubmit={handleLogin} className="space-y-5">
             {/* Email/Phone Input */}
@@ -149,7 +153,7 @@ const LoginPage = () => {
           Secure payments powered by PayChangu
         </p>
       </motion.div>
-    </div>
+    </AuthSplitShell>
   );
 };
 

@@ -10,6 +10,8 @@ import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { API_URL } from '../config';
 import { AppBrandLogo } from '../components/AppBrandLogo';
+import AuthSplitShell from '../components/marketing/AuthSplitShell';
+import { IMAGES } from '../lib/marketingImages';
 
 export default function SetupPinPage() {
   const [pin, setPin] = useState('');
@@ -65,12 +67,15 @@ export default function SetupPinPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="absolute inset-0 gradient-primary opacity-30" />
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
-        <div className="text-center mb-8">
+    <AuthSplitShell
+      image={IMAGES.heroHome}
+      kicker="Almost there"
+      headline="Set a PIN so only you can pay the household bills."
+      caption="Four to six digits. Same teal, same peace of mind."
+    >
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full">
+        <div className="text-center mb-8 lg:hidden">
           <AppBrandLogo banner className="mb-4" />
-          <p className="text-muted-foreground mt-4">One more step to secure your account</p>
         </div>
 
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl">
@@ -123,6 +128,6 @@ export default function SetupPinPage() {
           </form>
         </div>
       </motion.div>
-    </div>
+    </AuthSplitShell>
   );
 }

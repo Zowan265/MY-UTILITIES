@@ -6,6 +6,8 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { User, Mail, Shield, ChevronRight, ArrowLeft, Loader2, RefreshCw } from 'lucide-react';
 import { AppBrandLogo } from '../components/AppBrandLogo';
+import AuthSplitShell from '../components/marketing/AuthSplitShell';
+import { IMAGES } from '../lib/marketingImages';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
@@ -168,14 +170,17 @@ const RegisterPage = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
-      <div className="absolute inset-0 gradient-primary opacity-30" />
-      
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full max-w-md relative z-10">
-        <div className="text-center mb-8">
-          <AppBrandLogo banner className="mb-4" />
-          <h1 className="text-3xl font-bold text-foreground mt-4">Create Account</h1>
-          <p className="text-muted-foreground mt-2">Join SMARTPAY UTILITIES today</p>
+    <AuthSplitShell
+      image={IMAGES.phonePay}
+      kicker="Join free"
+      headline="Create an account. Pay your first bill before the kettle boils."
+      caption="Households across Malawi use SmartPay to keep lights, water, and TV going."
+    >
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="w-full">
+        <div className="text-center mb-6 lg:text-left">
+          <div className="lg:hidden"><AppBrandLogo banner className="mb-4" /></div>
+          <h1 className="text-3xl font-bold text-foreground">Create your home account</h1>
+          <p className="text-muted-foreground mt-2">No queues. No paperwork. Just bills that get paid.</p>
         </div>
 
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="register-card">
@@ -291,7 +296,7 @@ const RegisterPage = () => {
           )}
         </div>
       </motion.div>
-    </div>
+    </AuthSplitShell>
   );
 };
 

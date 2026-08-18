@@ -126,12 +126,12 @@ export default function SubscriptionDashboardPage() {
     return (
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
         <h1 className="text-2xl font-bold flex items-center gap-2">
-          <Tv className="w-6 h-6 text-blue-500" /> TV Subscriptions
+          <Tv className="w-6 h-6 text-blue-500" /> Keep the shows on
         </h1>
         <div className="text-center py-16 bg-card border border-border/50 rounded-2xl">
           <Tv className="w-16 h-16 mx-auto mb-4 text-muted-foreground/50" />
           <h3 className="text-lg font-semibold mb-2">No Subscriptions Found</h3>
-          <p className="text-muted-foreground mb-4">Start purchasing DStv or GOtv subscriptions to track them here</p>
+          <p className="text-muted-foreground mb-4">Add DStv or GOtv so we can nudge you before the screen goes dark.</p>
           <button onClick={() => navigate("/buy?provider=DSTV")} className="px-6 py-3 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition-all" data-testid="buy-dstv-btn">
             Buy DStv Package
           </button>
@@ -145,9 +145,9 @@ export default function SubscriptionDashboardPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Tv className="w-6 h-6 text-blue-500" /> TV Subscriptions
+            <Tv className="w-6 h-6 text-blue-500" /> Keep the shows on
           </h1>
-          <p className="text-muted-foreground">Monitor your DStv and GOtv subscriptions</p>
+          <p className="text-muted-foreground">Never miss kickoff — we'll remind you before packages expire.</p>
         </div>
       </div>
 

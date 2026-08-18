@@ -23,3 +23,9 @@ export { default as OrganizationDashboardPage } from './OrganizationDashboardPag
 export { default as SmartAutomationPage } from './SmartAutomationPage';
 export { default as WalletPage } from './WalletPage';
 export { default as SetupPinPage } from './SetupPinPage';
+export { default as AboutPage } from './AboutPage';
+export { default as ServicesPage } from './ServicesPage';
+export { default as HelpPage } from './HelpPage';
+export { default as ContactPage } from './ContactPage';
+export { default as PrivacyPage } from './PrivacyPage';
+export { default as TermsPage } from './TermsPage';
