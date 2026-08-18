@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api_service.dart';
 
 class SessionTimeoutService {
   static final SessionTimeoutService _instance =
@@ -8,9 +9,8 @@ class SessionTimeoutService {
   static SessionTimeoutService get instance => _instance;
   SessionTimeoutService._internal();
 
-  static const _timeoutMinutesKey = 'session_timeout_minutes';
   static const _lastActivityKey = 'session_last_activity_ms';
-  static const int defaultTimeoutMinutes = 5;
+  static const int defaultTimeoutMinutes = 20;
 
   Timer? _timer;
   int _timeoutMinutes = defaultTimeoutMinutes;
@@ -23,20 +23,16 @@ class SessionTimeoutService {
 
   Future<void> initialize() async {
     if (_initialized) return;
-    final prefs = await SharedPreferences.getInstance();
-    _timeoutMinutes =
-        prefs.getInt(_timeoutMinutesKey) ?? defaultTimeoutMinutes;
-    _initialized = true;
-  }
-
-  Future<void> setTimeoutMinutes(int minutes) async {
-    await initialize();
-    _timeoutMinutes = minutes;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_timeoutMinutesKey, minutes);
-    if (_isActive) {
-      await _resetTimer();
+    try {
+      final limits = await ApiService.getPlatformLimits();
+      final minutes = limits['session_inactivity_timeout_minutes'];
+      if (minutes is num && minutes > 0) {
+        _timeoutMinutes = minutes.toInt();
+      }
+    } catch (_) {
+      _timeoutMinutes = defaultTimeoutMinutes;
     }
+    _initialized = true;
   }
 
   /// Starts the in-memory timer and checks persisted inactivity on startup.

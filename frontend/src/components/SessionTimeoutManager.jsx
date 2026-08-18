@@ -2,8 +2,10 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "../contexts/AuthContext";
+import { API_URL } from "../config";
 import {
   isSessionExpired,
+  loadSessionTimeoutConfig,
   recordActivity,
 } from "../lib/sessionTimeout";
 
@@ -22,6 +24,9 @@ export default function SessionTimeoutManager() {
   useEffect(() => {
     if (!user) return undefined;
 
+    let cancelled = false;
+    let intervalId;
+
     const expireSession = () => {
       logout();
       toast.info(
@@ -36,20 +41,12 @@ export default function SessionTimeoutManager() {
       }
     };
 
-    checkExpired();
-
-    const intervalId = window.setInterval(checkExpired, CHECK_INTERVAL_MS);
-
     const onActivity = () => {
       const now = Date.now();
       if (now - lastRecordRef.current < ACTIVITY_THROTTLE_MS) return;
       lastRecordRef.current = now;
       recordActivity();
     };
-
-    ACTIVITY_EVENTS.forEach((eventName) => {
-      window.addEventListener(eventName, onActivity, { passive: true });
-    });
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
@@ -59,10 +56,21 @@ export default function SessionTimeoutManager() {
       checkExpired();
     };
 
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    loadSessionTimeoutConfig(API_URL).then(() => {
+      if (cancelled) return;
+
+      checkExpired();
+      intervalId = window.setInterval(checkExpired, CHECK_INTERVAL_MS);
+
+      ACTIVITY_EVENTS.forEach((eventName) => {
+        window.addEventListener(eventName, onActivity, { passive: true });
+      });
+      document.addEventListener("visibilitychange", onVisibilityChange);
+    });
 
     return () => {
-      window.clearInterval(intervalId);
+      cancelled = true;
+      if (intervalId) window.clearInterval(intervalId);
       ACTIVITY_EVENTS.forEach((eventName) => {
         window.removeEventListener(eventName, onActivity);
       });

@@ -7,11 +7,13 @@ from fastapi import HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 
-from .config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_HOURS
+from .config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRATION_HOURS, SESSION_INACTIVITY_TIMEOUT_MINUTES
 from .database import db
 from .user_crypto import decrypt_user_for_api
 
 security = HTTPBearer(auto_error=False)
+
+_SESSION_EXPIRED_DETAIL = "Session expired due to inactivity. Please sign in again."
 
 
 def generate_otp() -> str:
@@ -36,6 +38,41 @@ def create_jwt_token(user_id: str, phone: str, is_admin: bool = False) -> str:
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 
+def _parse_activity_timestamp(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def assert_session_active(user: dict) -> None:
+    """Reject authenticated requests that exceed the inactivity window."""
+    last_activity = _parse_activity_timestamp(user.get("last_activity_at") or "")
+    if last_activity is None:
+        return
+
+    inactive_for = datetime.now(timezone.utc) - last_activity
+    if inactive_for > timedelta(minutes=SESSION_INACTIVITY_TIMEOUT_MINUTES):
+        raise HTTPException(status_code=401, detail=_SESSION_EXPIRED_DETAIL)
+
+
+async def record_user_session_start(user_id: str) -> None:
+    """Mark a fresh login/OAuth session as active."""
+    now = datetime.now(timezone.utc).isoformat()
+    await db.users.update_one({"id": user_id}, {"$set": {"last_activity_at": now}})
+
+
+async def touch_user_activity(user_id: str) -> None:
+    """Refresh server-side inactivity tracking for an authenticated request."""
+    now = datetime.now(timezone.utc).isoformat()
+    await db.users.update_one({"id": user_id}, {"$set": {"last_activity_at": now}})
+
+
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Get current authenticated user from JWT token"""
     if not credentials:
@@ -48,6 +85,8 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         user = await db.users.find_one({"id": user_id}, {"_id": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        assert_session_active(user)
+        await touch_user_activity(user_id)
         return decrypt_user_for_api(user)
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")

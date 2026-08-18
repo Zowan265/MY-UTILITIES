@@ -14,7 +14,7 @@ from models.schemas import (
 )
 from utils.account_deletion import delete_user_account, get_wallet_balance
 from utils.database import db
-from utils.auth import get_current_user, create_jwt_token, generate_otp
+from utils.auth import get_current_user, create_jwt_token, generate_otp, record_user_session_start
 from utils.config import OTP_TIMEOUT_MINUTES, ALLOW_DEV_OTP, BUSINESS_EMAIL, FRONTEND_URL
 from utils.pin import hash_pin, verify_pin, needs_rehash
 from utils.rate_limit import (
@@ -57,8 +57,9 @@ _OTP_EMAIL_FAILED = (
 _DUMMY_PIN_HASH = hash_pin("000000")
 
 
-def _build_token_response(user: dict) -> TokenResponse:
+async def _build_token_response(user: dict) -> TokenResponse:
     """Build API token response from a stored user document."""
+    await record_user_session_start(user["id"])
     api_user = user_api_payload(user)
     user_plain = decrypt_user_for_api(user)
     return TokenResponse(
@@ -133,7 +134,7 @@ async def login(request: LoginRequest, http_request: Request):
         )
         user = await db.users.find_one({"id": user["id"]}, {"_id": 0})
 
-    return _build_token_response(user)
+    return await _build_token_response(user)
 
 
 @router.get("/oauth/status")
@@ -153,7 +154,7 @@ async def oauth_google(request: OAuthGoogleRequest, http_request: Request):
         email=payload.get("email"),
         full_name=payload.get("name") or payload.get("email", "").split("@")[0],
     )
-    return _build_token_response(user)
+    return await _build_token_response(user)
 
 
 @router.post("/register")
@@ -352,7 +353,7 @@ async def verify_registration(request: OTPVerify, http_request: Request):
     if existing:
         await db.otp_codes.delete_one({"identifier": identifier})
         logger.info("Registration verify: existing account for %s — issuing login token", identifier)
-        return _build_token_response(existing)
+        return await _build_token_response(existing)
 
     pin_hash = hash_pin(user_data["pin"])
 
@@ -370,7 +371,7 @@ async def verify_registration(request: OTPVerify, http_request: Request):
     await db.users.insert_one(user)
     await db.otp_codes.delete_one({"identifier": identifier})
 
-    return _build_token_response(user)
+    return await _build_token_response(user)
 
 
 @router.post("/forgot-pin")
@@ -463,7 +464,7 @@ async def reset_pin(request: ResetPINRequest, http_request: Request):
     await db.otp_codes.delete_one({"identifier": identifier})
     
     user = await db.users.find_one({"id": otp_record["user_id"]}, {"_id": 0})
-    return _build_token_response(user)
+    return await _build_token_response(user)
 
 
 @router.post("/set-pin")

@@ -467,22 +467,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildSecuritySection() {
-    final timeoutMinutes = SessionTimeoutService.instance.timeoutMinutes;
     return _buildSection(
       title: 'Security',
       items: [
-        _MenuItem(
-          icon: Icons.timer_outlined,
-          label: 'Session Timeout',
-          trailing: Text(
-            '${timeoutMinutes}m',
-            style: GoogleFonts.plusJakartaSans(
-              fontSize: 12,
-              color: AppTheme.textMuted,
-            ),
-          ),
-          onTap: () => _showSessionTimeoutDialog(),
-        ),
         _MenuItem(
           icon: Icons.tour_outlined,
           label: 'View Onboarding Tutorial',
@@ -585,7 +572,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _showColorSchemeDialog() {
     final ts = ThemeService.instance;
     final schemes = {
-      AppColorScheme.green: ('Forest Green', const Color(0xFF2E7D32)),
+      AppColorScheme.green: ('Turquoise', const Color(0xFF99E1D9)),
       AppColorScheme.blue: ('Ocean Blue', const Color(0xFF1565C0)),
       AppColorScheme.purple: ('Royal Purple', const Color(0xFF6D28D9)),
       AppColorScheme.orange: ('Amber Gold', const Color(0xFFD97706)),
@@ -624,55 +611,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               },
             );
           }).toList(),
-        ),
-      ),
-    );
-  }
-
-  void _showSessionTimeoutDialog() {
-    final options = [1, 2, 5, 10, 15, 30];
-    final current = SessionTimeoutService.instance.timeoutMinutes;
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Session Timeout',
-          style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Auto-logout after inactivity:',
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 13,
-                color: AppTheme.textMuted,
-              ),
-            ),
-            const SizedBox(height: 8),
-            ...options.map(
-              (min) => ListTile(
-                dense: true,
-                title: Text(
-                  '$min minute${min > 1 ? 's' : ''}',
-                  style: GoogleFonts.plusJakartaSans(fontSize: 14),
-                ),
-                trailing: current == min
-                    ? Icon(
-                        Icons.check_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                      )
-                    : null,
-                onTap: () async {
-                  await SessionTimeoutService.instance.setTimeoutMinutes(min);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  setState(() {});
-                },
-              ),
-            ),
-          ],
         ),
       ),
     );

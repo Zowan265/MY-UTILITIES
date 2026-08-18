@@ -12,6 +12,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 
+from utils.config import SESSION_INACTIVITY_TIMEOUT_MINUTES
 from utils.database import db
 
 # Platform-wide limits (MWK)
@@ -37,6 +38,7 @@ def platform_limits() -> dict:
         "default_max_single_transaction": DEFAULT_MAX_SINGLE,
         "default_max_daily_transaction": DEFAULT_MAX_DAILY,
         "default_max_daily_transactions": DEFAULT_MAX_DAILY_TRANSACTIONS,
+        "session_inactivity_timeout_minutes": SESSION_INACTIVITY_TIMEOUT_MINUTES,
     }
 
 

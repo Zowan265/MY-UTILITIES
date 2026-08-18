@@ -90,6 +90,11 @@ REQUIRE_INTEGRATIONS = os.environ.get('REQUIRE_INTEGRATIONS', 'false').lower() =
 OTP_TIMEOUT_MINUTES = int(os.environ.get('OTP_TIMEOUT_MINUTES', '10'))
 # Full payment window: our platform → PayChangu checkout → return.
 PAYMENT_TIMEOUT_MINUTES = max(int(os.environ.get('PAYMENT_TIMEOUT_MINUTES', '10')), 10)
+# Inactivity auto-logout — enforced server-side and exposed to clients via /api/limits.
+SESSION_INACTIVITY_TIMEOUT_MINUTES = max(
+    int(os.environ.get('SESSION_INACTIVITY_TIMEOUT_MINUTES', '20')),
+    1,
+)
 
 # PayChangu Config
 PAYCHANGU_SECRET_KEY = os.environ.get('PAYCHANGU_SECRET_KEY', '').strip() or None

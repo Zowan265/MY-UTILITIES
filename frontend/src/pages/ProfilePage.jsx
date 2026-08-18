@@ -3,17 +3,13 @@
  */
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { User, Shield, Settings, Bell, Sun, Moon, MapPin, LogOut, Loader2, LifeBuoy, Clock } from 'lucide-react';
+import { User, Shield, Settings, Bell, Sun, Moon, MapPin, LogOut, Loader2, LifeBuoy } from 'lucide-react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { API_URL } from '../config';
 import ContactSupportButtons from '../components/ContactSupportButtons';
-import {
-  getTimeoutMinutes,
-  setTimeoutMinutes,
-} from '../lib/sessionTimeout';
 
 const ProfilePage = () => {
   const { user, updateUser, logout } = useAuth();
@@ -33,8 +29,6 @@ const ProfilePage = () => {
     biometricEnabled: localStorage.getItem("biometric_enabled") === "true"
   });
   const [biometricSupported, setBiometricSupported] = useState(false);
-  const [sessionTimeoutMinutes, setSessionTimeoutMinutes] = useState(getTimeoutMinutes());
-  const [showSessionTimeoutOptions, setShowSessionTimeoutOptions] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -167,15 +161,6 @@ const ProfilePage = () => {
     }
   };
 
-  const handleSessionTimeoutChange = (minutes) => {
-    setTimeoutMinutes(minutes);
-    setSessionTimeoutMinutes(minutes);
-    setShowSessionTimeoutOptions(false);
-    toast.success(`Session timeout set to ${minutes} minute${minutes > 1 ? "s" : ""}`);
-  };
-
-  const sessionTimeoutOptions = [1, 2, 5, 10, 15, 30];
-
   const languages = [
     { code: "en", name: "English", flag: "🇬🇧" },
     { code: "ny", name: "Chichewa", flag: "🇲🇼" },
@@ -184,7 +169,10 @@ const ProfilePage = () => {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-lg mx-auto space-y-6">
-      <h1 className="text-2xl font-bold">Profile</h1>
+      <div>
+        <h1 className="text-2xl font-bold">Your profile</h1>
+        <p className="text-sm text-muted-foreground">How we greet you, and how you like the app to feel.</p>
+      </div>
 
       {/* User Info Card */}
       <div className="bg-card border border-border/50 rounded-2xl p-6">
@@ -216,7 +204,7 @@ const ProfilePage = () => {
               placeholder="0994123079" className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" />
             <p className="text-xs text-muted-foreground mt-1">Add your phone to log in with phone + PIN (SMS not required until Twilio is live).</p>
           </div>
-          <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-white rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
+          <button type="submit" disabled={loading} className="w-full py-4 bg-primary text-primary-foreground rounded-xl font-semibold hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center justify-center gap-2">
             {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "Update Profile"}
           </button>
         </form>
@@ -246,51 +234,6 @@ const ProfilePage = () => {
                 {pinLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save New PIN"}
               </button>
             </motion.form>
-          )}
-
-          <div className="flex items-center justify-between py-3 border-b border-border/30">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-violet-500/20 rounded-lg flex items-center justify-center">
-                <Clock className="w-5 h-5 text-violet-500" />
-              </div>
-              <div>
-                <p className="font-medium">Session Timeout</p>
-                <p className="text-sm text-muted-foreground">
-                  Auto-logout after {sessionTimeoutMinutes}m inactivity
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setShowSessionTimeoutOptions((open) => !open)}
-              className="px-4 py-2 bg-primary/10 text-primary rounded-lg text-sm font-medium hover:bg-primary/20 transition-all"
-              data-testid="session-timeout-btn"
-            >
-              {showSessionTimeoutOptions ? "Close" : `${sessionTimeoutMinutes}m`}
-            </button>
-          </div>
-
-          {showSessionTimeoutOptions && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              className="grid grid-cols-3 gap-2 pb-2"
-            >
-              {sessionTimeoutOptions.map((minutes) => (
-                <button
-                  key={minutes}
-                  type="button"
-                  onClick={() => handleSessionTimeoutChange(minutes)}
-                  className={`py-2 rounded-lg text-sm font-medium border transition-all ${
-                    sessionTimeoutMinutes === minutes
-                      ? "bg-primary/10 border-primary text-primary"
-                      : "border-border hover:border-primary/50"
-                  }`}
-                  data-testid={`session-timeout-${minutes}`}
-                >
-                  {minutes}m
-                </button>
-              ))}
-            </motion.div>
           )}
 
           <div className="flex items-center justify-between py-3 border-b border-border/30">

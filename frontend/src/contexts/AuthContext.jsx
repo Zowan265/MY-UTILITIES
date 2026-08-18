@@ -5,6 +5,7 @@ import {
   bootstrapActivityIfMissing,
   clearLastActivity,
   isSessionExpired,
+  loadSessionTimeoutConfig,
   recordActivity,
 } from '../lib/sessionTimeout';
 
@@ -23,35 +24,60 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("auth_token");
-    const savedUser = localStorage.getItem("user");
-    if (token && savedUser) {
-      if (isSessionExpired()) {
-        localStorage.removeItem("auth_token");
-        localStorage.removeItem("user");
-        clearLastActivity();
-        setLoading(false);
-        return;
+    let cancelled = false;
+
+    const bootstrapSession = async () => {
+      await loadSessionTimeoutConfig(API_URL);
+
+      const token = localStorage.getItem("auth_token");
+      const savedUser = localStorage.getItem("user");
+      if (token && savedUser) {
+        if (isSessionExpired()) {
+          localStorage.removeItem("auth_token");
+          localStorage.removeItem("user");
+          clearLastActivity();
+          if (!cancelled) setLoading(false);
+          return;
+        }
+
+        bootstrapActivityIfMissing();
+
+        try {
+          if (!cancelled) setUser(JSON.parse(savedUser));
+        } catch {
+          localStorage.removeItem("user");
+        }
+        axios
+          .get(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+          .then((response) => {
+            if (cancelled) return;
+            localStorage.setItem("user", JSON.stringify(response.data));
+            setUser(response.data);
+          })
+          .catch((error) => {
+            if (cancelled) return;
+            const detail = error.response?.data?.detail;
+            if (
+              error.response?.status === 401 &&
+              typeof detail === "string" &&
+              detail.toLowerCase().includes("inactivity")
+            ) {
+              localStorage.removeItem("auth_token");
+              localStorage.removeItem("user");
+              clearLastActivity();
+              setUser(null);
+            }
+          });
       }
 
-      bootstrapActivityIfMissing();
+      if (!cancelled) setLoading(false);
+    };
 
-      try {
-        setUser(JSON.parse(savedUser));
-      } catch {
-        localStorage.removeItem("user");
-      }
-      axios
-        .get(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
-        .then((response) => {
-          localStorage.setItem("user", JSON.stringify(response.data));
-          setUser(response.data);
-        })
-        .catch(() => {
-          // Keep cached user on transient errors; logout only if token is invalid.
-        });
-    }
-    setLoading(false);
+    bootstrapSession();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = (token, userData) => {

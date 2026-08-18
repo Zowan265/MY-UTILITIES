@@ -14,7 +14,6 @@ import '../models/models.dart' show User;
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
 import '../services/notification_service.dart';
-import '../services/session_timeout_service.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../utils/admin_navigation.dart';
@@ -36,23 +35,12 @@ class _ProfileTabState extends State<ProfileTab> {
   bool _biometricEnabled = false;
   String _biometricLabel = 'Biometrics';
   bool _pushNotificationsEnabled = true;
-  int _sessionTimeoutMinutes = SessionTimeoutService.defaultTimeoutMinutes;
 
   @override
   void initState() {
     super.initState();
     _loadBiometricSettings();
     _loadNotificationSettings();
-    _loadSessionTimeout();
-  }
-
-  Future<void> _loadSessionTimeout() async {
-    await SessionTimeoutService.instance.initialize();
-    if (mounted) {
-      setState(() {
-        _sessionTimeoutMinutes = SessionTimeoutService.instance.timeoutMinutes;
-      });
-    }
   }
 
   Future<void> _loadBiometricSettings() async {
@@ -262,13 +250,6 @@ class _ProfileTabState extends State<ProfileTab> {
                 title: 'Change PIN',
                 subtitle: 'Update your security PIN',
                 onTap: () => _showChangePinDialog(),
-              ),
-              FintechSettingsTile(
-                icon: Icons.timer_outlined,
-                iconColor: AppColors.info,
-                title: 'Session Timeout',
-                subtitle: 'Auto-logout after ${_sessionTimeoutMinutes}m inactivity',
-                onTap: () => _showSessionTimeoutDialog(),
               ),
               FintechSettingsTile(
                 icon: Icons.help_outline,
@@ -688,40 +669,6 @@ class _ProfileTabState extends State<ProfileTab> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showSessionTimeoutDialog() {
-    const options = [1, 2, 5, 10, 15, 30];
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Session Timeout'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Auto-logout after inactivity:'),
-            const SizedBox(height: 8),
-            ...options.map(
-              (min) => ListTile(
-                dense: true,
-                title: Text('$min minute${min > 1 ? 's' : ''}'),
-                trailing: _sessionTimeoutMinutes == min
-                    ? Icon(Icons.check_rounded, color: AppColors.primary)
-                    : null,
-                onTap: () async {
-                  await SessionTimeoutService.instance.setTimeoutMinutes(min);
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (mounted) {
-                    setState(() => _sessionTimeoutMinutes = min);
-                  }
-                },
-              ),
             ),
           ],
         ),

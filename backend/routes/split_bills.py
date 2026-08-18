@@ -14,6 +14,7 @@ from services.paychangu_service import fulfill_utility_purchase
 
 router = APIRouter(prefix="/split-bills", tags=["Split Bills"])
 
+from utils.auth import assert_session_active, touch_user_activity
 from utils.config import JWT_SECRET, JWT_ALGORITHM
 security = HTTPBearer(auto_error=False)
 
@@ -45,6 +46,8 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
         user = await db.users.find_one({"id": user_id}, {"_id": 0})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
+        assert_session_active(user)
+        await touch_user_activity(user_id)
         return user
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid token")
