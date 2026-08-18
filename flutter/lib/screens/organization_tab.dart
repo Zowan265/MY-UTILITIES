@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/models.dart';
 import '../services/api_service.dart';
 import '../utils/app_error.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
+import 'buy_token_screen.dart';
 
 class OrganizationTab extends StatefulWidget {
   const OrganizationTab({super.key});
@@ -17,6 +20,10 @@ class _OrganizationTabState extends State<OrganizationTab> {
   List<Map<String, dynamic>> _organizations = [];
   Map<String, dynamic>? _selectedOrg;
   Map<String, dynamic>? _orgDetails;
+  List<SavedAccount> _accounts = [];
+  List<Provider> _providers = [];
+  List<dynamic> _groups = [];
+  List<Map<String, dynamic>> _pendingSplits = [];
   bool _loading = true;
   AppError? _error;
   final List<Map<String, dynamic>> _selectedMetersForPayment = [];
@@ -24,25 +31,42 @@ class _OrganizationTabState extends State<OrganizationTab> {
   @override
   void initState() {
     super.initState();
-    _loadOrganizations();
+    _loadHub();
   }
 
-  Future<void> _loadOrganizations() async {
+  Future<void> _loadHub() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final orgs = await ApiService.getMyOrganizations();
+      final results = await Future.wait([
+        ApiService.getSavedAccounts(),
+        ApiService.getProviders(),
+        ApiService.getPaymentGroups(),
+        ApiService.getPendingSplitBills(),
+      ]);
+      List<Map<String, dynamic>> orgs = [];
+      try {
+        orgs = List<Map<String, dynamic>>.from(await ApiService.getMyOrganizations());
+      } catch (_) {
+        orgs = [];
+      }
       if (!mounted) return;
       setState(() {
-        _organizations = List<Map<String, dynamic>>.from(orgs);
+        _accounts = results[0] as List<SavedAccount>;
+        _providers = results[1] as List<Provider>;
+        _groups = results[2] as List<dynamic>;
+        _pendingSplits = List<Map<String, dynamic>>.from(results[3] as List);
+        _organizations = orgs;
         _loading = false;
-        if (_organizations.isNotEmpty) {
-          _selectedOrg = _organizations[0];
-          _loadOrgDetails(_selectedOrg!['id']);
+        if (orgs.isNotEmpty) {
+          _selectedOrg = orgs[0];
         }
       });
+      if (orgs.isNotEmpty) {
+        _loadOrgDetails(orgs[0]['id']);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -52,6 +76,8 @@ class _OrganizationTabState extends State<OrganizationTab> {
     }
   }
 
+  Future<void> _loadOrganizations() => _loadHub();
+
   Future<void> _loadOrgDetails(String orgId) async {
     try {
       final details = await ApiService.getOrganizationDetails(orgId);
@@ -60,7 +86,9 @@ class _OrganizationTabState extends State<OrganizationTab> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = e is ApiException ? e.error : AppError.fromException(e));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e is ApiException ? e.error.message : 'Could not load organisation details')),
+        );
       }
     }
   }
@@ -79,20 +107,80 @@ class _OrganizationTabState extends State<OrganizationTab> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Corporate Payments'),
-        actions: [
-          if (_organizations.isEmpty)
-            IconButton(
-              icon: const Icon(Icons.add),
-              onPressed: () => _showRegisterDialog(),
-            ),
-        ],
+        title: const Text('Family & teams'),
       ),
       body: _error != null
-          ? AppErrorView(error: _error!, onRetry: _loadOrganizations)
-          : _organizations.isEmpty
-          ? _buildEmptyState(isDark)
-          : _buildOrganizationContent(isDark),
+          ? AppErrorView(error: _error!, onRetry: _loadHub)
+          : RefreshIndicator(
+              onRefresh: _loadHub,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    'Pay Mum’s meter, split with roommates, or cover the whole house — no company needed.',
+                    style: TextStyle(
+                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (_pendingSplits.isNotEmpty) ...[
+                    const FintechSectionLabel(title: 'Your share due'),
+                    const SizedBox(height: 12),
+                    ..._pendingSplits.map(_buildPendingSplitCard),
+                    const SizedBox(height: 24),
+                  ],
+                  Row(
+                    children: [
+                      const Expanded(child: FintechSectionLabel(title: 'People & meters you pay for')),
+                      TextButton.icon(
+                        onPressed: _providers.isEmpty ? null : _showAddFamilyMeterDialog,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildHouseholdMeters(isDark),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      const Expanded(child: FintechSectionLabel(title: 'Household groups')),
+                      TextButton.icon(
+                        onPressed: _showCreateGroupDialog,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Start'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildHouseholdGroups(isDark),
+                  const SizedBox(height: 24),
+                  const FintechSectionLabel(title: 'Business / organisation'),
+                  const SizedBox(height: 12),
+                  if (_organizations.isEmpty)
+                    FintechCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Optional cheque bulk pay for a shop or company.',
+                            style: TextStyle(
+                              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: _showRegisterDialog,
+                            child: const Text('Register organisation'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    _buildOrganizationContent(isDark),
+                ],
+              ),
+            ),
       floatingActionButton: _selectedMetersForPayment.isNotEmpty
           ? FloatingActionButton.extended(
               onPressed: () => _showChequeRequestDialog(),
@@ -104,31 +192,172 @@ class _OrganizationTabState extends State<OrganizationTab> {
     );
   }
 
-  Widget _buildEmptyState(bool isDark) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: FintechEmptyState(
-          icon: Icons.business_outlined,
-          title: 'No Organization Registered',
-          subtitle:
-              'Register your organization to enable cheque payments for bulk utility purchases.',
-          action: ElevatedButton.icon(
-            onPressed: () => _showRegisterDialog(),
-            icon: const Icon(Icons.add),
-            label: const Text('Register Organization'),
-          ),
+  Widget _buildPendingSplitCard(Map<String, dynamic> bill) {
+    final remaining = (bill['my_remaining'] as num?)?.toDouble() ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: FintechCard(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(bill['group_name']?.toString() ?? 'Split bill', style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(
+                    '${bill['provider_code'] ?? ''} · remaining MWK ${NumberFormat('#,###').format(remaining)}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            ElevatedButton(
+              onPressed: remaining <= 0 ? null : () => _contributePending(bill),
+              child: const Text('Pay share'),
+            ),
+          ],
         ),
       ),
     );
   }
 
+  Widget _buildHouseholdMeters(bool isDark) {
+    if (_accounts.isEmpty) {
+      return FintechEmptyState(
+        icon: Icons.home_outlined,
+        title: 'No household meters yet',
+        subtitle: 'Save Mum’s ESCOM or a rental meter and pay it in one tap.',
+        action: ElevatedButton.icon(
+          onPressed: _providers.isEmpty ? null : _showAddFamilyMeterDialog,
+          icon: const Icon(Icons.add),
+          label: const Text('Add a family meter'),
+        ),
+      );
+    }
+    return Column(
+      children: _accounts.map((account) {
+        Provider? provider;
+        try {
+          provider = _providers.firstWhere((p) => p.code == account.providerCode);
+        } catch (_) {
+          provider = null;
+        }
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FintechCard(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(account.nickname ?? 'Unnamed meter', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text(
+                        '${account.providerCode} · ${account.accountNumber}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: () => _payForAccount(account, provider),
+                  child: const Text('Pay now'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  Widget _buildHouseholdGroups(bool isDark) {
+    if (_groups.isEmpty) {
+      return const FintechEmptyState(
+        icon: Icons.groups_outlined,
+        title: 'Split bills with family or roommates',
+        subtitle: 'Create a group, add people by phone, then split a meter when the bill is due.',
+      );
+    }
+    return Column(
+      children: _groups.map<Widget>((raw) {
+        final group = Map<String, dynamic>.from(raw as Map);
+        final members = List.from(group['members'] ?? []);
+        final meters = List.from(group['meters'] ?? []);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: FintechCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(group['name']?.toString() ?? 'Group', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                Text(
+                  '${group['group_type'] ?? 'household'} · ${members.length} people · ${group['split_method'] ?? 'equal'} split',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                  ),
+                ),
+                if (meters.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: meters.map<Widget>((m) {
+                      final meter = Map<String, dynamic>.from(m as Map);
+                      return Chip(
+                        label: Text('${meter['name'] ?? ''} · ${meter['meter_number'] ?? ''}'),
+                        visualDensity: VisualDensity.compact,
+                      );
+                    }).toList(),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(onPressed: () => _showAddMemberDialog(group), child: const Text('Add person')),
+                    TextButton(onPressed: () => _showAddGroupMeterDialog(group), child: const Text('Add meter')),
+                    TextButton(onPressed: () => _showCreateSplitDialog(group), child: const Text('Split a bill')),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      }).toList(),
+    );
+  }
+
+  void _payForAccount(SavedAccount account, Provider? provider) {
+    final p = provider ??
+        Provider(code: account.providerCode, name: account.providerCode, type: 'electricity');
+    AppNavigation.push(
+      context,
+      BuyTokenScreen(provider: p, prefilledAccount: account.accountNumber),
+    );
+  }
+
+  Future<void> _contributePending(Map<String, dynamic> bill) async {
+    final amount = (bill['my_remaining'] as num?)?.toDouble() ?? 0;
+    if (amount <= 0) return;
+    final result = await ApiService.contributeToSplitBill(bill['bill_id'].toString(), amount);
+    if (!mounted) return;
+    if (result['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your share is paid from wallet')));
+      _loadHub();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(result['error']?.toString() ?? 'Top up your wallet first')),
+      );
+    }
+  }
+
   Widget _buildOrganizationContent(bool isDark) {
-    return RefreshIndicator(
-      onRefresh: _loadOrganizations,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Organization Selector
@@ -168,8 +397,6 @@ class _OrganizationTabState extends State<OrganizationTab> {
               ],
             ],
           ],
-        ),
-      ),
     );
   }
 
@@ -435,6 +662,302 @@ class _OrganizationTabState extends State<OrganizationTab> {
         _selectedMetersForPayment.add({...meter, 'payment_amount': 0.0});
       }
     });
+  }
+
+  void _showAddFamilyMeterDialog() {
+    String? selectedCode = _providers.isNotEmpty ? _providers.first.code : null;
+    final accountCtrl = TextEditingController();
+    final nicknameCtrl = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: StatefulBuilder(
+            builder: (context, setModalState) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Add a family meter', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedCode,
+                    decoration: const InputDecoration(labelText: 'Provider'),
+                    items: _providers
+                        .map((p) => DropdownMenuItem(value: p.code, child: Text(p.name)))
+                        .toList(),
+                    onChanged: (v) => setModalState(() => selectedCode = v),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: accountCtrl,
+                    decoration: const InputDecoration(labelText: 'Meter / account number'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nicknameCtrl,
+                    decoration: const InputDecoration(labelText: 'Nickname (e.g. Mum’s house)'),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton(
+                    onPressed: () async {
+                      final code = selectedCode;
+                      final number = accountCtrl.text.trim();
+                      if (code == null || number.isEmpty) return;
+                      Navigator.pop(ctx);
+                      final res = await ApiService.createSavedAccount(
+                        providerCode: code,
+                        accountNumber: number,
+                        nickname: nicknameCtrl.text.trim().isEmpty ? number : nicknameCtrl.text.trim(),
+                      );
+                      if (!mounted) return;
+                      if (res['success'] == true || res['id'] != null) {
+                        messenger.showSnackBar(const SnackBar(content: Text('Meter saved')));
+                        _loadHub();
+                      } else {
+                        messenger.showSnackBar(SnackBar(content: Text(res['error']?.toString() ?? 'Failed to save meter')));
+                      }
+                    },
+                    child: const Text('Save meter'),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  void _showCreateGroupDialog() {
+    final nameCtrl = TextEditingController();
+    var groupType = 'household';
+    var splitMethod = 'equal';
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Start a household group'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Group name')),
+              DropdownButtonFormField<String>(
+                initialValue: groupType,
+                items: const [
+                  DropdownMenuItem(value: 'household', child: Text('Household')),
+                  DropdownMenuItem(value: 'roommates', child: Text('Roommates')),
+                  DropdownMenuItem(value: 'community', child: Text('Community')),
+                ],
+                onChanged: (v) => setDialogState(() => groupType = v ?? 'household'),
+              ),
+              DropdownButtonFormField<String>(
+                initialValue: splitMethod,
+                items: const [
+                  DropdownMenuItem(value: 'equal', child: Text('Split equally')),
+                  DropdownMenuItem(value: 'percentage', child: Text('By percentage')),
+                ],
+                onChanged: (v) => setDialogState(() => splitMethod = v ?? 'equal'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                Navigator.pop(ctx);
+                final result = await ApiService.createPaymentGroup(name: name, groupType: groupType, splitMethod: splitMethod);
+                if (!mounted) return;
+                if (result['success'] == true || result['group'] != null) {
+                  messenger.showSnackBar(const SnackBar(content: Text('Household group created')));
+                  _loadHub();
+                } else {
+                  messenger.showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
+                }
+              },
+              child: const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddMemberDialog(Map<String, dynamic> group) {
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Add person to ${group['name'] ?? 'group'}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name')),
+            TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Phone')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              final name = nameCtrl.text.trim();
+              final phone = phoneCtrl.text.trim();
+              if (name.isEmpty || phone.isEmpty) return;
+              Navigator.pop(ctx);
+              final result = await ApiService.addGroupMember(groupId: group['id'].toString(), name: name, phone: phone);
+              if (!mounted) return;
+              if (result['success'] == true || result['member'] != null) {
+                messenger.showSnackBar(const SnackBar(content: Text('Person added')));
+                _loadHub();
+              } else {
+                messenger.showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
+              }
+            },
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddGroupMeterDialog(Map<String, dynamic> group) {
+    final nameCtrl = TextEditingController();
+    final meterCtrl = TextEditingController();
+    var providerCode = 'ESCOM';
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Add meter to group'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name (e.g. House electricity)')),
+              TextField(controller: meterCtrl, decoration: const InputDecoration(labelText: 'Meter number')),
+              DropdownButtonFormField<String>(
+                initialValue: providerCode,
+                items: const [
+                  DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM')),
+                  DropdownMenuItem(value: 'LWB', child: Text('Lilongwe Water Board')),
+                  DropdownMenuItem(value: 'BWB', child: Text('Blantyre Water Board')),
+                ],
+                onChanged: (v) => setDialogState(() => providerCode = v ?? 'ESCOM'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final name = nameCtrl.text.trim();
+                final meter = meterCtrl.text.trim();
+                if (name.isEmpty || meter.isEmpty) return;
+                Navigator.pop(ctx);
+                final result = await ApiService.addGroupMeter(
+                  groupId: group['id'].toString(),
+                  meterNumber: meter,
+                  providerCode: providerCode,
+                  name: name,
+                );
+                if (!mounted) return;
+                if (result['success'] == true || result['meter'] != null) {
+                  messenger.showSnackBar(const SnackBar(content: Text('Meter added')));
+                  _loadHub();
+                } else {
+                  messenger.showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
+                }
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showCreateSplitDialog(Map<String, dynamic> group) {
+    final meters = List.from(group['meters'] ?? []);
+    if (meters.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add a meter to this group first')));
+      return;
+    }
+    final amountCtrl = TextEditingController();
+    var selected = '${meters.first['meter_number']}|${meters.first['provider_code']}';
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Split a bill'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selected,
+                items: meters.map<DropdownMenuItem<String>>((m) {
+                  final meter = Map<String, dynamic>.from(m as Map);
+                  return DropdownMenuItem(
+                    value: '${meter['meter_number']}|${meter['provider_code']}',
+                    child: Text('${meter['name'] ?? ''} · ${meter['meter_number'] ?? ''}'),
+                  );
+                }).toList(),
+                onChanged: (v) => setDialogState(() => selected = v ?? selected),
+              ),
+              TextField(
+                controller: amountCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Total amount (MWK)'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                final amount = double.tryParse(amountCtrl.text.trim());
+                if (amount == null || amount <= 0) return;
+                final parts = selected.split('|');
+                Navigator.pop(ctx);
+                final result = await ApiService.createGroupContribution(
+                  groupId: group['id'].toString(),
+                  meterNumber: parts[0],
+                  providerCode: parts.length > 1 ? parts[1] : 'ESCOM',
+                  totalAmount: amount,
+                );
+                if (!mounted) return;
+                if (result['success'] == true || result['contribution'] != null) {
+                  messenger.showSnackBar(const SnackBar(content: Text('Split created')));
+                  _loadHub();
+                } else {
+                  messenger.showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
+                }
+              },
+              child: const Text('Create split'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showRegisterDialog() {

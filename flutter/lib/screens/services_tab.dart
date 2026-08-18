@@ -134,7 +134,7 @@ class _ServicesTabState extends State<ServicesTab> {
       {'label': 'Insights', 'icon': Icons.insights, 'color': AppColors.tv, 'screen': 'insights'},
       {'label': 'TV Subs', 'icon': Icons.tv, 'color': AppColors.tv, 'screen': 'subscriptions'},
       {'label': 'Monitoring', 'icon': Icons.monitor_heart_outlined, 'color': AppColors.error, 'screen': 'monitoring'},
-      {'label': 'Corporate', 'icon': Icons.business, 'color': AppColors.tax, 'screen': 'organization'},
+      {'label': 'Family', 'icon': Icons.groups, 'color': AppColors.tax, 'screen': 'organization'},
     ];
 
     return Column(

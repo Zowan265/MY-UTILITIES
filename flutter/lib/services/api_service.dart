@@ -2549,6 +2549,75 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> addGroupMeter({
+    required String groupId,
+    required String meterNumber,
+    required String providerCode,
+    required String name,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {
+        'success': true,
+        'meter': {
+          'meter_number': meterNumber,
+          'provider_code': providerCode,
+          'name': name,
+        },
+      };
+    }
+    try {
+      final uri = Uri.parse('$baseUrl/groups/$groupId/meters').replace(
+        queryParameters: {
+          'meter_number': meterNumber,
+          'provider_code': providerCode,
+          'name': name,
+        },
+      );
+      final response = await http
+          .post(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'success': false, 'error': 'Failed to add meter'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> createGroupContribution({
+    required String groupId,
+    required String meterNumber,
+    required String providerCode,
+    required double totalAmount,
+    String? dueDate,
+  }) async {
+    if (offlineMode) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      return {'success': true};
+    }
+    try {
+      final params = <String, String>{
+        'meter_number': meterNumber,
+        'provider_code': providerCode,
+        'total_amount': totalAmount.toString(),
+      };
+      if (dueDate != null && dueDate.isNotEmpty) params['due_date'] = dueDate;
+      final uri = Uri.parse('$baseUrl/groups/$groupId/contributions')
+          .replace(queryParameters: params);
+      final response = await http
+          .post(uri, headers: await _authHeaders)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return {'success': false, 'error': 'Failed to create split'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   // ========== TRUSTED BENEFICIARIES ==========
   static Future<List<dynamic>> getTrustedBeneficiaries() async {
     // OFFLINE MODE: Return demo beneficiaries

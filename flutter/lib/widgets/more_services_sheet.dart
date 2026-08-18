@@ -33,7 +33,7 @@ class _MoreServicesSheet extends StatelessWidget {
       _Item('Auto-Pay & Smart', Icons.auto_mode_rounded, AppTheme.primary, () => AppNavigation.push(context, const SmartAssistantTab())),
       _Item('Insights', Icons.insights_rounded, const Color(0xFF6366F1), () => AppNavigation.push(context, const InsightsTab())),
       _Item('Subscriptions', Icons.live_tv_rounded, const Color(0xFF8B5CF6), () => AppNavigation.push(context, const SubscriptionsTab())),
-      _Item('Corporate', Icons.business_rounded, const Color(0xFF64748B), () => AppNavigation.push(context, const OrganizationTab())),
+      _Item('Family & teams', Icons.groups_rounded, const Color(0xFF64748B), () => AppNavigation.push(context, const OrganizationTab())),
       _Item('QR Payments', Icons.qr_code_rounded, const Color(0xFF10B981), () => AppNavigation.push(context, const QRCodeTab())),
       _Item('Saved Accounts', Icons.bookmark_rounded, const Color(0xFF1565C0), () => AppNavigation.push(context, const SavedAccountsScreen())),
     ];

@@ -180,7 +180,7 @@ class ServicesHubScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(
-                Icons.business_rounded,
+                Icons.groups_rounded,
                 color: Colors.white,
                 size: 24,
               ),
@@ -191,7 +191,7 @@ class ServicesHubScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Corporate Account',
+                    'Family & teams',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -199,7 +199,7 @@ class ServicesHubScreen extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Bulk payments & business management',
+                    'Pay household meters and split bills with family',
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 12,
                       color: Colors.white.withAlpha(200),

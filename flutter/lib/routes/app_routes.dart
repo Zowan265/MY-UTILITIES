@@ -11,7 +11,7 @@ import '../presentation/history_screen/history_screen.dart';
 import '../presentation/profile_screen/profile_screen.dart';
 import '../presentation/splash_screen/splash_screen.dart';
 import '../presentation/airtime_screen/airtime_screen.dart';
-import '../presentation/corporate_screen/corporate_screen.dart';
+import '../screens/organization_tab.dart';
 import '../presentation/more_services_screen/more_services_screen.dart';
 import '../presentation/services_hub_screen/services_hub_screen.dart';
 import '../presentation/admin_control_screen/admin_control_screen.dart';
@@ -179,12 +179,12 @@ final GoRouter appRouter = GoRouter(
             ),
           ],
         ),
-        // Branch 2: Corporate
+        // Branch 2: Family & teams
         StatefulShellBranch(
           routes: [
             GoRoute(
               path: AppRoutes.corporateScreen,
-              builder: (context, state) => const CorporateScreen(),
+              builder: (context, state) => const OrganizationTab(),
             ),
           ],
         ),

@@ -213,9 +213,14 @@ export default function BuyTokenPage() {
       setSavedAccounts(accountsRes.data);
       const params = new URLSearchParams(window.location.search);
       const providerCode = params.get("provider");
+      const meter = params.get("meter") || params.get("account");
       if (providerCode) {
         const provider = providersRes.data.find((p) => p.code === providerCode);
-        if (provider) { setSelectedProvider(provider); setStep(2); }
+        if (provider) {
+          setSelectedProvider(provider);
+          setStep(2);
+          if (meter) setFormData((prev) => ({ ...prev, account_number: meter }));
+        }
       }
     } catch (error) {
       const classified = classifyError(error);

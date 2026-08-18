@@ -40,9 +40,9 @@ class _AppNavigationState extends State<AppNavigation> {
       branchIndex: 1,
     ),
     _TabSpec(
-      label: 'Corporate',
-      icon: Icons.business_outlined,
-      selectedIcon: Icons.business_rounded,
+      label: 'Family',
+      icon: Icons.groups_outlined,
+      selectedIcon: Icons.groups_rounded,
       branchIndex: 2,
     ),
     _TabSpec(
