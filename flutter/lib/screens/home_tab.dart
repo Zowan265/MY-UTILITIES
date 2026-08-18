@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart' hide Provider;
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
@@ -12,10 +11,9 @@ import '../widgets/error_states.dart';
 import '../widgets/dashboard/stats_hero_widget.dart';
 import '../widgets/dashboard/service_grid_widget.dart';
 import '../widgets/dashboard/recent_transactions_widget.dart';
-import '../widgets/dashboard/promo_banner_widget.dart';
+import '../widgets/lifestyle_photo.dart';
 import '../widgets/more_services_sheet.dart';
 import 'buy_token_screen.dart';
-import 'rewards_tab.dart';
 import 'history_tab.dart';
 
 class HomeTab extends StatefulWidget {
@@ -32,7 +30,6 @@ class _HomeTabState extends State<HomeTab> {
   List<Transaction> _recentTransactions = [];
   List<Provider> _providers = [];
   bool _loading = true;
-  bool _showPromo = true;
   AppError? _error;
 
   @override
@@ -158,18 +155,18 @@ class _HomeTabState extends State<HomeTab> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      _greeting(),
+                                      '${_greeting()}${displayName == 'User' ? '' : ', $displayName'}!',
                                       style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 13,
-                                        color: AppTheme.textMuted,
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w800,
+                                        color: const Color(0xFF1A1A1A),
                                       ),
                                     ),
                                     Text(
-                                      displayName,
+                                      'What should we keep running at home today?',
                                       style: GoogleFonts.plusJakartaSans(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w700,
-                                        color: const Color(0xFF1A1A1A),
+                                        fontSize: 13,
+                                        color: AppTheme.textMuted,
                                       ),
                                     ),
                                   ],
@@ -189,7 +186,7 @@ class _HomeTabState extends State<HomeTab> {
                                 width: 42,
                                 height: 42,
                                 decoration: BoxDecoration(
-                                  gradient: const LinearGradient(colors: [Color(0xFF4F46E5), Color(0xFF3730A3)]),
+                                  gradient: const LinearGradient(colors: [Color(0xFF226D64), Color(0xFF0F2E2B)]),
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 alignment: Alignment.center,
@@ -207,6 +204,11 @@ class _HomeTabState extends State<HomeTab> {
                         ),
                       ),
                       SliverToBoxAdapter(
+                        child: HouseholdPayHero(
+                          onPayNow: () => _navigateToBuyToken('electricity'),
+                        ),
+                      ),
+                      SliverToBoxAdapter(
                         child: StatsHeroWidget(
                           monthSpent: _monthSpent,
                           txCount: _txCount,
@@ -216,16 +218,6 @@ class _HomeTabState extends State<HomeTab> {
                           onViewAll: () => AppNavigation.push(context, const HistoryTab()),
                         ),
                       ),
-                      if (_showPromo)
-                        SliverToBoxAdapter(
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 20),
-                            child: PromoBannerWidget(
-                              onClose: () => setState(() => _showPromo = false),
-                              onInvite: () => AppNavigation.push(context, const RewardsTab()),
-                            ),
-                          ),
-                        ),
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.only(top: 24),

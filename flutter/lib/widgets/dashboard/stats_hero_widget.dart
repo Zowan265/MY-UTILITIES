@@ -33,14 +33,14 @@ class StatsHeroWidget extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
-            colors: [Color(0xFF3730A3), Color(0xFF4F46E5), Color(0xFF6366F1)],
+            colors: [Color(0xFF0F2E2B), Color(0xFF226D64), Color(0xFF389F93)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
           borderRadius: BorderRadius.circular(24),
           boxShadow: [
             BoxShadow(
-              color: const Color(0xFF4F46E5).withAlpha(89),
+              color: const Color(0xFF99E1D9).withAlpha(90),
               blurRadius: 24,
               offset: const Offset(0, 10),
             ),
@@ -53,7 +53,7 @@ class StatsHeroWidget extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'THIS MONTH',
+                  'YOUR HOME',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -80,7 +80,7 @@ class StatsHeroWidget extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              'Total Spent',
+              "You've kept home running with",
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
                 color: Colors.white.withAlpha(178),
@@ -156,7 +156,7 @@ class StatsHeroWidget extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '$txCount transactions this month',
+                        '$txCount bills paid',
                         style: GoogleFonts.plusJakartaSans(
                           fontSize: 13,
                           color: Colors.white.withAlpha(217),

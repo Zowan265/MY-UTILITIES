@@ -299,11 +299,22 @@ class _WalletTabState extends State<WalletTab> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Wallet',
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Wallet',
+                                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                 ),
+                                Text(
+                                  'Top up, send to family, and pay household bills from one balance',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
                           ),
                           IconButton(
                             icon: Icon(
@@ -517,7 +528,7 @@ class _WalletTabState extends State<WalletTab> {
               const Icon(Icons.account_balance_wallet, color: Colors.white70, size: 18),
               const SizedBox(width: 8),
               Text(
-                'SMARTPAY WALLET',
+                'HOUSEHOLD WALLET',
                 style: AppTypography.jakarta(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,

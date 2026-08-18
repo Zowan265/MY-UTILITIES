@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../presentation/onboarding_screen/onboarding_screen.dart';
 import '../providers/auth_provider.dart';
 import '../services/session_timeout_service.dart';
 import '../utils/theme.dart';
@@ -64,6 +65,34 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
     if (!mounted) return;
 
+    final onboardingDone = await OnboardingService.isCompleted();
+    if (!mounted) return;
+
+    if (!onboardingDone && !authProvider.isLoggedIn) {
+      Navigator.pushReplacement(
+        context,
+        PageRouteBuilder(
+          pageBuilder: (routeContext, __, ___) => OnboardingScreen(
+            onComplete: () {
+              Navigator.pushReplacement(
+                routeContext,
+                PageRouteBuilder(
+                  pageBuilder: (_, __, ___) => const LoginScreen(),
+                  transitionsBuilder: (_, animation, __, child) =>
+                      FadeTransition(opacity: animation, child: child),
+                  transitionDuration: const Duration(milliseconds: 400),
+                ),
+              );
+            },
+          ),
+          transitionsBuilder: (_, animation, __, child) =>
+              FadeTransition(opacity: animation, child: child),
+          transitionDuration: const Duration(milliseconds: 400),
+        ),
+      );
+      return;
+    }
+
     Navigator.pushReplacement(
       context,
       PageRouteBuilder(
@@ -118,7 +147,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                   FadeTransition(
                     opacity: _fadeAnimation,
                     child: Text(
-                      'Pay bills. Buy tokens. Stay connected.',
+                      'Keep the lights on — in seconds.',
                       style: AppTypography.inter(
                         fontSize: 16,
                         color: Colors.white.withValues(alpha: 0.8),

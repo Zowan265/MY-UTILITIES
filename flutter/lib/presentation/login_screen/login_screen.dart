@@ -183,7 +183,7 @@ class _LoginScreenState extends State<LoginScreen>
         ),
         const SizedBox(height: 4),
         Text(
-          'Pay your bills, anytime',
+          'Keep the lights on — in seconds.',
           style: GoogleFonts.plusJakartaSans(
             fontSize: 14,
             color: AppTheme.textMuted,
@@ -223,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen>
             ),
             const SizedBox(height: 4),
             Text(
-              'Sign in to your SmartPay account',
+              'Your home is one PIN away from staying on.',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
                 color: AppTheme.textMuted,

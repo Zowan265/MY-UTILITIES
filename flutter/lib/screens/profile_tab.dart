@@ -749,7 +749,7 @@ class _ProfileTabState extends State<ProfileTab> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('About My Utilities'),
+        title: const Text('About SmartPay'),
         content: const Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -757,8 +757,9 @@ class _ProfileTabState extends State<ProfileTab> {
             Text('Version 2.0.0'),
             SizedBox(height: 12),
             Text(
-              'SmartPay Utilities helps you pay electricity, water, and TV bills in Malawi. '
-              'Payments are processed securely via PayChangu.',
+              'SmartPay is the friendly way to keep the lights on, the taps running, '
+              'and your favourite shows playing — from your phone, in seconds. '
+              'Made for households across Malawi.',
             ),
             SizedBox(height: 16),
             Text(

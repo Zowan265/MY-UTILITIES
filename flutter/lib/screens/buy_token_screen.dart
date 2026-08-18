@@ -460,7 +460,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
           children: [
             FintechProviderHeader(
               name: widget.provider.name,
-              subtitle: _getProviderTypeLabel(),
+              subtitle: '${_getProviderTypeLabel()} · tokens in about 30 seconds',
               icon: providerIcon,
               color: providerColor,
             ),

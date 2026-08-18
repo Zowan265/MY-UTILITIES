@@ -51,11 +51,11 @@ Future<void> showBillerPickerSheet(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Pay a Bill',
+                            'Pay a household bill',
                             style: Theme.of(ctx).textTheme.headlineMedium?.copyWith(fontSize: 22),
                           ),
                           Text(
-                            'Choose a provider to continue',
+                            'Electricity, water, or TV — done in about 30 seconds.',
                             style: Theme.of(ctx).textTheme.bodySmall,
                           ),
                         ],
@@ -97,7 +97,7 @@ Future<void> showBillerPickerSheet(
                       ),
                     if (tv.isNotEmpty)
                       _BillerSection(
-                        title: 'TV & Internet',
+                        title: 'TV packages',
                         icon: Icons.live_tv,
                         color: AppColors.tv,
                         providers: tv,
@@ -108,7 +108,7 @@ Future<void> showBillerPickerSheet(
                       ),
                     if (tax.isNotEmpty)
                       _BillerSection(
-                        title: 'Tax & Government',
+                        title: 'Tax & household extras',
                         icon: Icons.account_balance,
                         color: AppColors.tax,
                         providers: tax,

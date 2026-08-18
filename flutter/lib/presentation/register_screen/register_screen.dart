@@ -176,7 +176,7 @@ class _RegisterScreenState extends State<RegisterScreen>
               ),
             ),
             Text(
-              'Join SmartPay today',
+              'Pay your first bill before the kettle boils.',
               style: GoogleFonts.plusJakartaSans(
                 fontSize: 13,
                 color: AppTheme.textMuted,

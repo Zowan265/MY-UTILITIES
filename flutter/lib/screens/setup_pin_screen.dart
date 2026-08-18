@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../constants/marketing_images.dart';
 import '../providers/auth_provider.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
+import '../widgets/lifestyle_photo.dart';
 import 'main_screen.dart';
 
 class SetupPinScreen extends StatefulWidget {
@@ -54,24 +56,34 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthScreenShell(
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: AuthFormCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Set your PIN',
-                  style: Theme.of(context).textTheme.headlineSmall,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Payments and wallet transfers require a 4–6 digit PIN.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const AuthPhotoBanner(
+              imageUrl: MarketingImages.heroHome,
+              kicker: 'Almost there',
+              headline: 'Set a PIN so only you can pay the household bills.',
+              caption: 'Payments and wallet transfers use this 4–6 digit PIN.',
+              height: 220,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+              child: AuthFormCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Set your PIN',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Only you should be able to pay from this phone.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                      textAlign: TextAlign.center,
+                    ),
                 const SizedBox(height: 24),
                 TextField(
                   controller: _pinController,
@@ -116,6 +128,8 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
               ],
             ),
           ),
+        ),
+          ],
         ),
       ),
     );

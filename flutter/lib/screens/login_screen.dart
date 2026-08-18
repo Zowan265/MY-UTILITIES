@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../constants/demo_credentials.dart';
+import '../constants/marketing_images.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../services/biometric_service.dart';
@@ -11,6 +12,7 @@ import '../utils/ios_ui.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_brand_logo.dart';
+import '../widgets/lifestyle_photo.dart';
 import '../constants/oauth_config.dart';
 import '../services/oauth_service.dart';
 import 'register_screen.dart';
@@ -208,33 +210,22 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
-    final body = SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const AuthPhotoBanner(
+          imageUrl: MarketingImages.livingRoom,
+          kicker: 'Welcome back',
+          headline: 'Your home is one PIN away from staying on.',
+          caption: 'Pay electricity, water, and TV without leaving the sofa.',
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 40),
-              
               const AppBrandLogo(banner: true),
-              const SizedBox(height: 28),
-
-              Text(
-                'Welcome back',
-                style: Theme.of(context).textTheme.headlineMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Pay utilities securely, in seconds',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: isDark
-                          ? AppColors.textSecondaryDark
-                          : AppColors.textSecondaryLight,
-                    ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 28),
-
+              const SizedBox(height: 20),
               AuthFormCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -364,10 +355,12 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ],
           ),
-        );
+        ),
+      ],
+    );
 
     return AuthScreenShell(
-      child: SafeArea(child: body),
+      child: SingleChildScrollView(child: body),
     );
   }
 

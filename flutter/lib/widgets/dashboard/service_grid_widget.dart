@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../constants/marketing_images.dart';
 import '../../theme/app_theme.dart';
+import '../lifestyle_photo.dart';
 
 class ServiceGridWidget extends StatelessWidget {
   final VoidCallback onElectricityTap;
@@ -21,11 +23,34 @@ class ServiceGridWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = [
-      _ServiceItem('Electricity', Icons.bolt_rounded, const Color(0xFFF59E0B), const Color(0xFFFFFBEB), onElectricityTap),
-      _ServiceItem('Water', Icons.water_drop_rounded, const Color(0xFF3B82F6), const Color(0xFFEFF6FF), onWaterTap),
-      _ServiceItem('TV', Icons.tv_rounded, const Color(0xFF8B5CF6), const Color(0xFFF5F3FF), onTvTap),
-      _ServiceItem('MRA Tax', Icons.account_balance_rounded, const Color(0xFF6366F1), const Color(0xFFEEF2FF), onMraTaxTap ?? () {}),
-      _ServiceItem('More', Icons.apps_rounded, const Color(0xFF64748B), const Color(0xFFF8FAFC), onMoreTap ?? () {}),
+      _ServiceItem(
+        'Electricity',
+        MarketingImages.heroPower,
+        Icons.bolt_rounded,
+        const Color(0xFFF59E0B),
+        onElectricityTap,
+      ),
+      _ServiceItem(
+        'Water',
+        MarketingImages.water,
+        Icons.water_drop_rounded,
+        const Color(0xFF06B6D4),
+        onWaterTap,
+      ),
+      _ServiceItem(
+        'TV packages',
+        MarketingImages.tv,
+        Icons.tv_rounded,
+        const Color(0xFF3B82F6),
+        onTvTap,
+      ),
+      _ServiceItem(
+        'Tax & more',
+        MarketingImages.kitchen,
+        Icons.receipt_long_rounded,
+        AppTheme.primary,
+        onMraTaxTap ?? onMoreTap ?? () {},
+      ),
     ];
 
     return Padding(
@@ -37,7 +62,7 @@ class ServiceGridWidget extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Quick Services',
+                'What should we keep running?',
                 style: GoogleFonts.plusJakartaSans(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -52,21 +77,28 @@ class ServiceGridWidget extends StatelessWidget {
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 13,
                       color: AppTheme.primary,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
             ],
           ),
-          const SizedBox(height: 16),
-          Row(
+          const SizedBox(height: 14),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.15,
             children: [
-              for (var i = 0; i < services.length; i++)
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: i < services.length - 1 ? 10 : 0),
-                    child: _ServiceCard(item: services[i]),
-                  ),
+              for (final item in services)
+                PhotoServiceCard(
+                  label: item.label,
+                  photoUrl: item.photo,
+                  icon: item.icon,
+                  accent: item.accent,
+                  onTap: item.onTap,
                 ),
             ],
           ),
@@ -78,60 +110,10 @@ class ServiceGridWidget extends StatelessWidget {
 
 class _ServiceItem {
   final String label;
+  final String photo;
   final IconData icon;
-  final Color color;
-  final Color bgColor;
+  final Color accent;
   final VoidCallback onTap;
 
-  const _ServiceItem(this.label, this.icon, this.color, this.bgColor, this.onTap);
-}
-
-class _ServiceCard extends StatelessWidget {
-  final _ServiceItem item;
-  const _ServiceCard({required this.item});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: item.onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withAlpha(13),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: item.bgColor,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(item.icon, color: item.color, size: 18),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              item.label,
-              style: GoogleFonts.plusJakartaSans(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF424242),
-              ),
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  const _ServiceItem(this.label, this.photo, this.icon, this.accent, this.onTap);
 }

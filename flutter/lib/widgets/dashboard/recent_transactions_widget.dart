@@ -112,12 +112,19 @@ class RecentTransactionsWidget extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Center(
-                child: Text(
-                  'No transactions yet',
-                  style: GoogleFonts.plusJakartaSans(
-                    fontSize: 13,
-                    color: AppTheme.textMuted,
-                  ),
+                child: Column(
+                  children: [
+                    Icon(Icons.receipt_long_outlined, size: 40, color: AppTheme.textMuted.withAlpha(140)),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Your first bill is waiting — it only takes a moment.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 13,
+                        color: AppTheme.textMuted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )

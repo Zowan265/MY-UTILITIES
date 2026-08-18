@@ -105,7 +105,7 @@ class _HistoryTabState extends State<HistoryTab> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Transaction History'),
+        title: const Text('Your bill history'),
         actions: [
           if (hasActiveFilters)
             TextButton(
@@ -279,10 +279,10 @@ class _HistoryTabState extends State<HistoryTab> {
         padding: const EdgeInsets.all(32),
         child: FintechEmptyState(
           icon: hasFilters ? Icons.search_off : Icons.receipt_long_outlined,
-          title: hasFilters ? 'No matching transactions' : 'No transactions yet',
+          title: hasFilters ? 'No matching bills' : 'No bills paid yet',
           subtitle: hasFilters
               ? 'Try adjusting your search or filters'
-              : 'Your transaction history will appear here',
+              : 'Your first one is a tap away — electricity, water, or TV.',
           action: hasFilters
               ? TextButton.icon(
                   onPressed: _clearFilters,

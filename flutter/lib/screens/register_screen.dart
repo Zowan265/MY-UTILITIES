@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/legal_urls.dart';
+import '../constants/marketing_images.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/lifestyle_photo.dart';
 import '../widgets/otp_input.dart';
 import 'main_screen.dart';
 
@@ -184,25 +186,42 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     return AuthScreenShell(
-      appBar: AppBar(
-        title: Text(_step == 1 ? 'Create Account' : 'Verify'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (_step == 2) {
-              setState(() => _step = 1);
-            } else {
-              Navigator.pop(context);
-            }
-          },
-        ),
-      ),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: AuthFormCard(
-            child: _step == 1 ? _buildRegistrationForm() : _buildOtpVerification(),
-          ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Stack(
+              children: [
+                AuthPhotoBanner(
+                  imageUrl: MarketingImages.kitchen,
+                  kicker: 'Join free',
+                  headline: _step == 1
+                      ? 'Create an account. Pay your first bill before the kettle boils.'
+                      : 'Check your email — then you are in.',
+                  caption: 'No queues. No paperwork. Just a home that stays on.',
+                  height: 220,
+                ),
+                SafeArea(
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                    onPressed: () {
+                      if (_step == 2) {
+                        setState(() => _step = 1);
+                      } else {
+                        Navigator.pop(context);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+              child: AuthFormCard(
+                child: _step == 1 ? _buildRegistrationForm() : _buildOtpVerification(),
+              ),
+            ),
+          ],
         ),
       ),
     );

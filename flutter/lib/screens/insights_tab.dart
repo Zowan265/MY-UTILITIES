@@ -113,6 +113,16 @@ class _InsightsTabState extends State<InsightsTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                'Where the household money went',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Electricity, water, TV — one picture of home spending.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.lg),
               _buildBudgetRingCard(brand, summary),
               const SizedBox(height: AppSpacing.xl),
               const FintechSectionLabel(title: '6-Month Trend'),

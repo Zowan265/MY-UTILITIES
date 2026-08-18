@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../constants/marketing_images.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/lifestyle_photo.dart';
 import '../widgets/otp_input.dart';
 import 'main_screen.dart';
 
@@ -153,25 +155,40 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     
     return AuthScreenShell(
-      appBar: AppBar(
-        title: const Text('Reset PIN'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (_step == 2) {
-              setState(() => _step = 1);
-            } else {
-              Navigator.pop(context);
-            }
-          },
-        ),
-      ),
-      child: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: AuthFormCard(
-            child: _step == 1 ? _buildIdentifierForm() : _buildResetForm(isDark),
-          ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Stack(
+              children: [
+                const AuthPhotoBanner(
+                  imageUrl: MarketingImages.womanPhone,
+                  kicker: "We've got you",
+                  headline: 'Misplaced your PIN? Let’s get you back to paying bills.',
+                  caption: 'Enter your phone or email and we’ll send a reset code.',
+                  height: 220,
+                ),
+                SafeArea(
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
+                    onPressed: () {
+                      if (_step == 2) {
+                        setState(() => _step = 1);
+                      } else {
+                        Navigator.pop(context);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
+              child: AuthFormCard(
+                child: _step == 1 ? _buildIdentifierForm() : _buildResetForm(isDark),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -202,7 +219,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
         ),
         const SizedBox(height: 8),
         Text(
-          "Enter your phone number or email and we'll send you a reset code",
+          'We’ll send a reset code so you can get back to keeping the lights on.',
           style: TextStyle(
             color: Theme.of(context).textTheme.bodyMedium?.color?.withAlpha(179),
           ),

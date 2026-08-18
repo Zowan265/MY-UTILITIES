@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../constants/marketing_images.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
 import '../utils/app_error.dart';
@@ -13,6 +14,7 @@ import 'organization_tab.dart';
 import 'saved_accounts_screen.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/lifestyle_photo.dart';
 import '../utils/ios_ui.dart';
 
 class ServicesTab extends StatefulWidget {
@@ -70,7 +72,7 @@ class _ServicesTabState extends State<ServicesTab> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      appBar: iosTabAppBar(context: context, title: 'Pay Bills', large: true),
+      appBar: iosTabAppBar(context: context, title: 'Pay a household bill', large: true),
       body: RefreshIndicator(
         onRefresh: _loadProviders,
         color: AppColors.primary,
@@ -92,34 +94,38 @@ class _ServicesTabState extends State<ServicesTab> {
                   const SizedBox(height: 24),
                   _buildSection(
                     'Electricity',
-                    'Buy ESCOM prepaid electricity tokens',
+                    'Prepaid ESCOM units on your phone in seconds.',
                     Icons.bolt,
                     AppColors.electricity,
                     electricity,
+                    photoUrl: MarketingImages.heroPower,
                   ),
                   const SizedBox(height: 24),
                   _buildSection(
                     'Water',
-                    'Pay water prepaid tokens',
+                    'Pay LWB, BWB and NRWB without leaving home.',
                     Icons.water_drop,
                     AppColors.water,
                     water,
+                    photoUrl: MarketingImages.water,
                   ),
                   const SizedBox(height: 24),
                   _buildSection(
-                    'TV & Internet',
-                    'Subscribe to DStv, GOtv, StarTimes & more',
+                    'TV packages',
+                    'Renew DStv or GOtv before kickoff.',
                     Icons.tv,
                     AppColors.tv,
                     tv,
+                    photoUrl: MarketingImages.tv,
                   ),
                   const SizedBox(height: 24),
                   _buildSection(
-                    'Tax & Government',
-                    'Pay MRA duty & tax via bank transfer',
+                    'Tax & household extras',
+                    'MRA payments in the same simple pay flow.',
                     Icons.account_balance,
                     AppColors.tax,
                     tax,
+                    photoUrl: MarketingImages.kitchen,
                   ),
                 ],
               ),
@@ -187,42 +193,101 @@ class _ServicesTabState extends State<ServicesTab> {
     String subtitle,
     IconData icon,
     Color color,
-    List<Provider> providers,
-  ) {
+    List<Provider> providers, {
+    String? photoUrl,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 24),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        if (photoUrl != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              height: 110,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
                 children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleLarge,
+                  LifestylePhoto(photoUrl),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F2E2B).withValues(alpha: 0.45),
+                    ),
                   ),
-                  Text(
-                    subtitle,
-                    style: Theme.of(context).textTheme.bodySmall,
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: color,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(icon, color: Colors.white, size: 22),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                title,
+                                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                              ),
+                              Text(
+                                subtitle,
+                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: Colors.white.withValues(alpha: 0.85),
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 16),
+          ),
+          const SizedBox(height: 12),
+        ] else
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 24),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        if (photoUrl == null) const SizedBox(height: 16),
         if (providers.isEmpty)
           FintechEmptyState(
             icon: Icons.inbox_outlined,

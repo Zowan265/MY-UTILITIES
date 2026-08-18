@@ -16,54 +16,44 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
 
   final List<_FaqItem> _faqs = const [
     _FaqItem(
-      question: 'How do I buy electricity tokens?',
+      question: 'How fast do electricity units arrive?',
       answer:
-          'Tap "Electricity" on the home screen or bottom navigation. Enter your ESCOM meter number, select or type an amount, then confirm with your Payment PIN. Your token will be displayed and copied to clipboard automatically.',
+          'Most prepaid tokens show up on your phone within about 30 seconds after a successful payment. If something stalls, WhatsApp us with your receipt.',
     ),
     _FaqItem(
-      question: 'How do I pay my water bill?',
+      question: 'Which bills can I pay today?',
       answer:
-          'Tap "Water" on the home screen or bottom navigation. Enter your water account number, enter the amount, then confirm with your Payment PIN. Payment confirmation will appear immediately.',
+          'ESCOM electricity, LWB / BWB / NRWB water, DStv, GOtv, and MRA tax. More household services are on the way.',
     ),
     _FaqItem(
-      question: 'How do I subscribe to DStv/GOtv/Startimes?',
+      question: 'Do I need a bank account?',
       answer:
-          'Tap "TV" on the home screen or bottom navigation. Select your TV provider, enter your smart card number, choose a package, and confirm with your Payment PIN.',
+          'You can pay with the methods shown at checkout, including mobile-friendly options via PayChangu. Many customers finish from their phone in one sitting.',
     ),
     _FaqItem(
-      question: 'How do I set up a Payment PIN?',
+      question: 'Is my PIN and payment data safe?',
       answer:
-          'Go to Profile → Payment PIN. If no PIN is set, you\'ll be prompted to create one. Enter a 4-digit PIN twice to confirm. You can change your PIN at any time from the same menu.',
+          'Yes. Sessions are protected, payments are PIN-gated, and we never ask for your PIN on WhatsApp or by email.',
     ),
     _FaqItem(
-      question: 'How do I enable biometric authentication?',
+      question: 'What if I pay the wrong meter?',
       answer:
-          'Go to Profile → Preferences → Biometric Login and toggle it on. Your device must support fingerprint or face recognition. Once enabled, you can use biometrics instead of your PIN to authorize payments.',
+          'Always double-check the name on the account before you confirm. Contact support immediately with the receipt if a mistake happens.',
     ),
     _FaqItem(
-      question: 'What is the low balance alert?',
+      question: 'Can I pay for family in another city?',
       answer:
-          'SmartPay alerts you when your account balance falls below a set threshold (default MWK 5,000). You can adjust this threshold in Profile → Preferences → Low Balance Alert.',
+          'Yes. Save extra meters and pay them as easily as your own. Perfect for parents, rentals, and the shop.',
     ),
     _FaqItem(
-      question: 'How do I view my transaction history?',
+      question: 'How do I enable biometric login?',
       answer:
-          'Tap "History" in the bottom navigation. All your past transactions are listed with date, amount, and status. Tap any transaction to view full details and download a PDF receipt.',
-    ),
-    _FaqItem(
-      question: 'Can I save my meter/account numbers?',
-      answer:
-          'Yes! Go to Profile → Payment Methods to save and manage your electricity meters, water accounts, and TV smart cards. Saved methods appear as quick-select options during payment.',
-    ),
-    _FaqItem(
-      question: 'What happens if I lose internet during a payment?',
-      answer:
-          'SmartPay has an offline queue. If you lose connectivity, your payment is saved locally and automatically processed when your connection is restored. A yellow banner shows queued payments.',
+          'Go to Profile → Preferences → Biometric Login and toggle it on. Your device must support fingerprint or face recognition.',
     ),
     _FaqItem(
       question: 'How do I download a payment receipt?',
       answer:
-          'Go to History, tap any completed transaction, then tap "Download Receipt". A PDF receipt will be saved to your device or downloaded in your browser.',
+          'Go to History, tap any completed bill, then tap Download Receipt. A PDF is saved to your device.',
     ),
   ];
 
@@ -158,7 +148,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'We\'re here to help',
+                  'We are one message away.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -167,7 +157,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Available 24/7 for all your SmartPay queries',
+                  'WhatsApp, a call, or a note — pick whatever feels easiest.',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     color: Colors.white.withAlpha(204),

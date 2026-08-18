@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../constants/marketing_images.dart';
+import '../../widgets/lifestyle_photo.dart';
 
 class OnboardingService {
   static const _key = 'onboarding_completed';
@@ -28,72 +32,44 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen>
-    with TickerProviderStateMixin {
+class _OnboardingScreenState extends State<OnboardingScreen> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
-  late AnimationController _animController;
-  late Animation<double> _fadeAnim;
-  late Animation<Offset> _slideAnim;
 
-  final List<_OnboardingPage> _pages = const [
+  static const _pages = [
     _OnboardingPage(
-      icon: Icons.bolt_rounded,
-      iconColor: Color(0xFFF59E0B),
-      iconBg: Color(0xFFFFFBEB),
-      title: 'Pay Utilities Instantly',
+      imageUrl: MarketingImages.heroHome,
+      kicker: "Malawi's household bill app",
+      title: 'Keep the lights on — in seconds.',
       subtitle:
-          'Electricity, water, TV subscriptions and airtime — all in one place. Fast, secure, and always available.',
-      gradient: [Color(0xFF226D64), Color(0xFF0F2E2B)],
+          'Buy electricity, pay water, renew DStv from the couch. No queues. No paperwork. Just a home that stays on.',
     ),
     _OnboardingPage(
-      icon: Icons.history_rounded,
-      iconColor: Color(0xFF3B82F6),
-      iconBg: Color(0xFFEFF6FF),
-      title: 'Track Every Transaction',
+      imageUrl: MarketingImages.phonePay,
+      kicker: 'How it works',
+      title: 'Three taps. Home stays on.',
       subtitle:
-          'Full payment history with real-time updates. Search, filter, and export your transactions as CSV anytime.',
-      gradient: [Color(0xFF1565C0), Color(0xFF0D47A1)],
+          'Pick what you need, enter your meter, pay. Tokens typically land on your phone in about 30 seconds.',
     ),
     _OnboardingPage(
-      icon: Icons.shield_rounded,
-      iconColor: Color(0xFF8B5CF6),
-      iconBg: Color(0xFFF5F3FF),
-      title: 'Bank-Grade Security',
+      imageUrl: MarketingImages.livingRoom,
+      kicker: 'Made for real homes',
+      title: 'Bills should feel easy — not like a chore.',
       subtitle:
-          'PIN protection, biometric authentication, and session timeout keep your account safe at all times.',
-      gradient: [Color(0xFF6D28D9), Color(0xFF4C1D95)],
+          'We speak household, not boardroom. Saved meters, expiry nudges, and help on WhatsApp.',
     ),
     _OnboardingPage(
-      icon: Icons.wifi_off_rounded,
-      iconColor: Color(0xFF10B981),
-      iconBg: Color(0xFFECFDF5),
-      title: 'Works Offline Too',
+      imageUrl: MarketingImages.nightCity,
+      kicker: 'Ready when you are',
+      title: 'Pay at 6am or midnight.',
       subtitle:
-          'Queue payments when offline and they process automatically when you reconnect. Never miss a payment.',
-      gradient: [Color(0xFF065F46), Color(0xFF064E3B)],
+          'Create a free account and pay your first bill in under a minute. Loved by 50,000+ households.',
     ),
   ];
 
   @override
-  void initState() {
-    super.initState();
-    _animController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 500),
-    );
-    _fadeAnim = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
-    _slideAnim = Tween<Offset>(
-      begin: const Offset(0, 0.12),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: _animController, curve: Curves.easeOut));
-    _animController.forward();
-  }
-
-  @override
   void dispose() {
     _pageController.dispose();
-    _animController.dispose();
     super.dispose();
   }
 
@@ -115,183 +91,158 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final page = _pages[_currentPage];
+    final bottom = MediaQuery.of(context).padding.bottom;
     return Scaffold(
-      body: AnimatedContainer(
-        duration: const Duration(milliseconds: 400),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: page.gradient,
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+      body: Stack(
+        children: [
+          PageView.builder(
+            controller: _pageController,
+            onPageChanged: (idx) => setState(() => _currentPage = idx),
+            itemCount: _pages.length,
+            itemBuilder: (context, index) {
+              final p = _pages[index];
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  LifestylePhoto(p.imageUrl),
+                  const PhotoScrim(
+                    colors: [
+                      Color(0xF20F2E2B),
+                      Color(0x990F2E2B),
+                      Color(0x330F2E2B),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Skip button
-              Align(
-                alignment: Alignment.topRight,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 8, 16, 0),
-                  child: TextButton(
-                    onPressed: _complete,
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: TextButton(
+                onPressed: _complete,
+                child: Text(
+                  'Skip',
+                  style: GoogleFonts.plusJakartaSans(
+                    color: Colors.white.withAlpha(200),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 28 + bottom,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF99E1D9).withAlpha(50),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    _pages[_currentPage].kicker.toUpperCase(),
+                    style: GoogleFonts.plusJakartaSans(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                      color: const Color(0xFF99E1D9),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: Column(
+                    key: ValueKey(_currentPage),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _pages[_currentPage].title,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          height: 1.12,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _pages[_currentPage].subtitle,
+                        style: GoogleFonts.plusJakartaSans(
+                          fontSize: 15,
+                          color: Colors.white.withAlpha(217),
+                          height: 1.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Row(
+                  children: List.generate(_pages.length, (i) {
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 300),
+                      margin: const EdgeInsets.only(right: 6),
+                      width: i == _currentPage ? 24 : 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: i == _currentPage
+                            ? const Color(0xFF99E1D9)
+                            : Colors.white.withAlpha(77),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 24),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _nextPage,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF99E1D9),
+                      foregroundColor: const Color(0xFF0F2E2B),
+                      elevation: 0,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
                     child: Text(
-                      'Skip',
-                      style: TextStyle(
-                        color: Colors.white.withAlpha(178),
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                      _currentPage == _pages.length - 1
+                          ? 'Get started free'
+                          : 'Next',
+                      style: GoogleFonts.plusJakartaSans(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 ),
-              ),
-              // Page content
-              Expanded(
-                child: PageView.builder(
-                  controller: _pageController,
-                  onPageChanged: (idx) {
-                    setState(() => _currentPage = idx);
-                    _animController.reset();
-                    _animController.forward();
-                  },
-                  itemCount: _pages.length,
-                  itemBuilder: (context, index) {
-                    final p = _pages[index];
-                    return FadeTransition(
-                      opacity: _fadeAnim,
-                      child: SlideTransition(
-                        position: _slideAnim,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 32),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 100,
-                                height: 100,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withAlpha(26),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Center(
-                                  child: Container(
-                                    width: 72,
-                                    height: 72,
-                                    decoration: BoxDecoration(
-                                      color: p.iconBg,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Icon(
-                                      p.icon,
-                                      color: p.iconColor,
-                                      size: 36,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 40),
-                              Text(
-                                p.title,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontSize: 26,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  height: 1.2,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                p.subtitle,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: Colors.white.withAlpha(204),
-                                  height: 1.6,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              // Dots + button
-              Padding(
-                padding: const EdgeInsets.fromLTRB(32, 0, 32, 40),
-                child: Column(
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(_pages.length, (i) {
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          width: i == _currentPage ? 24 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: i == _currentPage
-                                ? Colors.white
-                                : Colors.white.withAlpha(77),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 32),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _nextPage,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: page.gradient.first,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: Text(
-                          _currentPage == _pages.length - 1
-                              ? 'Get Started'
-                              : 'Next',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
 class _OnboardingPage {
-  final IconData icon;
-  final Color iconColor;
-  final Color iconBg;
+  final String imageUrl;
+  final String kicker;
   final String title;
   final String subtitle;
-  final List<Color> gradient;
 
   const _OnboardingPage({
-    required this.icon,
-    required this.iconColor,
-    required this.iconBg,
+    required this.imageUrl,
+    required this.kicker,
     required this.title,
     required this.subtitle,
-    required this.gradient,
   });
 }

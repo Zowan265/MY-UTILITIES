@@ -64,7 +64,7 @@ class AppBackground extends StatelessWidget {
                 AppColors.backgroundLight,
               ]
             : [
-                const Color(0xFFF5F0FF),
+                const Color(0xFFEDF7F6),
                 AppColors.backgroundLight,
                 const Color(0xFFF8FAFC),
               ],
