@@ -72,6 +72,11 @@ export function classifyStatus(status, detail) {
     case 400:
     case 422:
       return { kind: ErrorKind.VALIDATION, message: detail || DEFAULT_MESSAGES[ErrorKind.VALIDATION] };
+    case 413:
+      return {
+        kind: ErrorKind.VALIDATION,
+        message: detail || 'That photo is too large (max 3.5 MB). Try a closer shot of the meter display.',
+      };
     case 429:
       return {
         kind: ErrorKind.VALIDATION,

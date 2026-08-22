@@ -132,6 +132,8 @@ class _MonitoringTabState extends State<MonitoringTab> {
     final photo = await _imagePicker.pickImage(
       source: ImageSource.camera,
       imageQuality: 85,
+      // Keep uploads under the 3.5 MB API/nginx limit.
+      maxWidth: 1600,
     );
     if (photo == null || !mounted) return;
 

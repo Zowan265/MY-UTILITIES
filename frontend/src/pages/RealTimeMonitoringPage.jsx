@@ -11,6 +11,9 @@ import {
 } from "lucide-react";
 
 const LIVE_POLL_MS = 30000;
+// API rejects images over 3.5 MB; shrink big camera/gallery files before upload.
+const OCR_MAX_UPLOAD_BYTES = Math.floor(3.5 * 1024 * 1024);
+const OCR_MAX_EDGE_PX = 1600;
 
 const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((config) => {
@@ -20,6 +23,55 @@ api.interceptors.request.use((config) => {
 });
 
 const UTILITY_TYPES = new Set(["electricity", "water"]);
+
+/** Downscale meter photos so uploads stay under the 3.5 MB API/nginx limit. */
+async function prepareMeterPhoto(file) {
+  if (!file || !file.type?.startsWith("image/")) return file;
+
+  // Always recompress when over ~2 MB so typical phone shots land under 3.5 MB.
+  if (file.size <= 2 * 1024 * 1024) return file;
+
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, OCR_MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+
+    let quality = 0.85;
+    let blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    while (blob && blob.size > OCR_MAX_UPLOAD_BYTES && quality > 0.5) {
+      quality -= 0.1;
+      blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    }
+    if (!blob) return file;
+    if (blob.size > OCR_MAX_UPLOAD_BYTES) {
+      throw new Error("That photo is too large (max 3.5 MB). Try a closer shot of the meter display.");
+    }
+    if (blob.size >= file.size) {
+      if (file.size > OCR_MAX_UPLOAD_BYTES) {
+        throw new Error("That photo is too large (max 3.5 MB). Try a closer shot of the meter display.");
+      }
+      return file;
+    }
+    return new File([blob], (file.name || "meter").replace(/\.\w+$/, "") + ".jpg", {
+      type: "image/jpeg",
+      lastModified: Date.now(),
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("too large")) throw err;
+    return file;
+  }
+}
 
 function meterKey(meterNumber, providerCode) {
   return `${meterNumber}_${providerCode}`;
@@ -269,8 +321,9 @@ export default function RealTimeMonitoringPage() {
 
     setScanning(true);
     try {
+      const photo = await prepareMeterPhoto(file);
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", photo);
       form.append("provider_code", selectedMeter.provider_code);
       const response = await api.post(
         `/monitoring/meters/${selectedMeter.meter_number}/ocr`,
