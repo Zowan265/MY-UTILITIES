@@ -85,6 +85,13 @@ class AppError {
           message: detail ?? 'Please check the information you entered.',
           statusCode: statusCode,
         );
+      case 413:
+        return AppError(
+          kind: AppErrorKind.validation,
+          message: detail ??
+              'That photo is too large (max 3.5 MB). Try a closer shot of the meter display.',
+          statusCode: statusCode,
+        );
       case 429:
         return AppError(
           kind: AppErrorKind.validation,

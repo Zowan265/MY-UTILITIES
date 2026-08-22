@@ -159,8 +159,8 @@ async def scan_meter_photo(
         raise HTTPException(status_code=400, detail="Upload a photo of the meter display")
 
     image_bytes = await file.read()
-    if len(image_bytes) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Image must be under 8 MB")
+    if len(image_bytes) > int(3.5 * 1024 * 1024):
+        raise HTTPException(status_code=413, detail="Image must be under 3.5 MB")
 
     result = await extract_meter_from_image(image_bytes, extracted_text=extracted_text)
     if not result.get("success"):

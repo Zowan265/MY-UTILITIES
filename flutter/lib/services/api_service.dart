@@ -2857,10 +2857,27 @@ class ApiService {
 
       final streamed = await request.send().timeout(const Duration(seconds: 60));
       final response = await http.Response.fromStream(streamed);
-      final data = jsonDecode(response.body);
+      if (response.statusCode == 413) {
+        return {
+          'success': false,
+          'error':
+              'That photo is too large (max 3.5 MB). Try a closer shot of the meter display.',
+        };
+      }
+      Map<String, dynamic> data;
+      try {
+        data = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      } catch (_) {
+        return {
+          'success': false,
+          'error': response.statusCode >= 500
+              ? 'Our servers are having trouble right now. Please try again shortly.'
+              : 'Could not read meter photo',
+        };
+      }
 
       if (response.statusCode == 200) {
-        return Map<String, dynamic>.from(data as Map);
+        return data;
       }
       return {'success': false, 'error': data['detail'] ?? 'OCR failed'};
     } catch (e) {
