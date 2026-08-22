@@ -2879,6 +2879,17 @@ class ApiService {
       if (response.statusCode == 200) {
         return data;
       }
+      // Soft-fail: if the body still has a detected payload, let the UI open
+      // the confirm dialog for manual entry instead of only showing an error.
+      if (data['detected'] is Map) {
+        return {
+          'success': false,
+          'detected': Map<String, dynamic>.from(data['detected'] as Map),
+          'requires_confirmation': true,
+          'ocr_message': data['ocr_message'] ?? data['detail'] ?? data['message'],
+          'error': data['detail'] ?? data['message'] ?? 'OCR failed',
+        };
+      }
       return {'success': false, 'error': data['detail'] ?? 'OCR failed'};
     } catch (e) {
       return {'success': false, 'error': e.toString()};

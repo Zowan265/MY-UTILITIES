@@ -5,6 +5,7 @@ import axios from "axios";
 import { API_URL } from '../config';
 import { ErrorState } from '../components/ErrorState';
 import { classifyError } from '../lib/apiError';
+import { extractTextFromMeterPhoto } from '../lib/meterOcr';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
   Plus, TrendingUp, Loader2, ChevronDown, Activity, Camera
@@ -322,9 +323,13 @@ export default function RealTimeMonitoringPage() {
     setScanning(true);
     try {
       const photo = await prepareMeterPhoto(file);
+      // Browser OCR fallback (like Flutter ML Kit) — helps when the server
+      // has no GOOGLE_API_KEY for Gemini Vision.
+      const extractedText = await extractTextFromMeterPhoto(photo);
       const form = new FormData();
       form.append("file", photo);
       form.append("provider_code", selectedMeter.provider_code);
+      if (extractedText) form.append("extracted_text", extractedText);
       const response = await api.post(
         `/monitoring/meters/${selectedMeter.meter_number}/ocr`,
         form,
@@ -339,11 +344,21 @@ export default function RealTimeMonitoringPage() {
         current_reading: detected.current_reading != null ? String(detected.current_reading) : "",
         balance_units: detected.balance_units != null ? String(detected.balance_units) : "",
       });
+      if (response.data?.ocr_message) {
+        toast.message(response.data.ocr_message);
+      } else if (!response.data?.success) {
+        toast.message("Could not auto-read the display — enter the values manually.");
+      }
     } catch (err) {
       if (err.code === "ECONNABORTED") {
         toast.error("The photo scan took too long. Try a clearer, well-lit photo or enter the reading manually.");
       } else {
-        toast.error(classifyError(err).message || "Could not read meter photo");
+        setOcrResult({
+          success: false,
+          detected: { method: "manual", current_reading: null, balance_units: null },
+        });
+        setOcrForm({ current_reading: "", balance_units: "" });
+        toast.error(classifyError(err).message || "Could not read meter photo — enter readings manually.");
       }
     } finally {
       setScanning(false);
@@ -637,7 +652,9 @@ export default function RealTimeMonitoringPage() {
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
               <h3 className="text-lg font-semibold mb-2">Confirm meter reading</h3>
               <p className="text-sm text-muted-foreground mb-4">
-                Review detected values before saving. Method: {ocrResult.detected?.method || "ocr"}
+                {ocrResult.success
+                  ? `Review detected values before saving. Method: ${ocrResult.detected?.method || "ocr"}`
+                  : "We could not auto-read the display — type the values from the meter, then save."}
               </p>
               <div className="space-y-4">
                 <div>

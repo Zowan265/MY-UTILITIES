@@ -113,8 +113,12 @@ PAYCHANGU_SETTLE_COLLECTION_PATH = (
 # Demo Mode — explicit only
 DEMO_MODE = os.environ.get('DEMO_MODE', 'false').lower() == 'true'
 
-# Meter OCR (optional Gemini Vision)
-GOOGLE_API_KEY = os.environ.get('GOOGLE_API_KEY', '').strip() or None
+# Meter OCR (optional Gemini Vision). Accept either env name.
+GOOGLE_API_KEY = (
+    os.environ.get('GOOGLE_API_KEY', '').strip()
+    or os.environ.get('GEMINI_API_KEY', '').strip()
+    or None
+)
 
 # OAuth (Google) — optional social sign-in
 _DEFAULT_GOOGLE_CLIENT_ID = '85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com'
@@ -261,4 +265,9 @@ def log_integration_warnings(logger) -> None:
         logger.warning(
             "Email not configured — OTP emails will not send until SENDGRID_API_KEY or "
             "SMTP_USER/SMTP_PASSWORD are set. Set ALLOW_DEV_OTP=true only for local development."
+        )
+    if not GOOGLE_API_KEY and not DEMO_MODE:
+        logger.warning(
+            "GOOGLE_API_KEY not set — meter photo OCR will fall back to client text / manual entry. "
+            "Create a Gemini key at https://aistudio.google.com/apikey for server-side vision."
         )

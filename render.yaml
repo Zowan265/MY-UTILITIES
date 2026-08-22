@@ -94,6 +94,9 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
+      # Gemini Vision for meter photo OCR (https://aistudio.google.com/apikey)
+      - key: GOOGLE_API_KEY
+        sync: false
       - key: OTP_TIMEOUT_MINUTES
         value: "10"
       - key: PAYMENT_TIMEOUT_MINUTES

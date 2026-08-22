@@ -221,8 +221,15 @@ async def extract_meter_from_image(
     return {
         "success": False,
         "message": (
-            "Could not read the meter display. Enter readings manually, or set "
-            "GOOGLE_API_KEY for server-side vision OCR."
+            "Could not read the meter display. Enter the readings manually, "
+            "or try a clearer, well-lit photo of the screen."
         ),
-        "requires_confirmation": False,
+        "requires_confirmation": True,
+        "detected": {
+            "current_reading": None,
+            "balance_units": None,
+            "confidence": 0.0,
+            "raw_text": (extracted_text or "").strip(),
+            "method": "manual",
+        },
     }
