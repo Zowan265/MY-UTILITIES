@@ -163,13 +163,16 @@ async def scan_meter_photo(
         raise HTTPException(status_code=413, detail="Image must be under 3.5 MB")
 
     result = await extract_meter_from_image(image_bytes, extracted_text=extracted_text)
-    if not result.get("success"):
+    # Always return a confirmation payload — even when OCR cannot read values —
+    # so the client can open the manual entry form instead of only showing an error.
+    if not result.get("success") and not result.get("requires_confirmation"):
         raise HTTPException(status_code=422, detail=result.get("message", "OCR failed"))
 
     return {
         **result,
         "meter_number": meter_number,
         "provider_code": provider_code,
+        "ocr_message": None if result.get("success") else result.get("message"),
     }
 
 

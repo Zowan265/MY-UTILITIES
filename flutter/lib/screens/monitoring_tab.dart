@@ -166,6 +166,10 @@ class _MonitoringTabState extends State<MonitoringTab> {
       );
       return;
     }
+    final ocrMessage = result['ocr_message']?.toString();
+    if (ocrMessage != null && ocrMessage.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ocrMessage)));
+    }
     await _showOcrConfirmDialog(result);
   }
 
