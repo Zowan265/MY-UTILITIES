@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Configure Render API access for MCP (Cursor) and deploy automation scripts.
+# Configure Render API access for deploy automation scripts.
 # Requires an API key from https://dashboard.render.com/u/settings#api-keys
+# Cursor MCP login is OAuth (Settings → MCP → Connect), not this API key.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -108,8 +109,13 @@ echo "Saved to $ENV_FILE:"
 echo "  RENDER_API_KEY=***"
 echo "  RENDER_SERVICE_ID=$SERVICE_ID"
 echo ""
-echo "Cursor MCP (.cursor/mcp.json) reads RENDER_API_KEY from this file."
-echo "Reload MCP servers in Cursor: Settings → MCP → restart \"render\"."
+echo "Deploy scripts will use RENDER_API_KEY from this file."
+echo ""
+echo "Cursor MCP login (no auth-code paste):"
+echo "  Settings → MCP → Connect on \"render\""
+echo "  Approve the Render prompt in your browser."
+echo "  The project MCP config uses official Cursor OAuth (client id: cursor),"
+echo "  not mcp-remote, so it will not ask you to paste an authorization code."
 echo ""
 echo "Optional: trigger Google OAuth env sync + deploy:"
 echo "  ./scripts/render-google-oauth.sh"
