@@ -1,3 +1,21 @@
+# Default Render hostname is not a Google OAuth JavaScript origin.
+# Signing in there shows Google Error 400: origin_mismatch ("Authorization Error").
+# Keep /health on this host so Render's platform health check still returns 200.
+server {
+    listen ${NGINX_PORT};
+    server_name ~^.+\.onrender\.com$;
+
+    location = /health {
+        proxy_pass http://127.0.0.1:8001/api/health;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+    }
+
+    location / {
+        return 301 https://${SITE_DOMAIN}$request_uri;
+    }
+}
+
 server {
     listen ${NGINX_PORT};
     server_name utilities.mw www.utilities.mw _;

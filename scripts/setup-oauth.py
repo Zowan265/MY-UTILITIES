@@ -54,6 +54,9 @@ def print_guide() -> None:
     if "www." not in urls["production"]:
         print(f"  - {urls['production'].replace('https://', 'https://www.')}")
     print(f"  - {urls['local_web']}")
+    print("\nDo not sign in on https://*.onrender.com — that host is not a Google")
+    print("origin and shows Error 400: origin_mismatch. Production nginx redirects")
+    print("it to the custom domain (except /health).")
     print("\nAuthorized redirect URIs: leave empty (GIS button + ID token flow)")
     print("\nProduction env (Render / hosting):")
     print("  GOOGLE_CLIENT_ID=<web client id>")
