@@ -9,6 +9,7 @@ Pipeline:
 from __future__ import annotations
 
 import asyncio
+import os
 import json
 import logging
 import re
@@ -126,7 +127,9 @@ def _extract_text_with_gemini_sync(image_bytes: bytes) -> Optional[str]:
     import google.generativeai as genai
 
     genai.configure(api_key=GOOGLE_API_KEY)
-    model = genai.GenerativeModel("gemini-2.0-flash")
+    # New AI Studio accounts reject older flash models (404). Allow override via env.
+    model_name = (os.environ.get("GEMINI_MODEL") or "gemini-3.6-flash").strip()
+    model = genai.GenerativeModel(model_name)
     jpeg_bytes, mime = _prepare_image(image_bytes)
     prompt = (
         "Read this utility meter display. Return ONLY valid JSON with keys: "
