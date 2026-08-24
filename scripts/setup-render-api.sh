@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="$ROOT/.env"
-SERVICE_ID="${RENDER_SERVICE_ID:-srv-d99q481o3t8c73fphtt0}"
+SERVICE_ID="${RENDER_SERVICE_ID:-}"
 API_KEYS_URL="https://dashboard.render.com/u/settings#api-keys"
 
 upsert_env() {
@@ -97,6 +97,11 @@ verify_api_key
 if [ ! -f "$ENV_FILE" ]; then
   cp "$ROOT/.env.example" "$ENV_FILE"
   echo "Created $ENV_FILE from .env.example"
+fi
+
+if [ -z "$SERVICE_ID" ]; then
+  echo "ERROR: Set RENDER_SERVICE_ID to your service id (from https://dashboard.render.com/web/srv-……)."
+  exit 1
 fi
 
 upsert_env "RENDER_API_KEY" "$RENDER_API_KEY"
