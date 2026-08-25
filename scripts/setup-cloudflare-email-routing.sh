@@ -2,6 +2,10 @@
 # Set up Cloudflare Email Routing for utilities.mw so support@ and info@
 # addresses forward to a real inbox (info.utilities.mw@gmail.com by default).
 #
+# Do NOT add noreply@ to LOCAL_PARTS. Outbound OTP/transactional mail is sent
+# from noreply@utilities.mw with no Reply-To; leaving that address unrouted
+# means accidental replies are dropped instead of reaching a monitored inbox.
+#
 # Requires a Cloudflare API Token (not the legacy Global API Key) with:
 #   - Zone > Zone > Read
 #   - Zone > Email Routing Rules > Edit

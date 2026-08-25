@@ -1,5 +1,9 @@
 """
-Email service for sending OTP and notifications
+Email service for sending OTP and notifications.
+
+All user-facing mail is sent from the configured noreply address with no
+Reply-To override, so client "Reply" goes back to an unmonitored mailbox.
+Support contact details stay in the body as a deliberate new message, not a reply.
 """
 import logging
 import smtplib
@@ -26,15 +30,33 @@ from utils.config import (
 
 logger = logging.getLogger(__name__)
 
+# Headers that mark mail as automated / suppress vacation replies.
+_AUTO_HEADERS = {
+    "Auto-Submitted": "auto-generated",
+    "X-Auto-Response-Suppress": "All",
+    "Precedence": "bulk",
+}
+
+_DO_NOT_REPLY_NOTICE = (
+    "This is an automated message — please do not reply to this email."
+)
+
 
 def _html_to_plain_text(html_body: str) -> str:
     plain_text = html_body.replace('<br>', '\n').replace('</p>', '\n')
     return re.sub('<[^<]+?>', '', plain_text)
 
 
+def _support_footer_html() -> str:
+    return (
+        f'{_DO_NOT_REPLY_NOTICE}<br>'
+        f'{DEFAULT_SITE_URL} · Need help? Email {BUSINESS_EMAIL} in a new message.'
+    )
+
+
 def _send_via_sendgrid(to_email: str, subject: str, html_body: str, plain_text: str) -> bool:
     from sendgrid import SendGridAPIClient
-    from sendgrid.helpers.mail import Mail, Email, To, Content, ReplyTo
+    from sendgrid.helpers.mail import Mail, Email, To, Content, Header
 
     message = Mail(
         from_email=Email(SENDER_EMAIL, SENDER_NAME),
@@ -43,7 +65,12 @@ def _send_via_sendgrid(to_email: str, subject: str, html_body: str, plain_text: 
     )
     message.add_content(Content("text/plain", plain_text))
     message.add_content(Content("text/html", html_body))
-    message.reply_to = ReplyTo(email=BUSINESS_EMAIL, name=SITE_DISPLAY_NAME)
+    # No Reply-To — replies stay on SENDER_EMAIL (noreply@…), not support@.
+    try:
+        for name, value in _AUTO_HEADERS.items():
+            message.add_header(Header(name, value))
+    except Exception as header_err:
+        logger.warning("Could not attach auto-response headers: %s", header_err)
 
     sg = SendGridAPIClient(SENDGRID_API_KEY)
     response = sg.send(message)
@@ -65,7 +92,9 @@ def _send_via_smtp(to_email: str, subject: str, html_body: str, plain_text: str)
     msg['Subject'] = subject
     msg['From'] = f"{SENDER_NAME} <{SENDER_EMAIL}>"
     msg['To'] = to_email
-    msg['Reply-To'] = f"{SITE_DISPLAY_NAME} <{BUSINESS_EMAIL}>"
+    # Intentionally omit Reply-To so replies target noreply From, not support.
+    for name, value in _AUTO_HEADERS.items():
+        msg[name] = value
 
     msg.attach(MIMEText(plain_text, 'plain'))
     msg.attach(MIMEText(html_body, 'html'))
@@ -137,7 +166,7 @@ def send_otp_email(to_email: str, otp_code: str, purpose: str = "verification") 
         <p style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #059669; font-family: monospace;">{otp_code}</p>
         <p style="color: #6b7280; font-size: 14px;">Expires in {OTP_TIMEOUT_MINUTES} minutes. Never share this code.</p>
         <p style="color: #9ca3af; font-size: 12px; margin-top: 24px;">
-          {DEFAULT_SITE_URL} · Need help? {BUSINESS_EMAIL}
+          {_support_footer_html()}
         </p>
       </div>
     </body>
@@ -167,7 +196,8 @@ def send_payment_confirmation_email(
       <p><strong>Amount:</strong> MWK {amount:,.0f}</p>
       <p><strong>Reference:</strong> {reference}</p>
       {token_section}
-      <p style="color: #6b7280;">Thank you for using {SITE_DISPLAY_NAME}. Questions? {BUSINESS_EMAIL}</p>
+      <p style="color: #6b7280;">Thank you for using {SITE_DISPLAY_NAME}.</p>
+      <p style="color: #9ca3af; font-size: 12px;">{_support_footer_html()}</p>
     </body></html>
     """
 
