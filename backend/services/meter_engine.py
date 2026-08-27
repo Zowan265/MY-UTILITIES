@@ -29,6 +29,8 @@ logger = logging.getLogger(__name__)
 ALERT_COOLDOWN_HOURS = 6
 STALE_AFTER_DAYS = 30
 UTILITY_TYPES = ("electricity", "water")
+# Remaining-units displays (ESCOM/LWB prepaid) sit well below a kWh register.
+PREPAID_DISPLAY_MAX = 2000.0
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
@@ -49,20 +51,89 @@ def _reading_type_for(provider_code: str) -> str:
 
 # ============== CONSUMPTION RATE ==============
 
+def _looks_like_prepaid(value: Optional[float]) -> bool:
+    return value is not None and 0 < float(value) <= PREPAID_DISPLAY_MAX
+
+
+def _is_seed_reading(row: dict) -> bool:
+    """Enrollment placeholder (current=0, balance=0, no usage) — not a real scan."""
+    if (row.get("source") or "") == "recharge":
+        return False
+    current = float(row.get("current_reading") or 0)
+    used = float(row.get("units_used") or 0)
+    balance = row.get("balance_units")
+    return current == 0 and used == 0 and (balance is None or float(balance) == 0)
+
+
+def consumption_from_previous(
+    previous: Optional[dict],
+    current_reading: float,
+    balance_units: Optional[float],
+) -> tuple[float, float, Optional[float]]:
+    """Return (units_used, current_reading, balance_units) for a new event.
+
+    Prepaid meters show remaining units (160.28 → 128.95). That number is often
+    saved as current_reading, so a drop is consumption and a rise is a top-up —
+    not a kWh register moving.
+    """
+    prev_reading = float(previous.get("current_reading") or 0) if previous else 0.0
+    prev_balance = previous.get("balance_units") if previous else None
+
+    if (
+        prev_reading > 0
+        and _looks_like_prepaid(prev_reading)
+        and _looks_like_prepaid(current_reading)
+    ):
+        resolved_balance = balance_units if balance_units is not None else current_reading
+        if current_reading < prev_reading:
+            return round(prev_reading - current_reading, 2), current_reading, resolved_balance
+        # Remaining units went up: a recharge was applied on the meter.
+        return 0.0, current_reading, resolved_balance
+
+    if prev_reading > 0 and current_reading > prev_reading:
+        return round(current_reading - prev_reading, 2), current_reading, balance_units
+
+    if prev_balance is not None and balance_units is not None:
+        drop = float(prev_balance) - float(balance_units)
+        if drop > 0:
+            return round(drop, 2), current_reading, balance_units
+
+    if balance_units is None and _looks_like_prepaid(current_reading):
+        balance_units = current_reading
+    return 0.0, current_reading, balance_units
+
+
 def compute_daily_average(readings: list[dict]) -> float:
-    """Units consumed per day, based on elapsed time between first and last
-    reading (minimum window: 1 hour). ``readings`` must be sorted ascending."""
-    dated = [r for r in readings if _parse_iso(r.get("reading_date"))]
+    """Units consumed per day from intervals that actually recorded usage.
+
+    Elapsed time is the sum of those intervals (minimum window: 1 hour), so a
+    seed enrollment row or a recharge in the middle does not dilute the rate.
+    ``readings`` must be sorted ascending.
+    """
+    dated = [
+        r for r in readings
+        if _parse_iso(r.get("reading_date")) and not _is_seed_reading(r)
+    ]
     if len(dated) < 2:
         return 0.0
 
-    total_units = sum(float(r.get("units_used") or 0) for r in dated)
+    total_units = 0.0
+    total_seconds = 0.0
+    for prev, curr in zip(dated, dated[1:]):
+        used = float(curr.get("units_used") or 0)
+        if used <= 0:
+            continue
+        t0 = _parse_iso(prev["reading_date"])
+        t1 = _parse_iso(curr["reading_date"])
+        elapsed = (t1 - t0).total_seconds()
+        if elapsed <= 0:
+            continue
+        total_units += used
+        total_seconds += elapsed
+
     if total_units <= 0:
         return 0.0
-
-    first = _parse_iso(dated[0]["reading_date"])
-    last = _parse_iso(dated[-1]["reading_date"])
-    elapsed_days = max((last - first).total_seconds() / 86400, 1 / 24)
+    elapsed_days = max(total_seconds / 86400, 1 / 24)
     return total_units / elapsed_days
 
 
@@ -179,18 +250,9 @@ async def record_reading(
     """Store a meter reading event and recompute consumption stats."""
     previous = await _latest_reading(user_id, meter_number, provider_code)
     previous_reading = float(previous.get("current_reading") or 0) if previous else 0.0
-    previous_balance = previous.get("balance_units") if previous else None
-
-    # Consumption signal: prefer the register delta; fall back to how much the
-    # prepaid balance dropped since the last event (recharges push it up, so
-    # only a positive drop counts).
-    units_used = 0.0
-    if previous_reading > 0 and current_reading > previous_reading:
-        units_used = current_reading - previous_reading
-    elif previous_balance is not None and balance_units is not None:
-        drop = float(previous_balance) - float(balance_units)
-        if drop > 0:
-            units_used = drop
+    units_used, current_reading, balance_units = consumption_from_previous(
+        previous, current_reading, balance_units
+    )
 
     reading = MeterReading(
         user_id=user_id,

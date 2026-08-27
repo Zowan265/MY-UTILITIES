@@ -15,11 +15,28 @@ import re
 from io import BytesIO
 from typing import Any, Optional
 
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from utils.config import DEMO_MODE, GOOGLE_API_KEY
 
 logger = logging.getLogger(__name__)
+
+try:
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener()
+except Exception:
+    logger.warning("pillow-heif unavailable — iPhone HEIC photos cannot be decoded")
+
+# Prepaid ESCOM/LWB displays typically show remaining units as a 2-decimal
+# number well below a cumulative register (e.g. 160.28, not 12450).
+PREPAID_DISPLAY_MAX = 2000.0
+_HEIF_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"msf1"}
+_IMAGE_EXTENSIONS = (".heic", ".heif", ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp")
+
+
+class MeterImageError(Exception):
+    """The upload is not a decodable meter photo."""
 
 # Hard ceiling on the Gemini Vision call. Without this, a slow/hanging model
 # response blocks forever and the "Scan meter photo" button spins
@@ -90,7 +107,7 @@ def parse_meter_display_text(text: str) -> dict[str, Any]:
     numbers = _all_numbers(normalized)
     if balance is None and numbers:
         # Smallest plausible prepaid balance among detected numbers
-        small = [n for n in numbers if 0 < n <= 500]
+        small = [n for n in numbers if 0 < n <= PREPAID_DISPLAY_MAX]
         if small:
             balance = min(small)
     if reading is None and numbers:
@@ -102,6 +119,13 @@ def parse_meter_display_text(text: str) -> dict[str, Any]:
             if balance is None:
                 balance = min(numbers)
 
+    # A single prepaid-style number (160.28) is remaining units, not kWh total.
+    # Expose it on both fields so the confirm form is pre-filled.
+    if balance is not None and reading is None:
+        reading = balance
+    elif reading is not None and balance is None and 0 < reading <= PREPAID_DISPLAY_MAX:
+        balance = reading
+
     hits = sum(1 for v in (balance, reading) if v is not None)
     result["balance_units"] = balance
     result["current_reading"] = reading
@@ -109,10 +133,44 @@ def parse_meter_display_text(text: str) -> dict[str, Any]:
     return result
 
 
+def _is_heif(data: bytes) -> bool:
+    return len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS
+
+
+def looks_like_image(data: bytes, content_type: Optional[str] = None, filename: Optional[str] = None) -> bool:
+    """True if the upload is an image, including iPhone HEIC with a missing MIME type."""
+    ct = (content_type or "").lower().split(";")[0].strip()
+    if ct.startswith("image/"):
+        return True
+    name = (filename or "").lower()
+    if name.endswith(_IMAGE_EXTENSIONS):
+        return True
+    if len(data) < 12:
+        return False
+    if data[:3] == b"\xff\xd8\xff":
+        return True
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return True
+    if data[4:8] == b"ftyp":
+        return True
+    return False
+
+
 def _prepare_image(image_bytes: bytes) -> tuple[bytes, str]:
-    """Resize large photos and return JPEG bytes for vision APIs."""
-    img = Image.open(BytesIO(image_bytes))
-    img = img.convert("RGB")
+    """Resize large photos (JPEG/PNG/HEIC/HEIF/WebP) and return JPEG bytes."""
+    try:
+        img = Image.open(BytesIO(image_bytes))
+        img = img.convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        if _is_heif(image_bytes):
+            raise MeterImageError(
+                "Could not read this iPhone photo (HEIC). Try the scan again, or save the image as JPEG."
+            ) from exc
+        raise MeterImageError(
+            "Could not read that photo. Use a JPEG, PNG, or HEIC image of the meter display."
+        ) from exc
     max_side = 1600
     if max(img.size) > max_side:
         img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
@@ -130,8 +188,11 @@ def _extract_text_with_gemini_sync(image_bytes: bytes) -> Optional[str]:
     jpeg_bytes, mime = _prepare_image(image_bytes)
     prompt = (
         "Read this utility meter display. Return ONLY valid JSON with keys: "
-        "raw_text (all visible text), current_reading (cumulative kWh if shown), "
-        "balance_units (prepaid units remaining if shown). Use null when unknown."
+        "raw_text (all visible text), current_reading (cumulative kWh if a separate "
+        "total/register is shown), balance_units (prepaid units remaining). "
+        "Malawi prepaid meters usually show remaining units as a 2-decimal number "
+        "(e.g. 160.28 or 128.95) — that value is balance_units, not current_reading. "
+        "Use null when unknown."
     )
     response = model.generate_content(
         [prompt, {"mime_type": mime, "data": jpeg_bytes}],
@@ -159,6 +220,8 @@ async def extract_text_with_gemini(image_bytes: bytes) -> Optional[str]:
         )
     except asyncio.TimeoutError:
         logger.warning("Gemini meter OCR timed out after %ss", GEMINI_TIMEOUT_SECONDS)
+    except MeterImageError:
+        raise
     except Exception:
         logger.exception("Gemini meter OCR failed")
     return None
@@ -198,6 +261,8 @@ async def extract_meter_from_image(
         gemini_text = await asyncio.wait_for(
             extract_text_with_gemini(image_bytes), timeout=OCR_TOTAL_TIMEOUT_SECONDS
         )
+    except MeterImageError as exc:
+        return {"success": False, "message": str(exc), "requires_confirmation": False}
     except asyncio.TimeoutError:
         logger.warning("Meter OCR pipeline timed out after %ss", OCR_TOTAL_TIMEOUT_SECONDS)
         gemini_text = None

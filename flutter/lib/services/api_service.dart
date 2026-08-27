@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
@@ -2823,6 +2824,16 @@ class ApiService {
     }
   }
 
+  static MediaType _meterPhotoMediaType(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+      return MediaType('image', 'heic');
+    }
+    if (lower.endsWith('.png')) return MediaType('image', 'png');
+    if (lower.endsWith('.webp')) return MediaType('image', 'webp');
+    return MediaType('image', 'jpeg');
+  }
+
   static Future<Map<String, dynamic>> scanMeterPhoto({
     required String meterNumber,
     required String providerCode,
@@ -2853,7 +2864,11 @@ class ApiService {
       if (extractedText != null && extractedText.trim().isNotEmpty) {
         request.fields['extracted_text'] = extractedText.trim();
       }
-      request.files.add(await http.MultipartFile.fromPath('file', imagePath));
+      request.files.add(await http.MultipartFile.fromPath(
+        'file',
+        imagePath,
+        contentType: _meterPhotoMediaType(imagePath),
+      ));
 
       final streamed = await request.send().timeout(const Duration(seconds: 60));
       final response = await http.Response.fromStream(streamed);

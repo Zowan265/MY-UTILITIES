@@ -211,7 +211,9 @@ class _MonitoringTabState extends State<MonitoringTab> {
     if (confirmed != true || _selectedMeter == null) return;
 
     final reading = double.tryParse(readingText);
-    if (reading == null) {
+    final balance = balanceText.isEmpty ? null : double.tryParse(balanceText);
+    final resolvedReading = reading ?? balance;
+    if (resolvedReading == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Enter a valid reading')),
@@ -220,12 +222,11 @@ class _MonitoringTabState extends State<MonitoringTab> {
       return;
     }
 
-    final balance = balanceText.isEmpty ? null : double.tryParse(balanceText);
     final save = await ApiService.confirmMeterReading(
       meterNumber: _selectedMeter!['meter_number'],
       providerCode: _selectedMeter!['provider_code'],
-      currentReading: reading,
-      balanceUnits: balance,
+      currentReading: resolvedReading,
+      balanceUnits: balance ?? reading,
     );
 
     if (!mounted) return;
