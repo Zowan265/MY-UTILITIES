@@ -77,6 +77,8 @@ export function classifyStatus(status, detail) {
         kind: ErrorKind.VALIDATION,
         message: detail || 'Too many attempts. Please wait a moment and try again.',
       };
+    case 504:
+      return { kind: ErrorKind.TIMEOUT, message: detail || DEFAULT_MESSAGES[ErrorKind.TIMEOUT] };
     default:
       if (status >= 500) {
         return { kind: ErrorKind.SERVER, message: detail || DEFAULT_MESSAGES[ErrorKind.SERVER] };
