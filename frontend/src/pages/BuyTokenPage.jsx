@@ -431,7 +431,7 @@ export default function BuyTokenPage() {
           payment_pin: paymentPin,
           customer_name: formData.customer_name || validatedCustomerName(validationResult),
           ...(isTaxProvider(selectedProvider) ? { account_type: formData.account_type } : {}),
-        });
+        }, { timeout: 120000 });
         // Tokenless billers (MRA / postpaid utilities) confirm without a prepaid token.
         if (payRes.data.success && (payRes.data.token || isTokenlessProvider(selectedProvider))) {
           setTransaction({

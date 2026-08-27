@@ -1357,7 +1357,7 @@ class ApiService {
             headers: await _authHeaders,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 60));
+          .timeout(const Duration(seconds: 120));
 
       final data = jsonDecode(response.body);
       if (response.statusCode == 200) {

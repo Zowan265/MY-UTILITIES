@@ -40,8 +40,11 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_cache_bypass $http_upgrade;
-        proxy_read_timeout 60s;
+        # bills/pay can take close to 60s; 60s here races that and returns an
+        # HTML 504 the web app shows as a generic "server error".
+        proxy_read_timeout 120s;
         proxy_connect_timeout 60s;
+        proxy_send_timeout 120s;
     }
 
     # Health check endpoint

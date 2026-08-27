@@ -533,6 +533,9 @@ async def pay_from_wallet(
         raise HTTPException(status_code=400, detail="Invalid meter/account number")
 
     try:
+        # Wallet funds are already on the SmartPay ledger. Do not wait minutes
+        # for a checkout collection to settle — that exceeds nginx's proxy
+        # timeout and the browser only sees a generic 504 "server error".
         fulfillment = await fulfill_utility_purchase(
             provider_code=request.provider_code,
             account_number=plain_account,
@@ -540,11 +543,16 @@ async def pay_from_wallet(
             reference=reference,
             customer_name=holder_name,
             account_type=account_type,
+            wait_for_settlement=False,
         )
     except Exception:
         # Refund the reserved amount if the provider call blows up.
         await db.atomic_balance_delta("wallets", current_user["id"], total)
-        raise
+        logger.exception("Wallet pay fulfillment failed for %s", reference)
+        raise HTTPException(
+            status_code=502,
+            detail="Could not complete payment with the provider. Your wallet was not charged.",
+        )
 
     if not fulfillment.get("success"):
         # Provider did not confirm the bill payment — refund the reservation.
