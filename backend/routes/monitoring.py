@@ -5,6 +5,7 @@ Live behaviour comes from services.meter_engine: readings and recharges are
 stored as events, and balances are projected forward continuously so clients
 can poll ``/monitoring/meters/live`` for an always-fresh view.
 """
+import logging
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Body, UploadFile, File, Form
@@ -19,7 +20,9 @@ from services.meter_engine import (
     get_latest_meters,
     project_meter,
 )
-from services.meter_ocr import extract_meter_from_image, parse_meter_display_text
+from services.meter_ocr import extract_meter_from_image, looks_like_image, parse_meter_display_text
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 
@@ -155,12 +158,19 @@ async def scan_meter_photo(
     current_user: dict = Depends(get_current_user),
 ):
     """Scan a meter photo and return detected readings for confirmation."""
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Upload a photo of the meter display")
-
     image_bytes = await file.read()
     if len(image_bytes) > int(3.5 * 1024 * 1024):
         raise HTTPException(status_code=413, detail="Image must be under 3.5 MB")
+
+    logger.info(
+        "Meter OCR upload meter=%s content_type=%s filename=%s bytes=%s",
+        meter_number,
+        file.content_type,
+        file.filename,
+        len(image_bytes),
+    )
+    if not looks_like_image(image_bytes, file.content_type, file.filename):
+        raise HTTPException(status_code=400, detail="Upload a photo of the meter display")
 
     result = await extract_meter_from_image(image_bytes, extracted_text=extracted_text)
     # Always return a confirmation payload — even when OCR cannot read values —

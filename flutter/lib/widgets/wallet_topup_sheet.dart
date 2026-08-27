@@ -5,10 +5,10 @@ import '../widgets/fintech_components.dart';
 import '../screens/wallet_topup_screen.dart';
 
 /// Amount entry sheet → PayChangu wallet top-up flow.
-Future<void> showWalletTopUpAmountSheet(BuildContext context) {
+Future<void> showWalletTopUpAmountSheet(BuildContext context) async {
   final amountController = TextEditingController();
 
-  return showModalBottomSheet<void>(
+  final amount = await showModalBottomSheet<double>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -55,18 +55,17 @@ Future<void> showWalletTopUpAmountSheet(BuildContext context) {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: () async {
-                  final amount = double.tryParse(amountController.text.trim());
-                  final amountError = AmountLimits.validateWalletAmount(amount);
+                onPressed: () {
+                  final parsed = double.tryParse(amountController.text.trim());
+                  final amountError = AmountLimits.validateWalletAmount(parsed);
                   if (amountError != null) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       SnackBar(content: Text(amountError)),
                     );
                     return;
                   }
-                  Navigator.pop(ctx);
-                  if (!context.mounted) return;
-                  await WalletTopUpScreen.start(context, amount: amount!);
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  Navigator.pop(ctx, parsed);
                 },
                 child: const Text('Continue to Payment'),
               ),
@@ -75,5 +74,9 @@ Future<void> showWalletTopUpAmountSheet(BuildContext context) {
         ),
       );
     },
-  ).whenComplete(amountController.dispose);
+  );
+  amountController.dispose();
+
+  if (amount == null || !context.mounted) return;
+  await WalletTopUpScreen.start(context, amount: amount);
 }

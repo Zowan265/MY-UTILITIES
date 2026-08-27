@@ -367,12 +367,13 @@ export default function RealTimeMonitoringPage() {
 
   const confirmOcrReading = async () => {
     if (!selectedMeter) return;
-    const currentReading = parseFloat(ocrForm.current_reading);
-    if (Number.isNaN(currentReading)) {
+    const parsedReading = parseFloat(ocrForm.current_reading);
+    const balanceUnits = ocrForm.balance_units ? parseFloat(ocrForm.balance_units) : null;
+    const currentReading = Number.isNaN(parsedReading) ? balanceUnits : parsedReading;
+    if (currentReading == null || Number.isNaN(currentReading)) {
       toast.error("Enter a valid meter reading");
       return;
     }
-    const balanceUnits = ocrForm.balance_units ? parseFloat(ocrForm.balance_units) : null;
 
     setConfirmingReading(true);
     try {
@@ -538,7 +539,7 @@ export default function RealTimeMonitoringPage() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.heic,.heif,image/heic,image/heif"
                   capture="environment"
                   className="hidden"
                   onChange={handleScanPhoto}
