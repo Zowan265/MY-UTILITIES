@@ -27,12 +27,39 @@ WHATSAPP_PHONE_NUMBER_ID=123456789012345
 WHATSAPP_GRAPH_VERSION=v21.0
 ```
 
-| Variable | Where to get it |
-|----------|-----------------|
-| `WHATSAPP_VERIFY_TOKEN` | Invent a long random string. You paste the **same** value into Meta's webhook settings. |
-| `WHATSAPP_APP_SECRET` | Meta app → Settings → Basic → App secret. Used to verify `X-Hub-Signature-256`. |
-| `WHATSAPP_ACCESS_TOKEN` | WhatsApp → API Setup → temporary token for testing, then a **permanent** System User token for production. |
-| `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp → API Setup → Phone number ID (not the display number). |
+The **phone number** (e.g. `+265 994 123 079`) is **not** any of these four values. You still need a Meta developer app, then copy IDs and secrets from that dashboard.
+
+### Where each value comes from
+
+Do this once at [developers.facebook.com](https://developers.facebook.com/):
+
+1. Create (or open) a **Meta app**. Type: **Business**. Link it to your Meta Business account.
+2. Add the **WhatsApp** product (App dashboard → Add product → WhatsApp).
+3. Open **WhatsApp → API Setup**.
+
+Then:
+
+| Variable | You invent it or copy it? | Exact place |
+|----------|---------------------------|-------------|
+| `WHATSAPP_VERIFY_TOKEN` | **You invent it.** Any long random string, e.g. from `openssl rand -hex 24`. | Paste the **same** string into WhatsApp → **Configuration** → Webhooks → Verify token. Meta sends it back on the first GET handshake. |
+| `WHATSAPP_APP_SECRET` | Copy from Meta. | App dashboard → **App settings → Basic → App secret** (click Show). This is **not** the access token. |
+| `WHATSAPP_PHONE_NUMBER_ID` | Copy from Meta. | WhatsApp → **API Setup**. Next to the number there is a numeric **Phone number ID** (15-ish digits). That ID is what we store, not `+265…`. |
+| `WHATSAPP_ACCESS_TOKEN` | Copy from Meta. | **Testing:** API Setup → Generate access token (expires in ~24 hours). **Production:** Business settings → **Users → System users** → create an Admin system user → Generate token with `whatsapp_business_messaging`, `whatsapp_business_management`, and `business_management`. Starts with `EAA…`. |
+
+Webhook callback URL to paste in WhatsApp → Configuration:
+
+```text
+https://utilities.mw/api/whatsapp/webhook
+```
+
+Subscribe the webhook to the **messages** field.
+
+### Important about “I already have the number”
+
+- `REACT_APP_SUPPORT_WHATSAPP_NUMBER` is the public `wa.me` number customers tap. Keep that as-is.
+- Cloud API needs that number **registered on a WhatsApp Business Account** in Meta, not only installed on a phone.
+- If the SIM is logged into the regular WhatsApp / WhatsApp Business **app**, Meta often will not let you attach it to Cloud API (unless coexistence is enabled for that account). You may need a dedicated number, or to migrate the existing Business number into Cloud API from API Setup → Add phone number.
+- After adding the number, Meta sends an SMS/voice OTP to prove you own it. Then the **Phone number ID** appears on API Setup.
 
 Webhook URL (production):
 
