@@ -49,7 +49,7 @@ export default function MarketingLayout({ children }) {
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 font-medium hover:text-white transition-colors"
           >
-            <MessageCircle className="w-3.5 h-3.5" /> Chat on WhatsApp
+            <MessageCircle className="w-3.5 h-3.5" /> Pay on WhatsApp
           </a>
         </div>
       </div>
@@ -207,7 +207,7 @@ export default function MarketingLayout({ children }) {
                 <li><Link to="/help" className="hover:text-white">Help &amp; FAQ</Link></li>
                 <li>
                   <a href={SUPPORT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white">
-                    WhatsApp support
+                    WhatsApp bills &amp; support
                   </a>
                 </li>
               </ul>
@@ -232,7 +232,7 @@ export default function MarketingLayout({ children }) {
         target="_blank"
         rel="noopener noreferrer"
         className="fixed bottom-5 right-5 z-40 w-14 h-14 rounded-full bg-emerald-500 text-white shadow-xl flex items-center justify-center hover:scale-105 transition-transform"
-        aria-label="Chat on WhatsApp"
+        aria-label="Pay or chat on WhatsApp"
       >
         <MessageCircle className="w-7 h-7" />
       </a>

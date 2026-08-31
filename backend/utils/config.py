@@ -131,6 +131,13 @@ VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip() or None
 VAPID_PRIVATE_KEY = os.environ.get('VAPID_PRIVATE_KEY', '').strip() or None
 VAPID_CONTACT_EMAIL = os.environ.get('VAPID_CONTACT_EMAIL', BUSINESS_EMAIL).strip().lower()
 
+# WhatsApp Cloud API (Meta) — bill-pay chatbot
+WHATSAPP_VERIFY_TOKEN = os.environ.get('WHATSAPP_VERIFY_TOKEN', '').strip() or None
+WHATSAPP_APP_SECRET = os.environ.get('WHATSAPP_APP_SECRET', '').strip() or None
+WHATSAPP_ACCESS_TOKEN = os.environ.get('WHATSAPP_ACCESS_TOKEN', '').strip() or None
+WHATSAPP_PHONE_NUMBER_ID = os.environ.get('WHATSAPP_PHONE_NUMBER_ID', '').strip() or None
+WHATSAPP_GRAPH_VERSION = os.environ.get('WHATSAPP_GRAPH_VERSION', 'v21.0').strip() or 'v21.0'
+
 # Email Configuration (SendGrid API preferred; SMTP fallback)
 SENDGRID_API_KEY = os.environ.get('SENDGRID_API_KEY', '').strip() or None
 SMTP_HOST = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
@@ -175,6 +182,11 @@ def is_paychangu_configured() -> bool:
     return bool(PAYCHANGU_SECRET_KEY)
 
 
+def is_whatsapp_configured() -> bool:
+    """Ready to send and receive WhatsApp Cloud API messages."""
+    return bool(WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID)
+
+
 def paychangu_mode() -> str:
     if not PAYCHANGU_SECRET_KEY:
         return "unset"
@@ -214,6 +226,10 @@ def integration_status() -> dict:
         "site_name": SITE_DISPLAY_NAME,
         "business_email": BUSINESS_EMAIL,
         "google_oauth": bool(GOOGLE_CLIENT_ID),
+        "whatsapp": is_whatsapp_configured(),
+        "whatsapp_phone_number_id_set": bool(WHATSAPP_PHONE_NUMBER_ID),
+        "whatsapp_verify_token_set": bool(WHATSAPP_VERIFY_TOKEN),
+        "whatsapp_app_secret_set": bool(WHATSAPP_APP_SECRET),
     }
 
 
@@ -270,4 +286,10 @@ def log_integration_warnings(logger) -> None:
         logger.warning(
             "GOOGLE_API_KEY not set — meter photo OCR will fall back to client text / manual entry. "
             "Create a Gemini key at https://aistudio.google.com/apikey for server-side vision."
+        )
+    if not is_whatsapp_configured():
+        logger.warning(
+            "WhatsApp Cloud API not configured — bill-pay chatbot is idle until "
+            "WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN, "
+            "and WHATSAPP_APP_SECRET are set. See docs/WHATSAPP_BOT_SETUP.md."
         )

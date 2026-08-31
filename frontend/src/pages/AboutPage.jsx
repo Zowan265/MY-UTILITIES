@@ -25,7 +25,7 @@ export default function AboutPage() {
           <ul className="space-y-3">
             {[
               'Local providers: ESCOM, water boards, DStv, GOtv',
-              'Customer support that answers on WhatsApp',
+              'Customer support — and bill payments — on WhatsApp',
               'Receipts and saved meters for the whole household',
             ].map((line) => (
               <li key={line} className="flex gap-3">

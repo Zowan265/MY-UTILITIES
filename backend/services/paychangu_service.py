@@ -618,6 +618,76 @@ async def initiate_direct_charge(
         return {"success": False, "message": "Mobile money charge service unavailable"}
 
 
+async def initiate_hosted_checkout(
+    *,
+    amount: int,
+    tx_ref: str,
+    email: str,
+    first_name: str,
+    last_name: str,
+    callback_url: str,
+    return_url: str,
+    title: str,
+    description: str,
+    meta: Optional[dict[str, Any]] = None,
+) -> dict:
+    """Create a PayChangu hosted checkout and return the payment URL."""
+    if not is_paychangu_configured():
+        return {"success": False, "message": "PayChangu is not configured"}
+
+    payload: dict[str, Any] = {
+        "amount": str(int(amount)),
+        "currency": "MWK",
+        "email": email,
+        "first_name": first_name or "Customer",
+        "last_name": last_name or "User",
+        "callback_url": callback_url,
+        "return_url": return_url,
+        "tx_ref": tx_ref,
+        "customization": {
+            "title": title,
+            "description": description,
+        },
+        "meta": meta or {},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.post(
+                f"{PAYCHANGU_BASE_URL}/payment",
+                json=payload,
+                headers=_auth_headers(),
+            )
+        body = response.json() if response.content else {}
+        if response.status_code in (200, 201):
+            data = body.get("data") if isinstance(body.get("data"), dict) else {}
+            payment_url = data.get("checkout_url") or data.get("link") or body.get("link")
+            if payment_url:
+                return {
+                    "success": True,
+                    "payment_url": payment_url,
+                    "reference": tx_ref,
+                    "raw": body,
+                }
+            return {"success": False, "message": "No payment URL received", "raw": body}
+        logger.warning(
+            "PayChangu checkout %s returned %s: %s",
+            tx_ref,
+            response.status_code,
+            str(body)[:300],
+        )
+        return {
+            "success": False,
+            "message": body.get("message", "Payment initiation failed"),
+            "http_status": response.status_code,
+            "raw": body,
+        }
+    except httpx.TimeoutException:
+        return {"success": False, "message": "Payment service timeout"}
+    except Exception as e:
+        logger.error("PayChangu checkout error for %s: %s", tx_ref, e)
+        return {"success": False, "message": "Payment service unavailable"}
+
+
 async def verify_direct_charge(charge_id: str) -> dict:
     """
     Check direct charge status (GET /mobile-money/payments/{charge_id}/verify).

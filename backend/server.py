@@ -85,6 +85,7 @@ from routes.rewards import router as rewards_router
 from routes.health import router as health_router
 from routes.paychangu import router as paychangu_router
 from routes.app_unlock import router as app_unlock_router
+from routes.whatsapp import router as whatsapp_router
 from middleware.app_guard_middleware import AppGuardMiddleware
 
 app.add_middleware(AppGuardMiddleware)
@@ -110,6 +111,7 @@ app.include_router(automation_router, prefix="/api")
 app.include_router(rewards_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
 app.include_router(paychangu_router, prefix="/api")
+app.include_router(whatsapp_router, prefix="/api")
 
 if ENABLE_FLUTTER_FILE_SERVE:
     from routes.flutter import router as flutter_router

@@ -52,7 +52,7 @@ const features = [
   { icon: Clock, title: 'Open when you are', text: 'Pay at 6am or midnight. The queue is your sofa.' },
   { icon: Smartphone, title: 'Saved meters', text: 'Your home, your mum, the shop — all one tap away.' },
   { icon: Bell, title: 'Expiry nudges', text: 'We remind you before DStv or GOtv goes dark.' },
-  { icon: Home, title: 'Built for households', text: 'Plain language, Malawian providers, and help on WhatsApp.' },
+  { icon: Home, title: 'Built for households', text: 'Plain language, Malawian providers, and bills you can pay on WhatsApp.' },
 ];
 
 const stories = [

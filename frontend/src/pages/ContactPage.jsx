@@ -25,13 +25,13 @@ export default function ContactPage() {
         image={IMAGES.livingRoom}
         eyebrow="Contact"
         title="We are one message away."
-        subtitle="WhatsApp, a phone call, or a note — pick whatever feels easiest."
+        subtitle="Pay a bill on WhatsApp, call us, or send a note — pick whatever feels easiest."
       />
       <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto grid lg:grid-cols-2 gap-12">
         <div className="space-y-4">
           {[
             { icon: Phone, label: 'Call', value: '+265 994 123 079', href: `tel:${TEL}` },
-            { icon: MessageCircle, label: 'WhatsApp', value: 'Chat with support', href: SUPPORT_WHATSAPP_URL },
+            { icon: MessageCircle, label: 'WhatsApp', value: 'Pay a bill or chat with support', href: SUPPORT_WHATSAPP_URL },
             { icon: Mail, label: 'Email', value: CONTACT_EMAIL, href: `mailto:${CONTACT_EMAIL}` },
             { icon: MapPin, label: 'Home', value: 'Serving households across Malawi', href: null },
           ].map((row) => (

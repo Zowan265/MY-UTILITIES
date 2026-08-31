@@ -5,7 +5,7 @@ import { MessageCircle, Phone } from 'lucide-react';
 import { CONTACT_EMAIL, SUPPORT_WHATSAPP_NUMBER, SUPPORT_WHATSAPP_URL } from '../config';
 
 const WHATSAPP_PREFILL = encodeURIComponent(
-  'Hello SmartPay Utilities, I need help with my account or a payment.'
+  'Hi, I want to pay a bill'
 );
 
 function formatDisplayPhone(e164) {
@@ -54,7 +54,7 @@ export default function ContactSupportButtons({ compact = false, className = '' 
       <div>
         <p className="font-medium text-sm">Need help?</p>
         <p className="text-xs text-muted-foreground mt-0.5">
-          Contact us for payments, tokens, refunds, and account support.
+          Contact us to pay a bill, or for tokens, refunds, and account support.
         </p>
       </div>
       <a
@@ -68,7 +68,7 @@ export default function ContactSupportButtons({ compact = false, className = '' 
           <MessageCircle className="w-5 h-5 text-emerald-600" />
         </div>
         <div>
-          <p className="font-medium text-emerald-700 dark:text-emerald-400">Chat on WhatsApp</p>
+          <p className="font-medium text-emerald-700 dark:text-emerald-400">Pay or chat on WhatsApp</p>
           <p className="text-sm text-muted-foreground">{displayPhone}</p>
         </div>
       </a>
