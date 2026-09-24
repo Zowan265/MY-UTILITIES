@@ -673,7 +673,7 @@
                 </div>
                 <div class="hero-stats">
                     <div class="stat">
-                        <div class="stat-value">50K+</div>
+                        <div class="stat-value" id="active-users">—</div>
                         <div class="stat-label">Active Users</div>
                     </div>
                     <div class="stat">
@@ -922,6 +922,16 @@
     </footer>
 
     <script>
+        fetch('/api/public/stats')
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (data && Number.isInteger(data.users) && data.users >= 0) {
+                    const el = document.getElementById('active-users');
+                    if (el) el.textContent = data.users.toLocaleString();
+                }
+            })
+            .catch(() => {});
+
         // Smooth scrolling for anchor links
         document.querySelectorAll('a[href^="#"]').forEach(anchor => {
             anchor.addEventListener('click', function (e) {

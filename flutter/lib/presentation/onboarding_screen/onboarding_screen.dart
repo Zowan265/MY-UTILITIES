@@ -63,7 +63,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       kicker: 'Ready when you are',
       title: 'Pay at 6am or midnight.',
       subtitle:
-          'Create a free account and pay your first bill in under a minute. Loved by 50,000+ households.',
+          'Create a free account and pay your first bill in under a minute.',
     ),
   ];
 
