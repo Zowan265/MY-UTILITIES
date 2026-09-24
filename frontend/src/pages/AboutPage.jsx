@@ -4,9 +4,11 @@ import { Check, Heart } from 'lucide-react';
 import MarketingLayout from '../components/marketing/MarketingLayout';
 import PageHero from '../components/marketing/PageHero';
 import { IMAGES } from '../lib/marketingImages';
+import { usePublicUserCount } from '../lib/usePublicUserCount';
 
 export default function AboutPage() {
   const navigate = useNavigate();
+  const userCount = usePublicUserCount();
   return (
     <MarketingLayout>
       <PageHero
@@ -38,7 +40,7 @@ export default function AboutPage() {
       <section className="py-16 bg-[#EDF7F6] dark:bg-[#99E1D9]/5 px-4">
         <div className="max-w-5xl mx-auto grid sm:grid-cols-3 gap-8 text-center">
           {[
-            { n: '50K+', l: 'Households' },
+            { n: userCount == null ? '—' : userCount.toLocaleString(), l: 'Active users' },
             { n: '24/7', l: 'Pay anytime' },
             { n: '30s', l: 'Typical token time' },
           ].map((s) => (

@@ -1,4 +1,5 @@
 import React from 'react';
+import { usePublicUserCount } from '../lib/usePublicUserCount';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -79,6 +80,7 @@ const stories = [
 const LandingPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const userCount = usePublicUserCount();
   const start = () => navigate(user ? '/buy' : '/register');
 
   return (
@@ -121,11 +123,12 @@ const LandingPage = () => {
               </a>
             </div>
             <div className="flex flex-wrap items-center gap-5 text-white/90 text-sm">
-              <div className="flex items-center gap-1 text-yellow-400">
-                {[1, 2, 3, 4, 5].map((i) => <Star key={i} className="w-4 h-4 fill-current" />)}
-              </div>
-              <span>Loved by 50,000+ households</span>
-              <span className="hidden sm:inline text-white/50">·</span>
+              {userCount != null && (
+                <span>
+                  {userCount.toLocaleString()} active {userCount === 1 ? 'user' : 'users'}
+                </span>
+              )}
+              {userCount != null && <span className="hidden sm:inline text-white/50">·</span>}
               <span className="hidden sm:inline">Tokens in ~30 seconds</span>
             </div>
           </motion.div>

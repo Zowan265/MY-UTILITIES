@@ -1,10 +1,26 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Zap, Droplets, Tv, Receipt, Shield, Clock, Smartphone, Bell, FileText, ChevronRight, Play, Users, TrendingUp, Check } from 'lucide-react';
 
 const LandingPage = () => {
   const navigate = useNavigate();
+  const [userCount, setUserCount] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/public/stats')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && Number.isInteger(data.users) && data.users >= 0) {
+          setUserCount(data.users);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const services = [
     {
@@ -47,7 +63,7 @@ const LandingPage = () => {
   ];
 
   const stats = [
-    { value: "50K+", label: "Active Users" },
+    { value: userCount == null ? "—" : userCount.toLocaleString(), label: "Active Users" },
     { value: "MWK 2B+", label: "Transactions" },
     { value: "99.9%", label: "Uptime" }
   ];
