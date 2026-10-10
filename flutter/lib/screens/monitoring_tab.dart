@@ -94,11 +94,21 @@ class _MonitoringTabState extends State<MonitoringTab> {
     }
   }
 
+  bool _isProjecting(Map<String, dynamic>? meter) {
+    if (meter == null) return false;
+    final active = meter['projection_active'];
+    if (active == false) return false;
+    final perHour = ((meter['usage_per_hour'] as num?) ?? 0).toDouble();
+    return active == true || (active == null && perHour > 0);
+  }
+
   /// Decay the server projection locally so the balance ticks between polls.
+  /// A held reading (no rate yet, postpaid, or older than 30 days) stays still.
   double? _tickedBalance(Map<String, dynamic>? meter) {
     if (meter == null) return null;
     final base = ((meter['projected_balance_units'] ?? meter['balance_units']) as num?)?.toDouble();
     if (base == null) return null;
+    if (!_isProjecting(meter)) return base;
     final perHour = ((meter['usage_per_hour'] as num?) ?? 0).toDouble();
     final projectedAt = DateTime.tryParse(meter['projection_at']?.toString() ?? '');
     if (projectedAt == null || perHour <= 0) return base;
@@ -107,7 +117,32 @@ class _MonitoringTabState extends State<MonitoringTab> {
     return ticked < 0 ? 0 : ticked;
   }
 
+  String _balanceLabel(Map<String, dynamic>? meter) {
+    if (meter?['meter_mode'] == 'postpaid') {
+      final reading = (meter?['current_reading'] as num?)?.toDouble();
+      if (reading == null || reading == 0) return 'No reading yet';
+      return 'Last reading ${reading.toStringAsFixed(2)}';
+    }
+    final value = _tickedBalance(meter);
+    if (value == null) return 'No reading yet';
+    final prefix = _isProjecting(meter) ? 'Est. ' : '';
+    return '$prefix${value.toStringAsFixed(2)} units';
+  }
+
+  String? _confirmedLabel(Map<String, dynamic>? meter) {
+    final raw = meter?['last_confirmed_at'] ?? meter?['reading_date'];
+    final parsed = DateTime.tryParse(raw?.toString() ?? '');
+    if (parsed == null) return null;
+    final local = parsed.toLocal();
+    final stamp = '${local.day.toString().padLeft(2, '0')}/'
+        '${local.month.toString().padLeft(2, '0')} '
+        '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+    if (meter?['is_stale'] == true) return 'Confirmed $stamp · held';
+    return 'Confirmed $stamp';
+  }
+
   String? _depletionLabel(Map<String, dynamic>? meter) {
+    if (!_isProjecting(meter)) return null;
     final days = (meter?['projected_days_remaining'] as num?)?.toDouble();
     if (days == null) return null;
     if (days < 1) return 'less than a day left';
@@ -182,25 +217,36 @@ class _MonitoringTabState extends State<MonitoringTab> {
       text: detected['balance_units']?.toString() ?? '',
     );
 
+    final rawText = (detected['raw_text'] ?? '').toString().trim();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Confirm meter reading'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: readingController,
-              decoration: const InputDecoration(labelText: 'Cumulative reading (kWh)'),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: balanceController,
-              decoration: const InputDecoration(labelText: 'Prepaid balance (units)'),
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            ),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (rawText.isNotEmpty) ...[
+                Text(
+                  rawText,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(
+                controller: readingController,
+                decoration: const InputDecoration(labelText: 'Cumulative reading (kWh)'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: balanceController,
+                decoration: const InputDecoration(labelText: 'Prepaid balance (units)'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
@@ -216,13 +262,20 @@ class _MonitoringTabState extends State<MonitoringTab> {
 
     if (confirmed != true || _selectedMeter == null) return;
 
-    final reading = double.tryParse(readingText);
+    final reading = readingText.isEmpty ? null : double.tryParse(readingText);
     final balance = balanceText.isEmpty ? null : double.tryParse(balanceText);
-    final resolvedReading = reading ?? balance;
-    if (resolvedReading == null) {
+    if ((readingText.isNotEmpty && reading == null) || (balanceText.isNotEmpty && balance == null)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Enter a valid reading')),
+        );
+      }
+      return;
+    }
+    if (reading == null && balance == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Enter the cumulative reading, the prepaid balance, or both')),
         );
       }
       return;
@@ -231,8 +284,8 @@ class _MonitoringTabState extends State<MonitoringTab> {
     final save = await ApiService.confirmMeterReading(
       meterNumber: _selectedMeter!['meter_number'],
       providerCode: _selectedMeter!['provider_code'],
-      currentReading: resolvedReading,
-      balanceUnits: balance ?? reading,
+      currentReading: reading,
+      balanceUnits: balance,
     );
 
     if (!mounted) return;
@@ -884,7 +937,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    '${(_tickedBalance(_selectedMeter) ?? 0).toStringAsFixed(2)} units',
+                    _balanceLabel(_selectedMeter),
                     style: const TextStyle(
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
@@ -895,6 +948,14 @@ class _MonitoringTabState extends State<MonitoringTab> {
                       _depletionLabel(_selectedMeter)!,
                       style: TextStyle(
                         fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  if (_confirmedLabel(_selectedMeter) != null)
+                    Text(
+                      _confirmedLabel(_selectedMeter)!,
+                      style: TextStyle(
+                        fontSize: 11,
                         color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                       ),
                     ),

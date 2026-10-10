@@ -2,18 +2,17 @@
 Live Meter Engine
 =================
 Turns sparse inputs (manual readings, successful token purchases) into a
-continuously projected "live" meter state.
+projected meter balance.
 
-How it works:
-- Every reading and every recharge is stored as an immutable event in
-  ``db.meter_readings``.
-- The consumption rate (daily average) is derived from units consumed over the
-  *actual elapsed time* between readings — not the number of readings.
-- Between events, the balance is projected forward:
-  ``projected = last_balance - rate * hours_elapsed``.
-- Alerts are evaluated both when an event is written and on every live
-  snapshot, with a cooldown so a decaying projection can trigger a low-balance
-  notification without spamming the user.
+A prepaid remaining balance and a cumulative register are stored separately.
+Consumption for a prepaid display is measured from the last balance, including
+token credits, to the balance on the next confirmed reading. A register
+contributes usage only when it increases.
+
+The daily rate is units used divided by the calendar span from the first real
+reading in the window to the latest. The live balance decays with that rate
+only after two real readings, and only while the latest reading is under
+30 days old. Otherwise the last confirmed balance is shown as-is.
 """
 import logging
 from datetime import datetime, timezone, timedelta
@@ -29,8 +28,18 @@ logger = logging.getLogger(__name__)
 ALERT_COOLDOWN_HOURS = 6
 STALE_AFTER_DAYS = 30
 UTILITY_TYPES = ("electricity", "water")
-# Remaining-units displays (ESCOM/LWB prepaid) sit well below a kWh register.
+# A lone small number can still be a prepaid LCD. It is not used once a
+# cumulative register (above this) is already on the meter.
 PREPAID_DISPLAY_MAX = 2000.0
+MIN_INTERVAL_SECONDS = 3600
+# Account-bill providers have no remaining-unit balance to count down.
+POSTPAID_PROVIDER_CODES = {
+    "LWB", "BWB", "NRWB", "NRW", "LLWB", "MRA", "MASM", "DSTV", "GOTV", "STARTIMES",
+}
+
+
+class ReadingConflict(Exception):
+    """Two saves both measured from the same previous reading."""
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
@@ -47,6 +56,17 @@ def _parse_iso(value: Optional[str]) -> Optional[datetime]:
 
 def _reading_type_for(provider_code: str) -> str:
     return "electricity" if "escom" in (provider_code or "").lower() else "water"
+
+
+def resolve_meter_mode(provider_code: str, previous: Optional[dict] = None) -> str:
+    """Lock prepaid vs postpaid. A stored mode on the previous event wins."""
+    stored = (previous or {}).get("meter_mode")
+    if stored in ("prepaid", "postpaid"):
+        return stored
+    code = (provider_code or "").upper()
+    if code.endswith("_POSTPAID") or code in POSTPAID_PROVIDER_CODES:
+        return "postpaid"
+    return "prepaid"
 
 
 # ============== CONSUMPTION RATE ==============
@@ -67,48 +87,99 @@ def _is_seed_reading(row: dict) -> bool:
 
 def consumption_from_previous(
     previous: Optional[dict],
-    current_reading: float,
+    current_reading: Optional[float],
     balance_units: Optional[float],
+    meter_mode: str = "prepaid",
 ) -> tuple[float, float, Optional[float]]:
     """Return (units_used, current_reading, balance_units) for a new event.
 
-    Prepaid meters show remaining units (160.28 → 128.95). That number is often
-    saved as current_reading, so a drop is consumption and a rise is a top-up —
-    not a kWh register moving.
+    Prepaid usage is ``last balance − balance on the LCD``. The last balance
+    already includes token credits, so a recharge is not under-counted on the
+    next photo. A higher LCD with no matching in-app credit is a token loaded
+    on the meter: usage is zero and the stored balance snaps to the LCD.
+
+    A cumulative register counts only when it increases. A drop is a reset or
+    a replacement, not consumption.
     """
     prev_reading = float(previous.get("current_reading") or 0) if previous else 0.0
     prev_balance = previous.get("balance_units") if previous else None
+    if prev_balance is not None:
+        prev_balance = float(prev_balance)
+
+    observed_balance = float(balance_units) if balance_units is not None else None
+    observed_register = float(current_reading) if current_reading is not None else None
+
+    # Older clients send the prepaid LCD in the reading field alone.
+    register_already = prev_reading > PREPAID_DISPLAY_MAX
+    if (
+        observed_balance is None
+        and observed_register is not None
+        and _looks_like_prepaid(observed_register)
+        and not register_already
+        and meter_mode != "postpaid"
+    ):
+        observed_balance = observed_register
+
+    if meter_mode == "postpaid":
+        if previous and observed_register is not None and prev_reading > 0 and observed_register > prev_reading:
+            return round(observed_register - prev_reading, 2), observed_register, None
+        stored = observed_register if observed_register is not None else prev_reading
+        return 0.0, stored, None
 
     if (
-        prev_reading > 0
-        and _looks_like_prepaid(prev_reading)
-        and _looks_like_prepaid(current_reading)
+        previous
+        and observed_register is not None
+        and prev_reading > PREPAID_DISPLAY_MAX
+        and observed_register < prev_reading
     ):
-        resolved_balance = balance_units if balance_units is not None else current_reading
-        if current_reading < prev_reading:
-            return round(prev_reading - current_reading, 2), current_reading, resolved_balance
-        # Remaining units went up: a recharge was applied on the meter.
-        return 0.0, current_reading, resolved_balance
+        return 0.0, observed_register, observed_balance
 
-    if prev_reading > 0 and current_reading > prev_reading:
-        return round(current_reading - prev_reading, 2), current_reading, balance_units
+    if (
+        previous
+        and observed_register is not None
+        and prev_reading > 0
+        and observed_register > prev_reading
+        and (prev_reading > PREPAID_DISPLAY_MAX or observed_register > PREPAID_DISPLAY_MAX)
+    ):
+        return round(observed_register - prev_reading, 2), observed_register, observed_balance
 
-    if prev_balance is not None and balance_units is not None:
-        drop = float(prev_balance) - float(balance_units)
-        if drop > 0:
-            return round(drop, 2), current_reading, balance_units
+    baseline = None
+    if prev_balance is not None and prev_balance > 0:
+        baseline = prev_balance
+    elif previous and _looks_like_prepaid(prev_reading) and prev_reading > 0:
+        baseline = prev_reading
 
-    if balance_units is None and _looks_like_prepaid(current_reading):
-        balance_units = current_reading
-    return 0.0, current_reading, balance_units
+    if baseline is not None and observed_balance is not None:
+        stored = observed_register if observed_register is not None else observed_balance
+        if observed_balance < baseline:
+            return round(baseline - observed_balance, 2), stored, observed_balance
+        return 0.0, stored, observed_balance
+
+    stored = observed_register if observed_register is not None else (observed_balance if observed_balance is not None else prev_reading)
+    if observed_balance is None and observed_register is not None and _looks_like_prepaid(observed_register):
+        observed_balance = observed_register
+    return 0.0, stored, observed_balance
+
+
+def _without_rate_outliers(intervals: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    """Drop intervals whose daily rate is more than 3× the lower median."""
+    if len(intervals) < 2:
+        return intervals
+    rates = sorted(iv[2] for iv in intervals)
+    median = rates[(len(rates) - 1) // 2]
+    if median <= 0:
+        return intervals
+    kept = [iv for iv in intervals if iv[2] <= median * 3]
+    return kept or intervals
 
 
 def compute_daily_average(readings: list[dict]) -> float:
-    """Units consumed per day from intervals that actually recorded usage.
+    """Units per day across the calendar span of real readings.
 
-    Elapsed time is the sum of those intervals (minimum window: 1 hour), so a
-    seed enrollment row or a recharge in the middle does not dilute the rate.
-    ``readings`` must be sorted ascending.
+    Quiet days and recharges stay in the span. Intervals shorter than an hour
+    do not contribute units. A single short window produces no rate, so the
+    balance does not start moving until a second real reading is far enough
+    apart. ``readings`` must be sorted ascending.
     """
     dated = [
         r for r in readings
@@ -117,24 +188,27 @@ def compute_daily_average(readings: list[dict]) -> float:
     if len(dated) < 2:
         return 0.0
 
-    total_units = 0.0
-    total_seconds = 0.0
+    start = _parse_iso(dated[0]["reading_date"])
+    end = _parse_iso(dated[-1]["reading_date"])
+    span_seconds = (end - start).total_seconds()
+    if span_seconds < MIN_INTERVAL_SECONDS:
+        return 0.0
+
+    intervals: list[tuple[float, float, float]] = []
     for prev, curr in zip(dated, dated[1:]):
         used = float(curr.get("units_used") or 0)
         if used <= 0:
             continue
-        t0 = _parse_iso(prev["reading_date"])
-        t1 = _parse_iso(curr["reading_date"])
-        elapsed = (t1 - t0).total_seconds()
-        if elapsed <= 0:
+        elapsed = (_parse_iso(curr["reading_date"]) - _parse_iso(prev["reading_date"])).total_seconds()
+        if elapsed < MIN_INTERVAL_SECONDS:
             continue
-        total_units += used
-        total_seconds += elapsed
+        intervals.append((used, elapsed, used / (elapsed / 86400)))
 
+    accepted = _without_rate_outliers(intervals)
+    total_units = sum(iv[0] for iv in accepted)
     if total_units <= 0:
         return 0.0
-    elapsed_days = max(total_seconds / 86400, 1 / 24)
-    return total_units / elapsed_days
+    return total_units / (span_seconds / 86400)
 
 
 async def _recent_readings(user_id: str, meter_number: str, provider_code: str, days: int = 30) -> list[dict]:
@@ -158,42 +232,58 @@ async def _latest_reading(user_id: str, meter_number: str, provider_code: str) -
 # ============== LIVE PROJECTION ==============
 
 def project_meter(meter: dict, now: Optional[datetime] = None) -> dict:
-    """Project a meter's balance forward from its last event to ``now``."""
-    now = now or datetime.now(timezone.utc)
-    daily_average = float(meter.get("daily_average") or 0)
-    usage_per_hour = daily_average / 24
+    """Project a prepaid balance forward, or hold the last confirmed reading.
 
+    Decay runs only for a prepaid meter with a positive rate and a reading
+    newer than ``STALE_AFTER_DAYS``. Postpaid accounts and a missing rate
+    keep the last confirmed balance still.
+    """
+    now = now or datetime.now(timezone.utc)
+    mode = resolve_meter_mode(meter.get("provider_code") or "", meter)
+    daily_average = float(meter.get("daily_average") or 0)
     reading_at = _parse_iso(meter.get("reading_date")) or now
     hours_elapsed = max((now - reading_at).total_seconds() / 3600, 0.0)
+    stale = hours_elapsed > STALE_AFTER_DAYS * 24
 
     balance = meter.get("balance_units")
-    projected = None
-    if balance is not None:
-        projected = max(float(balance) - usage_per_hour * hours_elapsed, 0.0)
+    can_project = mode == "prepaid" and balance is not None and daily_average > 0 and not stale
 
     days_remaining = None
     depletion_at = None
-    if projected is not None and daily_average > 0:
+    if can_project:
+        usage_per_hour = daily_average / 24
+        projected = max(float(balance) - usage_per_hour * hours_elapsed, 0.0)
         days_remaining = projected / daily_average
         depletion_at = (now + timedelta(days=days_remaining)).isoformat()
+    else:
+        usage_per_hour = 0.0
+        projected = float(balance) if balance is not None else None
 
     return {
         **meter,
+        "meter_mode": mode,
         "projected_balance_units": round(projected, 2) if projected is not None else None,
         "usage_per_hour": round(usage_per_hour, 4),
         "projected_days_remaining": round(days_remaining, 1) if days_remaining is not None else None,
         "projected_depletion_at": depletion_at,
         "projection_at": now.isoformat(),
         "hours_since_reading": round(hours_elapsed, 2),
-        "is_stale": hours_elapsed > STALE_AFTER_DAYS * 24,
+        "is_stale": stale,
+        "projection_active": can_project,
+        "is_estimate": can_project,
+        "last_confirmed_at": meter.get("reading_date"),
     }
 
 
 async def get_latest_meters(user_id: str) -> list[dict]:
-    """Latest event per (meter_number, provider_code) for the user."""
+    """Latest event per (meter_number, provider_code) for the user.
+
+    Loads this user's readings and keeps the newest per meter. A global cap
+    on the newest events dropped quiet meters once another meter was noisy.
+    """
     rows = await db.meter_readings.find(
         {"user_id": user_id}, {"_id": 0}
-    ).sort("reading_date", -1).to_list(500)
+    ).sort("reading_date", -1).to_list(None)
 
     latest: dict[str, dict] = {}
     for row in rows:
@@ -203,23 +293,36 @@ async def get_latest_meters(user_id: str) -> list[dict]:
     return list(latest.values())
 
 
+async def _with_fresh_rate(meter: dict, user_id: str) -> dict:
+    """Recompute the daily rate from stored events so one bad row cannot stick."""
+    history = await _recent_readings(user_id, meter["meter_number"], meter["provider_code"])
+    if not any(r.get("id") == meter.get("id") for r in history):
+        history = history + [meter]
+    return {**meter, "daily_average": round(compute_daily_average(history), 2)}
+
+
 async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
     """Projected state of every monitored meter, plus a summary. Optionally
-    re-evaluates alerts against the projected balances so notifications fire
-    even when no new reading has been posted."""
+    re-evaluates alerts against the balance the app is showing."""
     now = datetime.now(timezone.utc)
-    meters = [project_meter(m, now) for m in await get_latest_meters(user_id)]
+    meters = []
+    for raw in await get_latest_meters(user_id):
+        meters.append(project_meter(await _with_fresh_rate(raw, user_id), now))
 
     if evaluate_alerts:
         for meter in meters:
-            projected = meter.get("projected_balance_units")
-            if projected is not None:
-                await check_meter_alerts(
-                    user_id,
-                    meter["meter_number"],
-                    projected,
-                    float(meter.get("daily_average") or 0),
-                )
+            shown = meter.get("projected_balance_units")
+            if shown is None:
+                continue
+            # A held balance (no rate, or a stale reading) only alerts when the
+            # last confirmed reading itself is low — not because a bad rate
+            # counted the meter down to zero.
+            await check_meter_alerts(
+                user_id,
+                meter["meter_number"],
+                shown,
+                float(meter.get("daily_average") or 0) if meter.get("projection_active") else 0,
+            )
 
     balances = [m["projected_balance_units"] for m in meters if m.get("projected_balance_units") is not None]
     depletions = [m["projected_days_remaining"] for m in meters if m.get("projected_days_remaining") is not None]
@@ -238,46 +341,89 @@ async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
 
 # ============== EVENT WRITES ==============
 
+def _same_observation(existing: dict, current_reading: float, balance_units: Optional[float]) -> bool:
+    if abs(float(existing.get("current_reading") or 0) - float(current_reading)) > 0.05:
+        return False
+    existing_balance = existing.get("balance_units")
+    if balance_units is None:
+        return existing_balance is None
+    if existing_balance is None:
+        return False
+    return abs(float(existing_balance) - float(balance_units)) <= 0.05
+
+
 async def record_reading(
     user_id: str,
     meter_number: str,
     provider_code: str,
-    current_reading: float,
+    current_reading: Optional[float] = None,
     balance_units: Optional[float] = None,
     balance_amount: Optional[float] = None,
     source: str = "manual",
 ) -> dict:
-    """Store a meter reading event and recompute consumption stats."""
-    previous = await _latest_reading(user_id, meter_number, provider_code)
-    previous_reading = float(previous.get("current_reading") or 0) if previous else 0.0
-    units_used, current_reading, balance_units = consumption_from_previous(
-        previous, current_reading, balance_units
-    )
+    """Store a meter reading event and recompute consumption stats.
 
-    reading = MeterReading(
-        user_id=user_id,
-        meter_number=meter_number,
-        provider_code=provider_code,
-        reading_type=_reading_type_for(provider_code),
-        current_reading=current_reading,
-        previous_reading=previous_reading,
-        units_used=round(units_used, 2),
-        balance_units=balance_units,
-        balance_amount=balance_amount,
-        source=source,
-    )
-    doc = reading.model_dump()
+    A second save that still points at the same previous event is returned
+    unchanged when the numbers match, and rejected when they do not.
+    """
+    if current_reading is None and balance_units is None:
+        raise ValueError("current_reading or balance_units is required")
 
-    history = await _recent_readings(user_id, meter_number, provider_code, days=30)
-    daily_average = compute_daily_average(history + [doc])
-    doc["daily_average"] = round(daily_average, 2)
-    if balance_units is not None and daily_average > 0:
-        doc["estimated_days_remaining"] = int(float(balance_units) / daily_average)
+    for attempt in range(2):
+        previous = await _latest_reading(user_id, meter_number, provider_code)
+        mode = resolve_meter_mode(provider_code, previous)
+        units_used, resolved_reading, resolved_balance = consumption_from_previous(
+            previous, current_reading, balance_units, meter_mode=mode,
+        )
+        clash = None
+        if previous and previous.get("id"):
+            clash = await db.meter_readings.find_one(
+                {
+                    "user_id": user_id,
+                    "meter_number": meter_number,
+                    "provider_code": provider_code,
+                    "previous_event_id": previous["id"],
+                },
+                {"_id": 0},
+            )
+        if clash:
+            if clash.get("source") != "recharge" and _same_observation(clash, resolved_reading, resolved_balance):
+                return clash
+            # A token credit landed first: measure this photo against the new balance.
+            if clash.get("source") == "recharge" and attempt == 0:
+                continue
+            raise ReadingConflict("Another reading was just saved for this meter. Refresh and try again.")
 
-    await db.meter_readings.insert_one(doc)
-    await check_meter_alerts(user_id, meter_number, balance_units or 0, daily_average)
-    doc.pop("_id", None)
-    return doc
+        previous_reading = float(previous.get("current_reading") or 0) if previous else 0.0
+        reading = MeterReading(
+            user_id=user_id,
+            meter_number=meter_number,
+            provider_code=provider_code,
+            reading_type=_reading_type_for(provider_code),
+            current_reading=resolved_reading,
+            previous_reading=previous_reading,
+            units_used=round(units_used, 2),
+            balance_units=resolved_balance,
+            balance_amount=balance_amount,
+            meter_mode=mode,
+            previous_event_id=previous.get("id") if previous else None,
+            source=source,
+        )
+        doc = reading.model_dump()
+
+        history = await _recent_readings(user_id, meter_number, provider_code, days=30)
+        daily_average = compute_daily_average(history + [doc])
+        doc["daily_average"] = round(daily_average, 2)
+        if resolved_balance is not None and daily_average > 0 and mode == "prepaid":
+            doc["estimated_days_remaining"] = int(float(resolved_balance) / daily_average)
+
+        await db.meter_readings.insert_one(doc)
+        if mode == "prepaid":
+            await check_meter_alerts(user_id, meter_number, resolved_balance or 0, daily_average)
+        doc.pop("_id", None)
+        return doc
+
+    raise ReadingConflict("Another reading was just saved for this meter. Refresh and try again.")
 
 
 async def record_recharge(
@@ -294,8 +440,11 @@ async def record_recharge(
     previous = await _latest_reading(user_id, meter_number, provider_code)
 
     base_balance = 0.0
+    fresh_rate = 0.0
     if previous:
-        projected = project_meter(previous, now).get("projected_balance_units")
+        rated = await _with_fresh_rate(previous, user_id)
+        fresh_rate = float(rated.get("daily_average") or 0)
+        projected = project_meter(rated, now).get("projected_balance_units")
         base_balance = float(projected or 0)
 
     reading = MeterReading(
@@ -303,14 +452,17 @@ async def record_recharge(
         meter_number=meter_number,
         provider_code=provider_code,
         reading_type=_reading_type_for(provider_code),
+        # Leave the last LCD figure alone. The next photo diffs against balance_units.
         current_reading=float(previous.get("current_reading") or 0) if previous else 0.0,
         previous_reading=float(previous.get("current_reading") or 0) if previous else None,
         units_used=0.0,
         balance_units=round(base_balance + float(units), 2),
         balance_amount=amount,
-        daily_average=float(previous.get("daily_average") or 0) if previous else 0.0,
+        daily_average=fresh_rate,
         last_recharge_date=now.isoformat(),
         last_recharge_amount=float(units),
+        meter_mode=resolve_meter_mode(provider_code, previous),
+        previous_event_id=previous.get("id") if previous else None,
         source="recharge",
     )
     doc = reading.model_dump()

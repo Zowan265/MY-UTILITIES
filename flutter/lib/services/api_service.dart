@@ -2052,6 +2052,9 @@ class ApiService {
           'usage_per_hour': daily / 24,
           'projected_days_remaining': daily > 0 ? balance / daily : null,
           'projection_at': now,
+          'projection_active': daily > 0,
+          'is_estimate': daily > 0,
+          'meter_mode': 'prepaid',
         };
       }).toList();
       return {
@@ -2914,7 +2917,7 @@ class ApiService {
   static Future<Map<String, dynamic>> confirmMeterReading({
     required String meterNumber,
     required String providerCode,
-    required double currentReading,
+    double? currentReading,
     double? balanceUnits,
   }) async {
     if (offlineMode) {
@@ -2928,8 +2931,8 @@ class ApiService {
         headers: await _authHeaders,
         body: jsonEncode({
           'provider_code': providerCode,
-          'current_reading': currentReading,
-          'balance_units': balanceUnits,
+          if (currentReading != null) 'current_reading': currentReading,
+          if (balanceUnits != null) 'balance_units': balanceUnits,
         }),
       ).timeout(const Duration(seconds: 30));
 

@@ -22,6 +22,13 @@ def test_parse_thursday_reading():
     assert parsed["balance_units"] == pytest.approx(128.95)
 
 
+def test_unlabeled_numbers_are_not_guessed():
+    parsed = parse_meter_display_text("882211 42.10 15000")
+    assert parsed["balance_units"] is None
+    assert parsed["current_reading"] is None
+    assert "882211" in parsed["raw_text"]
+
+
 def test_heif_magic_bytes():
     header = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 20
     assert _is_heif(header)

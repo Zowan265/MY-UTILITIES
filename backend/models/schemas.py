@@ -187,6 +187,8 @@ class MeterReading(BaseModel):
     estimated_days_remaining: Optional[int] = None
     last_recharge_date: Optional[str] = None
     last_recharge_amount: Optional[float] = None
+    meter_mode: Optional[str] = None  # prepaid, postpaid
+    previous_event_id: Optional[str] = None
     source: str = "manual"  # manual, recharge, api, ocr
     reading_date: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
