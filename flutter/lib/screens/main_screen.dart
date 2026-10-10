@@ -3,19 +3,21 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import '../utils/ios_ui.dart';
+import '../widgets/app_background.dart';
 import '../widgets/biller_picker_sheet.dart';
 import '../widgets/session_activity_listener.dart';
 import '../constants/support_contact.dart';
 import '../widgets/smart_pay_nav_bar.dart';
+import '../widgets/wallet_topup_sheet.dart';
 import 'home_tab.dart';
-import 'wallet_tab.dart';
+import 'bills_tab.dart';
 import 'monitoring_tab.dart';
 import 'profile_tab.dart';
 import 'buy_token_screen.dart';
 import '../services/api_service.dart';
 import '../utils/app_navigation.dart';
 
-/// Single navigation shell — SmartPay redesign (Home · Pay · FAB · Monitoring · Profile).
+/// Home, Bills, center Pay, Usage, Account.
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -33,7 +35,7 @@ class _MainScreenState extends State<MainScreen> {
 
   late final List<Widget> _tabs = <Widget>[
     HomeTab(onNavigateToTab: _onNavigateToTab),
-    const WalletTab(),
+    const BillsTab(),
     const MonitoringTab(),
     const ProfileTab(),
   ];
@@ -62,6 +64,9 @@ class _MainScreenState extends State<MainScreen> {
     await showBillerPickerSheet(
       context,
       providers: List<Provider>.from(providers),
+      onTopUp: () async {
+        await showWalletTopUpAmountSheet(context);
+      },
       onProviderSelected: (provider) {
         AppNavigation.push(context, BuyTokenScreen(provider: provider));
       },
@@ -74,8 +79,10 @@ class _MainScreenState extends State<MainScreen> {
     applyIosSystemChrome(isDark: isDark);
 
     return SessionActivityListener(
-      child: Scaffold(
-        backgroundColor: AppTheme.backgroundLight,
+      child: AppBackground(
+        subtle: true,
+        child: Scaffold(
+        backgroundColor: Colors.transparent,
         extendBody: true,
         body: Stack(
           children: [
@@ -114,6 +121,7 @@ class _MainScreenState extends State<MainScreen> {
           onTap: (i) => setState(() => _currentIndex = i),
           onPayTap: _openBillerPicker,
         ),
+      ),
       ),
     );
   }

@@ -8,6 +8,7 @@ Future<void> showBillerPickerSheet(
   BuildContext context, {
   required List<Provider> providers,
   required void Function(Provider provider) onProviderSelected,
+  VoidCallback? onTopUp,
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -55,7 +56,7 @@ Future<void> showBillerPickerSheet(
                             style: Theme.of(ctx).textTheme.headlineMedium?.copyWith(fontSize: 22),
                           ),
                           Text(
-                            'Electricity, water, or TV — done in about 30 seconds.',
+                            'Top up the wallet, then pay electricity, water, TV, or tax.',
                             style: Theme.of(ctx).textTheme.bodySmall,
                           ),
                         ],
@@ -73,6 +74,49 @@ Future<void> showBillerPickerSheet(
                   controller: scrollController,
                   padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 16),
                   children: [
+                    if (onTopUp != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: FintechCard(
+                          padding: const EdgeInsets.all(14),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            onTopUp();
+                          },
+                          accentColor: AppColors.primary,
+                          interactive: true,
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 44,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: AppColors.primary.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                                child: const Icon(Icons.account_balance_wallet_rounded, color: AppColors.primary, size: 22),
+                              ),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Top up wallet',
+                                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(fontSize: 14.5),
+                                    ),
+                                    Text(
+                                      'Add money before a token or bill payment',
+                                      style: Theme.of(ctx).textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(Icons.chevron_right, color: Theme.of(ctx).textTheme.bodySmall?.color),
+                            ],
+                          ),
+                        ),
+                      ),
                     if (electricity.isNotEmpty)
                       _BillerSection(
                         title: 'Electricity',

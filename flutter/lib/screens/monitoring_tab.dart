@@ -14,7 +14,14 @@ import '../widgets/fintech_components.dart';
 const Duration kLivePollInterval = Duration(seconds: 30);
 
 class MonitoringTab extends StatefulWidget {
-  const MonitoringTab({super.key});
+  final String? focusMeterNumber;
+  final String? focusProviderCode;
+
+  const MonitoringTab({
+    super.key,
+    this.focusMeterNumber,
+    this.focusProviderCode,
+  });
 
   @override
   State<MonitoringTab> createState() => _MonitoringTabState();
@@ -341,6 +348,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
         );
         _loading = false;
       });
+      _focusRequestedMeter();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -348,6 +356,22 @@ class _MonitoringTabState extends State<MonitoringTab> {
         _loading = false;
       });
     }
+  }
+
+  void _focusRequestedMeter() {
+    final number = widget.focusMeterNumber;
+    if (number == null || number.isEmpty) return;
+    final provider = widget.focusProviderCode?.toUpperCase();
+    final match = _meterOptions.cast<_MeterOption?>().firstWhere(
+          (meter) =>
+              meter!.meterNumber == number &&
+              (provider == null || meter.providerCode.toUpperCase() == provider),
+          orElse: () => null,
+        );
+    if (match == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onMeterSelected(match.key);
+    });
   }
 
   List<_MeterOption> _buildMeterOptions(
@@ -738,7 +762,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
     if (_error != null) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(title: const Text('Real-Time Monitoring')),
+        appBar: AppBar(title: const Text('Usage')),
         body: AppErrorView(error: _error!, onRetry: _loadInitialData),
       );
     }
@@ -746,7 +770,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Real-Time Monitoring'),
+        title: const Text('Usage'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -942,6 +966,15 @@ class _MonitoringTabState extends State<MonitoringTab> {
                       _depletionLabel(_selectedMeter)!,
                       style: TextStyle(
                         fontSize: 12,
+                        color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                      ),
+                    ),
+                  if (_isProjecting(_selectedMeter))
+                    Text(
+                      'Usage based on projected values',
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        fontSize: 10,
                         color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                       ),
                     ),

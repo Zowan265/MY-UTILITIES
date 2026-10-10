@@ -9,12 +9,14 @@ class RecentTransactionsWidget extends StatelessWidget {
   final List<Transaction> transactions;
   final VoidCallback? onViewAll;
   final void Function(Transaction)? onTap;
+  final String title;
 
   const RecentTransactionsWidget({
     super.key,
     required this.transactions,
     this.onViewAll,
     this.onTap,
+    this.title = 'What should we keep running?',
   });
 
   IconData _iconFor(String code) {
@@ -38,13 +40,18 @@ class RecentTransactionsWidget extends StatelessWidget {
     return AppTheme.primary;
   }
 
-  Color _bgFor(String code) {
-    if (code.contains('ESCOM')) return const Color(0xFFFFFBEB);
-    if (code.contains('LWB') || code.contains('BWB') || code.contains('NRWB')) {
-      return const Color(0xFFEFF6FF);
+  Color _bgFor(BuildContext context, String code) {
+    late final Color wash;
+    if (code.contains('ESCOM')) {
+      wash = const Color(0xFFFFFBEB);
+    } else if (code.contains('LWB') || code.contains('BWB') || code.contains('NRWB')) {
+      wash = const Color(0xFFEFF6FF);
+    } else if (code.contains('DSTV') || code.contains('GOTV')) {
+      wash = const Color(0xFFF5F3FF);
+    } else {
+      wash = AppTheme.primaryContainer;
     }
-    if (code.contains('DSTV') || code.contains('GOTV')) return const Color(0xFFF5F3FF);
-    return AppTheme.primaryContainer;
+    return AppTheme.iconWash(context, wash);
   }
 
   TransactionStatus _status(String s) {
@@ -71,11 +78,11 @@ class RecentTransactionsWidget extends StatelessWidget {
               Row(
                 children: [
                   Text(
-                    'Recent Transactions',
+                    title,
                     style: GoogleFonts.plusJakartaSans(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF1A1A1A),
+                      color: AppTheme.textPrimaryColor(context),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -108,7 +115,7 @@ class RecentTransactionsWidget extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(32),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.cardColor(context),
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Center(
@@ -131,11 +138,11 @@ class RecentTransactionsWidget extends StatelessWidget {
           else
             Container(
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppTheme.cardColor(context),
                 borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withAlpha(13),
+                    color: Colors.black.withAlpha(AppTheme.isDarkMode(context) ? 40 : 13),
                     blurRadius: 16,
                     offset: const Offset(0, 2),
                   ),
@@ -145,16 +152,16 @@ class RecentTransactionsWidget extends StatelessWidget {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: transactions.length,
-                separatorBuilder: (_, __) => const Divider(
+                separatorBuilder: (_, __) => Divider(
                   height: 1,
                   indent: 72,
-                  color: Color(0xFFF0F0F0),
+                  color: AppTheme.dividerColor(context),
                 ),
                 itemBuilder: (context, index) {
                   final tx = transactions[index];
                   final icon = _iconFor(tx.providerCode);
                   final iconColor = _colorFor(tx.providerCode);
-                  final iconBg = _bgFor(tx.providerCode);
+                  final iconBg = _bgFor(context, tx.providerCode);
 
                   return GestureDetector(
                     onTap: onTap != null ? () => onTap!(tx) : null,
@@ -178,7 +185,7 @@ class RecentTransactionsWidget extends StatelessWidget {
                                   style: GoogleFonts.plusJakartaSans(
                                     fontSize: 13,
                                     fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF1A1A1A),
+                                    color: AppTheme.textPrimaryColor(context),
                                   ),
                                 ),
                                 Text(

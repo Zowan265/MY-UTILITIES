@@ -18,10 +18,16 @@ import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
 import '../utils/admin_navigation.dart';
 import '../widgets/fintech_components.dart';
+import 'history_tab.dart';
+import 'wallet_tab.dart';
 import 'login_screen.dart';
+import 'organization_tab.dart';
 import 'rewards_tab.dart';
-import 'split_bills_tab.dart';
+import 'saved_accounts_screen.dart';
 import 'scheduling_tab.dart';
+import 'smart_assistant_tab.dart';
+import 'split_bills_tab.dart';
+import 'subscriptions_tab.dart';
 
 class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
@@ -77,9 +83,9 @@ class _ProfileTabState extends State<ProfileTab> {
     final bottomPad = 96 + MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
-      backgroundColor: AppColors.backgroundLight,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        title: const Text('Profile'),
+        title: const Text('My Account'),
         elevation: 0,
       ),
       body: ListView(
@@ -90,12 +96,6 @@ class _ProfileTabState extends State<ProfileTab> {
             subtitle: user?.phone ?? user?.email ?? '',
             badge: user?.isAdmin == true ? 'Admin' : null,
           ),
-          const SizedBox(height: 24),
-
-          FintechCard(
-            child: ContactSupportButtons(),
-          ),
-
           const SizedBox(height: 24),
 
           if (user?.isAdmin == true) ...[
@@ -113,9 +113,61 @@ class _ProfileTabState extends State<ProfileTab> {
             const SizedBox(height: 24),
           ],
 
+          FintechCard(
+            child: ContactSupportButtons(),
+          ),
+
+          const SizedBox(height: 24),
+
           FintechSettingsGroup(
             title: 'Features',
             children: [
+              FintechSettingsTile(
+                icon: Icons.account_balance_wallet_rounded,
+                iconColor: AppColors.primary,
+                title: 'Wallet',
+                subtitle: 'Balance, top up, and transfers',
+                onTap: () => AppNavigation.push(context, const WalletTab()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.receipt_long_rounded,
+                iconColor: AppColors.info,
+                title: 'History',
+                subtitle: 'All payments and receipts',
+                onTap: () => AppNavigation.push(context, const HistoryTab()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.bookmark_rounded,
+                iconColor: AppColors.water,
+                title: 'Saved meters',
+                subtitle: 'Meters and accounts you reuse',
+                onTap: () =>
+                    AppNavigation.push(context, const SavedAccountsScreen()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.auto_mode_rounded,
+                iconColor: AppColors.primary,
+                title: 'Smart Assistant',
+                subtitle: 'Auto-pay and usage alerts',
+                onTap: () =>
+                    AppNavigation.push(context, const SmartAssistantTab()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.live_tv_rounded,
+                iconColor: AppColors.tv,
+                title: 'Subscriptions',
+                subtitle: 'TV packages and renewals',
+                onTap: () =>
+                    AppNavigation.push(context, const SubscriptionsTab()),
+              ),
+              FintechSettingsTile(
+                icon: Icons.groups_rounded,
+                iconColor: AppColors.tv,
+                title: 'Family & teams',
+                subtitle: 'Shared bills and members',
+                onTap: () =>
+                    AppNavigation.push(context, const OrganizationTab()),
+              ),
               FintechSettingsTile(
                 icon: Icons.stars_rounded,
                 iconColor: AppColors.electricity,
@@ -238,7 +290,7 @@ class _ProfileTabState extends State<ProfileTab> {
               FintechSettingsTile(
                 icon: Icons.person_outline,
                 iconColor: AppColors.primary,
-                title: 'Edit Profile',
+                title: 'Profile Details',
                 subtitle: (user?.phone ?? '').isNotEmpty
                     ? 'Name, email, phone'
                     : 'Add phone for phone + PIN login',
@@ -254,7 +306,7 @@ class _ProfileTabState extends State<ProfileTab> {
               FintechSettingsTile(
                 icon: Icons.help_outline,
                 iconColor: AppColors.info,
-                title: 'Help & Support',
+                title: 'Help Center',
                 subtitle: SupportContact.displayPhone,
                 onTap: () => AppNavigation.push(
                   context,

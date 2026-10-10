@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../constants/accent_palettes.dart';
 import '../utils/theme.dart';
 
-/// Floating pill nav with center Pay FAB — matches SmartPay redesign prototype.
+/// Home, Bills, center Pay, Usage, Account — SmartPay's own services.
 class SmartPayNavBar extends StatelessWidget {
   final int currentIndex;
   final ValueChanged<int> onTap;
@@ -19,15 +19,15 @@ class SmartPayNavBar extends StatelessWidget {
 
   static const _leftItems = [
     _NavItem(icon: Icons.home_outlined, activeIcon: Icons.home, label: 'Home', index: 0),
-    _NavItem(icon: Icons.account_balance_wallet_outlined, activeIcon: Icons.account_balance_wallet, label: 'Wallet', index: 1),
+    _NavItem(icon: Icons.receipt_long_outlined, activeIcon: Icons.receipt_long, label: 'Bills', index: 1),
   ];
 
   static const _rightItems = [
-    _NavItem(icon: Icons.monitor_heart_outlined, activeIcon: Icons.monitor_heart, label: 'Monitor', index: 2),
+    _NavItem(icon: Icons.bar_chart_outlined, activeIcon: Icons.bar_chart, label: 'Usage', index: 2),
     _NavItem(
       icon: Icons.account_circle_outlined,
       activeIcon: Icons.account_circle,
-      label: 'Profile',
+      label: 'Account',
       index: 3,
     ),
   ];

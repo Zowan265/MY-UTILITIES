@@ -4,17 +4,19 @@ import 'package:provider/provider.dart' hide Provider;
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../models/models.dart';
+import '../utils/admin_navigation.dart';
 import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../theme/app_theme.dart';
 import '../widgets/error_states.dart';
-import '../widgets/dashboard/stats_hero_widget.dart';
 import '../widgets/dashboard/service_grid_widget.dart';
 import '../widgets/dashboard/recent_transactions_widget.dart';
-import '../widgets/lifestyle_photo.dart';
 import '../widgets/more_services_sheet.dart';
+import '../widgets/service_contract_card.dart';
+import '../widgets/wallet_topup_sheet.dart';
 import 'buy_token_screen.dart';
 import 'history_tab.dart';
+import 'monitoring_tab.dart';
 
 class HomeTab extends StatefulWidget {
   final Function(int)? onNavigateToTab;
@@ -27,7 +29,9 @@ class HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<HomeTab> {
   Map<String, dynamic> _stats = {};
+  Map<String, dynamic>? _wallet;
   List<Transaction> _recentTransactions = [];
+  List<SavedAccount> _savedAccounts = [];
   List<Provider> _providers = [];
   bool _loading = true;
   AppError? _error;
@@ -50,12 +54,22 @@ class _HomeTabState extends State<HomeTab> {
         ApiService.getTransactions(),
         ApiService.getProviders(),
       ]);
+      Map<String, dynamic>? wallet;
+      List<SavedAccount> saved = [];
+      try {
+        wallet = await ApiService.getWallet();
+      } catch (_) {}
+      try {
+        saved = await ApiService.getSavedAccounts();
+      } catch (_) {}
 
       if (mounted) {
         setState(() {
           _stats = results[0] as Map<String, dynamic>;
           _recentTransactions = (results[1] as List<Transaction>).take(5).toList();
           _providers = results[2] as List<Provider>;
+          _wallet = wallet;
+          _savedAccounts = saved;
           _loading = false;
         });
       }
@@ -71,21 +85,9 @@ class _HomeTabState extends State<HomeTab> {
 
   double get _monthSpent => (_stats['total_spent'] as num?)?.toDouble() ?? 0;
 
-  int get _txCount => (_stats['total_tokens'] as num?)?.toInt() ?? _recentTransactions.length;
+  double? get _walletBalance => (_wallet?['balance'] as num?)?.toDouble();
 
-  double _categorySpend(String type) {
-    return _recentTransactions
-        .where((t) {
-          final c = t.providerCode.toUpperCase();
-          if (type == 'electricity') return c.contains('ESCOM');
-          if (type == 'water') return c.contains('LWB') || c.contains('BWB') || c.contains('NRWB');
-          if (type == 'tv') return c.contains('DSTV') || c.contains('GOTV') || c.contains('STAR');
-          return false;
-        })
-        .fold(0.0, (sum, t) => sum + t.amount);
-  }
-
-  void _navigateToBuyToken(String type, {String? providerCode}) {
+  void _navigateToBuyToken(String type, {String? providerCode, String? account}) {
     Provider provider;
     if (providerCode != null) {
       provider = _providers.firstWhere(
@@ -103,7 +105,10 @@ class _HomeTabState extends State<HomeTab> {
         orElse: () => Provider(code: type.toUpperCase(), name: type, type: type),
       );
     }
-    AppNavigation.push(context, BuyTokenScreen(provider: provider));
+    AppNavigation.push(
+      context,
+      BuyTokenScreen(provider: provider, prefilledAccount: account),
+    );
   }
 
   String _greeting() {
@@ -127,7 +132,7 @@ class _HomeTabState extends State<HomeTab> {
     final displayName = user?.fullName.split(' ').first ?? 'User';
 
     return Scaffold(
-      backgroundColor: AppTheme.backgroundLight,
+      backgroundColor: Colors.transparent,
       body: RefreshIndicator(
         onRefresh: _loadData,
         color: AppTheme.primary,
@@ -159,7 +164,7 @@ class _HomeTabState extends State<HomeTab> {
                                       style: GoogleFonts.plusJakartaSans(
                                         fontSize: 20,
                                         fontWeight: FontWeight.w800,
-                                        color: const Color(0xFF1A1A1A),
+                                        color: AppTheme.textPrimaryColor(context),
                                       ),
                                     ),
                                     Text(
@@ -203,21 +208,74 @@ class _HomeTabState extends State<HomeTab> {
                           ),
                         ),
                       ),
-                      SliverToBoxAdapter(
-                        child: HouseholdPayHero(
-                          onPayNow: () => _navigateToBuyToken('electricity'),
+                      if (user?.isAdmin == true)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                            child: Material(
+                              color: AppTheme.primary.withAlpha(22),
+                              borderRadius: BorderRadius.circular(16),
+                              child: InkWell(
+                                onTap: () => openAdminDashboard(context),
+                                borderRadius: BorderRadius.circular(16),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.primary,
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: const Icon(
+                                          Icons.admin_panel_settings_rounded,
+                                          color: Colors.white,
+                                          size: 22,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              'Admin Dashboard',
+                                              style: GoogleFonts.plusJakartaSans(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppTheme.textPrimaryColor(
+                                                  context,
+                                                ),
+                                              ),
+                                            ),
+                                            Text(
+                                              'Users, payments, and operations',
+                                              style: GoogleFonts.plusJakartaSans(
+                                                fontSize: 12,
+                                                color: AppTheme.textMuted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        color: AppTheme.textMuted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                      SliverToBoxAdapter(
-                        child: StatsHeroWidget(
-                          monthSpent: _monthSpent,
-                          txCount: _txCount,
-                          electricitySpent: _categorySpend('electricity'),
-                          waterSpent: _categorySpend('water'),
-                          tvSpent: _categorySpend('tv'),
-                          onViewAll: () => AppNavigation.push(context, const HistoryTab()),
-                        ),
-                      ),
+                      SliverToBoxAdapter(child: _walletCard(context)),
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.only(top: 24),
@@ -230,10 +288,13 @@ class _HomeTabState extends State<HomeTab> {
                           ),
                         ),
                       ),
+                      SliverToBoxAdapter(child: _servicesHeader(context)),
+                      ..._serviceCards(),
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: EdgeInsets.only(top: 24, bottom: bottomPad),
+                          padding: EdgeInsets.only(top: 12, bottom: bottomPad),
                           child: RecentTransactionsWidget(
+                            title: 'Recent payments',
                             transactions: _recentTransactions,
                             onViewAll: () => AppNavigation.push(context, const HistoryTab()),
                           ),
@@ -243,5 +304,168 @@ class _HomeTabState extends State<HomeTab> {
                   ),
       ),
     );
+  }
+
+  Widget _walletCard(BuildContext context) {
+    final balance = _walletBalance;
+    final low = balance != null && balance < 2000;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.primaryDark,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Available wallet balance',
+            style: GoogleFonts.plusJakartaSans(fontSize: 13, color: Colors.white70),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            balance == null ? '—' : 'MWK ${balance.toStringAsFixed(0)}',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 32,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            low
+                ? 'Top up before the next token so the payment does not wait on a transfer.'
+                : 'This month MWK ${_monthSpent.toStringAsFixed(0)} paid from SmartPay.',
+            style: GoogleFonts.plusJakartaSans(fontSize: 13, color: Colors.white70),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.accent,
+              foregroundColor: AppTheme.primaryDark,
+            ),
+            onPressed: () async {
+              await showWalletTopUpAmountSheet(context);
+              if (mounted) _loadData();
+            },
+            child: Text(
+              'Top up',
+              style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _servicesHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 12, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Saved accounts',
+              style: GoogleFonts.plusJakartaSans(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textPrimaryColor(context),
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => widget.onNavigateToTab?.call(1),
+            child: Text(
+              'See all',
+              style: GoogleFonts.plusJakartaSans(
+                fontWeight: FontWeight.w700,
+                color: AppTheme.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  bool _tracksUsage(String code) {
+    final c = code.toUpperCase();
+    return c.contains('ESCOM') ||
+        c.contains('ELEC') ||
+        c.contains('PREPAID') ||
+        c.contains('LWB') ||
+        c.contains('BWB') ||
+        c.contains('NRW') ||
+        c.contains('WATER');
+  }
+
+  List<Widget> _serviceCards() {
+    if (_savedAccounts.isEmpty) {
+      return [
+        ServiceContractCard(
+          title: 'Electricity',
+          subtitle: 'ESCOM prepaid token',
+          amountLabel: 'Pay',
+          statusLabel: 'Buy units when the meter is low',
+          icon: Icons.bolt_rounded,
+          onTap: () => _navigateToBuyToken('electricity'),
+        ),
+        ServiceContractCard(
+          title: 'Water',
+          subtitle: 'Water board account',
+          amountLabel: 'Pay',
+          statusLabel: 'Pay the account on your bill',
+          icon: Icons.water_drop_rounded,
+          onTap: () => _navigateToBuyToken('water'),
+        ),
+        ServiceContractCard(
+          title: 'TV',
+          subtitle: 'DStv, GOtv, or StarTimes',
+          amountLabel: 'Pay',
+          statusLabel: 'Renew a package',
+          icon: Icons.tv_rounded,
+          onTap: () => _navigateToBuyToken('tv'),
+        ),
+      ];
+    }
+
+    return _savedAccounts.take(4).map((account) {
+      final last = _recentTransactions.cast<Transaction?>().firstWhere(
+            (tx) =>
+                tx!.accountNumber == account.accountNumber &&
+                tx.providerCode.toUpperCase() == account.providerCode.toUpperCase(),
+            orElse: () => null,
+          );
+      final code = account.providerCode.toUpperCase();
+      final prepaid = code.contains('ESCOM') || code.contains('PREPAID');
+      return ServiceContractCard(
+        title: account.nickname?.trim().isNotEmpty == true
+            ? account.nickname!
+            : account.providerCode,
+        subtitle: account.accountNumber,
+        amountLabel: last == null ? 'Pay' : 'MWK ${last.amount.toStringAsFixed(0)}',
+        statusLabel: prepaid ? 'Buy a token when you need units' : 'Pay this account',
+        icon: code.contains('ESCOM')
+            ? Icons.bolt_rounded
+            : (code.contains('LWB') || code.contains('BWB') || code.contains('NRW'))
+                ? Icons.water_drop_rounded
+                : Icons.receipt_long_rounded,
+        onTap: () => _navigateToBuyToken(
+          'utility',
+          providerCode: account.providerCode,
+          account: account.accountNumber,
+        ),
+        onViewUsage: _tracksUsage(code)
+            ? () => AppNavigation.push(
+                  context,
+                  MonitoringTab(
+                    focusMeterNumber: account.accountNumber,
+                    focusProviderCode: account.providerCode,
+                  ),
+                )
+            : null,
+      );
+    }).toList();
   }
 }
