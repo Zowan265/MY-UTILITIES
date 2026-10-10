@@ -15,10 +15,12 @@ from models.schemas import MeterReading, MeterAlert
 from utils.database import db
 from utils.auth import get_current_user
 from services.meter_engine import (
+    ReadingConflict,
     record_reading,
     get_live_snapshot,
     get_latest_meters,
     project_meter,
+    resolve_meter_mode,
 )
 from services.meter_ocr import extract_meter_from_image, looks_like_image, parse_meter_display_text
 
@@ -34,7 +36,7 @@ class MeterIdentity(BaseModel):
 
 class ReadingCreate(BaseModel):
     provider_code: str
-    current_reading: float
+    current_reading: Optional[float] = None
     balance_units: Optional[float] = None
     balance_amount: Optional[float] = None
 
@@ -95,7 +97,8 @@ async def add_meter_for_monitoring(
         reading_type="electricity" if "escom" in provider_code.lower() else "water",
         current_reading=0,
         balance_units=0,
-        balance_amount=0
+        balance_amount=0,
+        meter_mode=resolve_meter_mode(provider_code),
     )
 
     await db.meter_readings.insert_one(reading.model_dump())
@@ -119,18 +122,21 @@ async def update_meter_reading(
         current_reading = payload.current_reading
         balance_units = payload.balance_units
         balance_amount = payload.balance_amount
-    if not provider_code or current_reading is None:
-        raise HTTPException(status_code=422, detail="provider_code and current_reading are required")
+    if not provider_code or (current_reading is None and balance_units is None):
+        raise HTTPException(status_code=422, detail="provider_code and a reading or balance are required")
 
-    reading = await record_reading(
-        user_id=current_user["id"],
-        meter_number=meter_number,
-        provider_code=provider_code,
-        current_reading=current_reading,
-        balance_units=balance_units,
-        balance_amount=balance_amount,
-        source="manual",
-    )
+    try:
+        reading = await record_reading(
+            user_id=current_user["id"],
+            meter_number=meter_number,
+            provider_code=provider_code,
+            current_reading=current_reading,
+            balance_units=balance_units,
+            balance_amount=balance_amount,
+            source="manual",
+        )
+    except ReadingConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"success": True, "reading": reading, "live": project_meter(reading)}
 
 
@@ -190,15 +196,20 @@ async def confirm_meter_reading(
     current_user: dict = Depends(get_current_user),
 ):
     """Save a confirmed reading (manual or after OCR review)."""
-    reading = await record_reading(
-        user_id=current_user["id"],
-        meter_number=meter_number,
-        provider_code=payload.provider_code,
-        current_reading=payload.current_reading,
-        balance_units=payload.balance_units,
-        balance_amount=payload.balance_amount,
-        source="ocr",
-    )
+    if payload.current_reading is None and payload.balance_units is None:
+        raise HTTPException(status_code=422, detail="Enter a cumulative reading or a prepaid balance")
+    try:
+        reading = await record_reading(
+            user_id=current_user["id"],
+            meter_number=meter_number,
+            provider_code=payload.provider_code,
+            current_reading=payload.current_reading,
+            balance_units=payload.balance_units,
+            balance_amount=payload.balance_amount,
+            source="ocr",
+        )
+    except ReadingConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"success": True, "reading": reading, "live": project_meter(reading)}
 
 

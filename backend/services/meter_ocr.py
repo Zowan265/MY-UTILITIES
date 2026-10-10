@@ -105,25 +105,14 @@ def parse_meter_display_text(text: str) -> dict[str, Any]:
     reading = _first_match(READING_PATTERNS, normalized)
 
     numbers = _all_numbers(normalized)
-    if balance is None and numbers:
-        # Smallest plausible prepaid balance among detected numbers
-        small = [n for n in numbers if 0 < n <= PREPAID_DISPLAY_MAX]
-        if small:
-            balance = min(small)
-    if reading is None and numbers:
-        large = [n for n in numbers if n > (balance or 0)]
-        if large:
-            reading = max(large)
-        elif len(numbers) >= 2:
-            reading = max(numbers)
-            if balance is None:
-                balance = min(numbers)
-
-    # A single prepaid-style number (160.28) is remaining units, not kWh total.
-    # Expose it on both fields so the confirm form is pre-filled.
-    if balance is not None and reading is None:
+    # One number on the display can pre-fill the form. Several unlabeled
+    # numbers stay blank — a serial, date, or tariff must not become the reading.
+    if balance is None and reading is None and len(numbers) == 1 and 0 < numbers[0] <= PREPAID_DISPLAY_MAX:
+        balance = numbers[0]
+        reading = numbers[0]
+    elif balance is not None and reading is None and len(numbers) == 1:
         reading = balance
-    elif reading is not None and balance is None and 0 < reading <= PREPAID_DISPLAY_MAX:
+    elif reading is not None and balance is None and len(numbers) == 1 and 0 < reading <= PREPAID_DISPLAY_MAX:
         balance = reading
 
     hits = sum(1 for v in (balance, reading) if v is not None)
