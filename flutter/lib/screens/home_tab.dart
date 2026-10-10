@@ -289,7 +289,9 @@ class _HomeTabState extends State<HomeTab> {
                         ),
                       ),
                       SliverToBoxAdapter(child: _servicesHeader(context)),
-                      ..._serviceCards(),
+                      SliverToBoxAdapter(
+                        child: Column(children: _serviceCards()),
+                      ),
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.only(top: 12, bottom: bottomPad),
