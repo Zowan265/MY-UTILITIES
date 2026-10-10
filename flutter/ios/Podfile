@@ -1,5 +1,6 @@
 # ML Kit + mobile_scanner require iOS 15.5+
 platform :ios, '15.5'
+inhibit_all_warnings!
 
 # CocoaPods analytics sends network stats synchronously affecting flutter build latency.
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -41,6 +42,29 @@ post_install do |installer|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.5'
+      # Third-party pods (Google ML Kit, AppAuth, GoogleSignIn, plugin ObjC)
+      # ship deprecation warnings we cannot patch; keep Xcode's issue list clean.
+      config.build_settings['GCC_WARN_INHIBIT_ALL_WARNINGS'] = 'YES'
+      config.build_settings['SWIFT_SUPPRESS_WARNINGS'] = 'YES'
+      config.build_settings['CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER'] = 'NO'
+      config.build_settings['CLANG_WARN_DOCUMENTATION_COMMENTS'] = 'NO'
+      other_cflags = config.build_settings['OTHER_CFLAGS'] || ['$(inherited)']
+      other_cflags = [other_cflags] unless other_cflags.is_a?(Array)
+      %w[
+        -Wno-ignored-attributes
+        -Wno-deprecated-declarations
+        -Wno-incompatible-pointer-types
+        -Wno-unused-function
+        -Wno-strict-prototypes
+      ].each do |flag|
+        other_cflags << flag unless other_cflags.include?(flag)
+      end
+      config.build_settings['OTHER_CFLAGS'] = other_cflags
+      # Same Xcode 16 ML Kit workaround as Flutter/Debug.xcconfig and Release.xcconfig.
+      other_ldflags = config.build_settings['OTHER_LDFLAGS'] || ['$(inherited)']
+      other_ldflags = [other_ldflags] unless other_ldflags.is_a?(Array)
+      other_ldflags << '-ld_classic' unless other_ldflags.include?('-ld_classic')
+      config.build_settings['OTHER_LDFLAGS'] = other_ldflags
     end
   end
 end
