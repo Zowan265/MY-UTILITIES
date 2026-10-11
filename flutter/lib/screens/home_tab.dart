@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../utils/admin_navigation.dart';
 import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
+import '../utils/utility_billers.dart';
 import '../theme/app_theme.dart';
 import '../widgets/error_states.dart';
 import '../widgets/dashboard/service_grid_widget.dart';
@@ -87,24 +88,56 @@ class _HomeTabState extends State<HomeTab> {
 
   double? get _walletBalance => (_wallet?['balance'] as num?)?.toDouble();
 
-  void _navigateToBuyToken(String type, {String? providerCode, String? account}) {
-    Provider provider;
+  Future<void> _navigateToBuyToken(String type, {String? providerCode, String? account}) async {
+    final Provider provider;
     if (providerCode != null) {
-      provider = _providers.firstWhere(
-        (p) => p.code == providerCode,
-        orElse: () => Provider(
-          code: providerCode,
-          name: providerCode == 'MRA' ? 'Malawi Revenue Authority' : providerCode,
-          type: type,
-          accountLabel: providerCode == 'MRA' ? 'Duty Payment Reference (PRN)' : null,
-        ),
-      );
+      provider = _providers.cast<Provider?>().firstWhere(
+            (p) => p!.code == providerCode,
+            orElse: () => null,
+          ) ??
+          UtilityBillers.ofType(type).cast<Provider?>().firstWhere(
+            (p) => p!.code == providerCode,
+            orElse: () => null,
+          ) ??
+          Provider(
+            code: providerCode,
+            name: providerCode == 'MRA' ? 'Malawi Revenue Authority' : providerCode,
+            type: type,
+            accountLabel: providerCode == 'MRA' ? 'PRN or TPIN' : null,
+          );
+    } else if (type == 'electricity' || type == 'water' || type == 'tv') {
+      final options = UtilityBillers.ofType(type, _providers);
+      if (options.isEmpty) return;
+      if (options.length == 1) {
+        provider = options.first;
+      } else {
+        final titles = {
+          'electricity': 'Choose an ESCOM payment',
+          'water': 'Choose a water board',
+          'tv': 'Choose a TV package',
+        };
+        final subtitles = {
+          'electricity': 'Prepaid tokens and postpaid account bills.',
+          'water': 'Lilongwe, Blantyre, and Northern Region — prepaid or postpaid.',
+          'tv': 'DStv, GOtv, or StarTimes.',
+        };
+        final picked = await showUtilityOptionsSheet(
+          context,
+          title: titles[type]!,
+          subtitle: subtitles[type]!,
+          providers: options,
+        );
+        if (picked == null || !mounted) return;
+        provider = picked;
+      }
     } else {
-      provider = _providers.firstWhere(
-        (p) => p.type == type,
-        orElse: () => Provider(code: type.toUpperCase(), name: type, type: type),
-      );
+      provider = _providers.cast<Provider?>().firstWhere(
+            (p) => p!.type == type,
+            orElse: () => null,
+          ) ??
+          Provider(code: type.toUpperCase(), name: type, type: type);
     }
+    if (!mounted) return;
     AppNavigation.push(
       context,
       BuyTokenScreen(provider: provider, prefilledAccount: account),
@@ -407,17 +440,17 @@ class _HomeTabState extends State<HomeTab> {
       return [
         ServiceContractCard(
           title: 'Electricity',
-          subtitle: 'ESCOM prepaid token',
+          subtitle: 'ESCOM prepaid or postpaid',
           amountLabel: 'Pay',
-          statusLabel: 'Buy units when the meter is low',
+          statusLabel: 'Choose a token or an account bill',
           icon: Icons.bolt_rounded,
           onTap: () => _navigateToBuyToken('electricity'),
         ),
         ServiceContractCard(
           title: 'Water',
-          subtitle: 'Water board account',
+          subtitle: 'LWB, BWB, and NRWB',
           amountLabel: 'Pay',
-          statusLabel: 'Pay the account on your bill',
+          statusLabel: 'Prepaid meter or postpaid account',
           icon: Icons.water_drop_rounded,
           onTap: () => _navigateToBuyToken('water'),
         ),

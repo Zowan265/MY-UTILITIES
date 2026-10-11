@@ -84,13 +84,15 @@ export default function SetupPinPage() {
             Payments, wallet transfers, and account deletion require a 4–6 digit PIN.
           </p>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-5" autoComplete="on">
             <div>
               <label className="block text-sm font-medium mb-2 text-muted-foreground">New PIN</label>
               <div className="relative">
                 <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
                   type="password"
+                  name="new-password"
+                  autoComplete="new-password"
                   inputMode="numeric"
                   maxLength={6}
                   value={pin}
@@ -107,6 +109,8 @@ export default function SetupPinPage() {
                 <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
                   type="password"
+                  name="confirm-password"
+                  autoComplete="new-password"
                   inputMode="numeric"
                   maxLength={6}
                   value={confirmPin}

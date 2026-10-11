@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../constants/marketing_images.dart';
 import '../providers/auth_provider.dart';
@@ -41,6 +42,7 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
     setState(() => _loading = false);
 
     if (ok) {
+      TextInput.finishAutofillContext(shouldSave: true);
       AppNavigation.pushReplacement(context, const MainScreen());
     } else {
       _showError(auth.error ?? 'Could not set PIN');
@@ -70,6 +72,7 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
               child: AuthFormCard(
+                child: AutofillGroup(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -87,7 +90,10 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
                 const SizedBox(height: 24),
                 TextField(
                   controller: _pinController,
+                  autofillHints: const [AutofillHints.newPassword],
                   obscureText: _obscurePin,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   decoration: InputDecoration(
@@ -102,7 +108,10 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _confirmController,
+                  autofillHints: const [AutofillHints.newPassword],
                   obscureText: _obscureConfirm,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   decoration: InputDecoration(
@@ -125,10 +134,11 @@ class _SetupPinScreenState extends State<SetupPinScreen> {
                         )
                       : const Text('Save PIN & Continue'),
                 ),
-              ],
+                  ],
+                ),
+                ),
+              ),
             ),
-          ),
-        ),
           ],
         ),
       ),

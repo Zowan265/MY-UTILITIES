@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../utils/theme.dart';
+import '../utils/utility_billers.dart';
 import 'fintech_components.dart';
 
 /// Center Pay FAB — opens a grouped biller picker sheet.
@@ -12,10 +13,25 @@ Future<void> showBillerPickerSheet(
 }) {
   final isDark = Theme.of(context).brightness == Brightness.dark;
 
-  final electricity = providers.where((p) => p.type == 'electricity').toList();
-  final water = providers.where((p) => p.type == 'water').toList();
-  final tv = providers.where((p) => p.type == 'tv').toList();
-  final tax = providers.where((p) => p.type == 'tax').toList();
+  final known = <String, Provider>{for (final provider in providers) provider.code: provider};
+  for (final provider in UtilityBillers.catalog) {
+    known.putIfAbsent(provider.code, () => provider);
+  }
+  final all = known.values.toList();
+  final order = [for (final provider in UtilityBillers.catalog) provider.code];
+  int rank(Provider provider) {
+    final index = order.indexOf(provider.code);
+    return index == -1 ? order.length : index;
+  }
+  List<Provider> ofType(String type) {
+    final matches = all.where((p) => p.type == type).toList();
+    matches.sort((a, b) => rank(a).compareTo(rank(b)));
+    return matches;
+  }
+  final electricity = ofType('electricity');
+  final water = ofType('water');
+  final tv = ofType('tv');
+  final tax = ofType('tax');
 
   return showModalBottomSheet<void>(
     context: context,
@@ -161,7 +177,7 @@ Future<void> showBillerPickerSheet(
                           onProviderSelected(p);
                         },
                       ),
-                    if (providers.isEmpty)
+                    if (all.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(32),
                         child: FintechEmptyState(

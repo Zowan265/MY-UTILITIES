@@ -105,6 +105,7 @@ class OtpInputState extends State<OtpInput> {
                 focusNode: _focusNodes[index],
                 enabled: widget.enabled,
                 textAlign: TextAlign.center,
+                autofillHints: index == 0 ? const [AutofillHints.oneTimeCode] : null,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),

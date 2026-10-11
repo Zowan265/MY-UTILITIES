@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../constants/demo_credentials.dart';
 import '../constants/marketing_images.dart';
@@ -13,8 +14,7 @@ import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/app_brand_logo.dart';
 import '../widgets/lifestyle_photo.dart';
-import '../constants/oauth_config.dart';
-import '../services/oauth_service.dart';
+import '../widgets/google_sign_in_section.dart';
 import 'register_screen.dart';
 import 'forgot_pin_screen.dart';
 import 'setup_pin_screen.dart';
@@ -35,8 +35,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _biometricAvailable = false;
   bool _biometricEnabled = false;
   String _biometricLabel = 'Biometrics';
-
-  bool _oauthLoading = false;
 
   @override
   void initState() {
@@ -100,36 +98,6 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _loginWithGoogle() async {
-    if (!OAuthConfig.googleEnabled) {
-      _showError('Google sign-in is not configured for this build');
-      return;
-    }
-    setState(() => _loading = true);
-    try {
-      final idToken = await OAuthService.signInWithGoogle();
-      if (!mounted) return;
-      if (idToken == null) {
-        setState(() => _loading = false);
-        return;
-      }
-      final authProvider = Provider.of<AuthProvider>(context, listen: false);
-      final success = await authProvider.signInWithGoogle(idToken);
-      if (!mounted) return;
-      setState(() => _loading = false);
-      if (success) {
-        _navigateAfterAuth(authProvider);
-      } else {
-        _showError(authProvider.error ?? 'Google sign-in failed');
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _loading = false);
-        _showError('Google sign-in failed');
-      }
-    }
-  }
-
   void _navigateAfterAuth(AuthProvider authProvider) {
     if (authProvider.needsPinSetup) {
       AppNavigation.pushReplacement(context, const SetupPinScreen());
@@ -160,6 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() => _loading = false);
 
       if (success) {
+        TextInput.finishAutofillContext(shouldSave: true);
         // Save credentials for biometric login if enabled
         if (_biometricEnabled) {
           await ApiService.saveCredentialsForBiometric(
@@ -227,12 +196,16 @@ class _LoginScreenState extends State<LoginScreen> {
               const AppBrandLogo(banner: true),
               const SizedBox(height: 20),
               AuthFormCard(
+                child: AutofillGroup(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     TextField(
                       controller: _identifierController,
+                      autofillHints: const [AutofillHints.username],
                       keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Phone or Email',
@@ -243,7 +216,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _pinController,
+                      autofillHints: const [AutofillHints.password],
                       obscureText: _obscurePin,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       keyboardType: TextInputType.number,
                       maxLength: 6,
                       textInputAction: TextInputAction.done,
@@ -297,25 +273,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: Text('Login with $_biometricLabel'),
                       ),
                     ],
-                    if (OAuthConfig.googleEnabled) ...[
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(child: Divider(color: Theme.of(context).dividerColor)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text('or continue with', style: Theme.of(context).textTheme.bodySmall),
-                          ),
-                          Expanded(child: Divider(color: Theme.of(context).dividerColor)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: _loading || _oauthLoading ? null : _loginWithGoogle,
-                        icon: const Icon(Icons.g_mobiledata, size: 28),
-                        label: const Text('Continue with Google'),
-                      ),
-                    ],
+                    GoogleSignInSection(
+                      enabled: !_loading,
+                      onSuccess: _navigateAfterAuth,
+                      onError: _showError,
+                    ),
                     const SizedBox(height: 24),
                     Row(
                       children: [
@@ -351,6 +313,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       _buildDemoCredentialsCard(isDark),
                     ],
                   ],
+                ),
                 ),
               ),
             ],

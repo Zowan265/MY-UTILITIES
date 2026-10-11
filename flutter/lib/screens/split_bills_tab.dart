@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/utility_billers.dart';
 
 class SplitBillsTab extends StatefulWidget {
   const SplitBillsTab({super.key});
@@ -14,6 +15,7 @@ class SplitBillsTab extends StatefulWidget {
 class _SplitBillsTabState extends State<SplitBillsTab> {
   List<Map<String, dynamic>> _groups = [];
   List<Map<String, dynamic>> _pending = [];
+  List<Map<String, dynamic>> _readyToPay = [];
   bool _loading = true;
 
   @override
@@ -26,12 +28,38 @@ class _SplitBillsTabState extends State<SplitBillsTab> {
     setState(() => _loading = true);
     final groups = await ApiService.getSplitBillGroups();
     final pending = await ApiService.getPendingSplitBills();
+    final ready = <Map<String, dynamic>>[];
+    final myId = ApiService.currentUser?.id;
+    for (final group in groups) {
+      final details = await ApiService.getSplitBillGroup(group['id'].toString());
+      for (final raw in List.from(details['bills'] ?? [])) {
+        final bill = Map<String, dynamic>.from(raw as Map);
+        if (bill['status'] == 'collected' && bill['created_by'] == myId) {
+          ready.add(bill);
+        }
+      }
+    }
     if (mounted) {
       setState(() {
         _groups = groups;
         _pending = pending;
+        _readyToPay = ready;
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _payCollected(Map<String, dynamic> bill) async {
+    final result = await ApiService.paySplitBill(bill['id'].toString());
+    if (!mounted) return;
+    if (result['success'] == true) {
+      final token = result['token']?.toString();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(token == null || token.isEmpty ? 'Meter paid.' : 'Meter paid. Token: $token'),
+      ));
+      _load();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Could not pay the meter')));
     }
   }
 
@@ -63,6 +91,78 @@ class _SplitBillsTabState extends State<SplitBillsTab> {
     final phones = phonesCtrl.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     final result = await ApiService.createSplitBillGroup(name: nameCtrl.text.trim(), memberPhones: phones);
     if (result['success'] == true) {
+      final missing = (result['members_not_found'] as List?)?.map((e) => e.toString()).toList() ?? [];
+      _load();
+      if (missing.isNotEmpty && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('These phones are not on SmartPay yet: ${missing.join(', ')}')),
+        );
+      }
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
+    }
+  }
+
+  Future<void> _splitForGroup(Map<String, dynamic> group) async {
+    final options = [
+      ...UtilityBillers.ofType('electricity'),
+      ...UtilityBillers.ofType('water'),
+      ...UtilityBillers.ofType('tv'),
+    ];
+    var providerCode = options.first.code;
+    final accountCtrl = TextEditingController();
+    final amountCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text('Split ${group['name'] ?? 'a bill'}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: providerCode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'What is being paid'),
+                  items: options.map((p) => DropdownMenuItem(value: p.code, child: Text(p.name))).toList(),
+                  onChanged: (v) => setDialogState(() => providerCode = v ?? providerCode),
+                ),
+                TextField(controller: accountCtrl, decoration: const InputDecoration(labelText: 'Meter or account number')),
+                TextField(
+                  controller: amountCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Total amount (MWK)'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Split')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final amount = double.tryParse(amountCtrl.text.trim());
+    final account = accountCtrl.text.trim();
+    if (amount == null || amount <= 0 || account.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter the account and an amount')));
+      return;
+    }
+    final result = await ApiService.createSplitBill(
+      groupId: group['id'].toString(),
+      providerCode: providerCode,
+      accountNumber: account,
+      totalAmount: amount,
+      description: group['name']?.toString(),
+    );
+    if (!mounted) return;
+    if (result['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Split created. Each person pays their share from the wallet.')),
+      );
       _load();
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
@@ -100,6 +200,29 @@ class _SplitBillsTabState extends State<SplitBillsTab> {
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  if (_readyToPay.isNotEmpty) ...[
+                    Text('Ready to pay the meter', style: GoogleFonts.plusJakartaSans(fontSize: 16, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    ..._readyToPay.map((bill) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _card(Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${bill['provider_code'] ?? 'Bill'} · ${bill['account_number'] ?? ''}',
+                                  style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              FilledButton(
+                                onPressed: () => _payCollected(bill),
+                                style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
+                                child: const Text('Pay meter'),
+                              ),
+                            ],
+                          )),
+                        )),
+                    const SizedBox(height: 24),
+                  ],
                   if (_pending.isNotEmpty) ...[
                     Text('Your Share Due', style: GoogleFonts.plusJakartaSans(fontSize: 16, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 12),
@@ -119,6 +242,13 @@ class _SplitBillsTabState extends State<SplitBillsTab> {
                               children: [
                                 Text(g['name']?.toString() ?? 'Group', style: GoogleFonts.plusJakartaSans(fontWeight: FontWeight.w700, fontSize: 15)),
                                 Text('${(g['members'] as List?)?.length ?? 0} members', style: GoogleFonts.plusJakartaSans(fontSize: 12, color: AppTheme.textMuted)),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: () => _splitForGroup(g),
+                                    child: const Text('Split a bill'),
+                                  ),
+                                ),
                               ],
                             ),
                           ),

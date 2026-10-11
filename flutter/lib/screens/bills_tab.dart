@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
+import '../utils/utility_billers.dart';
 import '../widgets/error_states.dart';
 import '../widgets/service_contract_card.dart';
 import 'buy_token_screen.dart';
@@ -83,12 +84,34 @@ class _BillsTabState extends State<BillsTab> {
     );
   }
 
-  void _openType(String type) {
+  Future<void> _openType(String type) async {
+    if (type == 'electricity' || type == 'water' || type == 'tv') {
+      final options = UtilityBillers.ofType(type, _providers);
+      if (options.isEmpty) return;
+      final provider = options.length == 1
+          ? options.first
+          : await showUtilityOptionsSheet(
+              context,
+              title: type == 'electricity'
+                  ? 'Choose an ESCOM payment'
+                  : type == 'water'
+                      ? 'Choose a water board'
+                      : 'Choose a TV package',
+              subtitle: type == 'water'
+                  ? 'Lilongwe, Blantyre, and Northern Region — prepaid or postpaid.'
+                  : 'Every option SmartPay can pay.',
+              providers: options,
+            );
+      if (provider == null || !mounted) return;
+      AppNavigation.push(context, BuyTokenScreen(provider: provider));
+      return;
+    }
     final provider = _providers.cast<Provider?>().firstWhere(
           (p) => p!.type == type,
           orElse: () => null,
         ) ??
         Provider(code: type.toUpperCase(), name: type, type: type);
+    if (!mounted) return;
     AppNavigation.push(context, BuyTokenScreen(provider: provider));
   }
 
@@ -136,17 +159,17 @@ class _BillsTabState extends State<BillsTab> {
                       if (_accounts.isEmpty) ...[
                         ServiceContractCard(
                           title: 'Electricity',
-                          subtitle: 'ESCOM prepaid token',
+                          subtitle: 'ESCOM prepaid or postpaid',
                           amountLabel: 'Pay',
-                          statusLabel: 'Buy units when the meter is low',
+                          statusLabel: 'Choose a token or an account bill',
                           icon: Icons.bolt_rounded,
                           onTap: () => _openType('electricity'),
                         ),
                         ServiceContractCard(
                           title: 'Water',
-                          subtitle: 'Water board account',
+                          subtitle: 'LWB, BWB, and NRWB',
                           amountLabel: 'Pay',
-                          statusLabel: 'Pay the account on your bill',
+                          statusLabel: 'Prepaid meter or postpaid account',
                           icon: Icons.water_drop_rounded,
                           onTap: () => _openType('water'),
                         ),

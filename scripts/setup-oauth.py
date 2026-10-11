@@ -58,6 +58,13 @@ def print_guide() -> None:
     print("\nProduction env (Render / hosting):")
     print("  GOOGLE_CLIENT_ID=<web client id>")
     print("  REACT_APP_GOOGLE_CLIENT_ID=<same value — baked into frontend at Docker build>")
+    print("\nFlutter app:")
+    print("  Android uses the web client as serverClientId (from /api/auth/oauth/status).")
+    print("  Register package com.example.smartpay and the app SHA-1 on this Google project.")
+    print("  iPhone needs a separate iOS OAuth client:")
+    print("  GOOGLE_IOS_CLIENT_ID=<ios client id>   # public; returned by /auth/oauth/status")
+    print("  Add reversed client id com.googleusercontent.apps.<prefix> as a URL scheme")
+    print("  in flutter/ios/Runner/Info.plist (required for the native redirect).")
     print("\n=== Developer console ===\n")
     for name, link in CONSOLE_LINKS.items():
         print(f"  {name}: {link}")

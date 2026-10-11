@@ -121,6 +121,10 @@ _DEFAULT_GOOGLE_CLIENT_ID = '85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.g
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip() or None
 if IS_PRODUCTION and SITE_DOMAIN == 'utilities.mw' and not GOOGLE_CLIENT_ID:
     GOOGLE_CLIENT_ID = _DEFAULT_GOOGLE_CLIENT_ID
+# Public iOS OAuth client ID (not a secret). The Flutter app reads it from
+# /auth/oauth/status. The reversed client ID still has to be a URL scheme in
+# the iOS app at build time.
+GOOGLE_IOS_CLIENT_ID = os.environ.get('GOOGLE_IOS_CLIENT_ID', '').strip() or None
 
 # Web Push (VAPID) — generate with: npx web-push generate-vapid-keys
 VAPID_PUBLIC_KEY = os.environ.get('VAPID_PUBLIC_KEY', '').strip() or None

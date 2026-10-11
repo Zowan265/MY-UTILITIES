@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../constants/marketing_images.dart';
 import '../providers/auth_provider.dart';
@@ -98,6 +99,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
       setState(() => _loading = false);
 
       if (success) {
+        TextInput.finishAutofillContext(shouldSave: true);
         _showSuccess('PIN reset successfully!');
         Navigator.pushAndRemoveUntil(
           context,
@@ -195,7 +197,8 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
   }
 
   Widget _buildIdentifierForm() {
-    return Column(
+    return AutofillGroup(
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Icon
@@ -229,7 +232,10 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
 
         TextField(
           controller: _identifierController,
+          autofillHints: const [AutofillHints.username],
           keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          enableSuggestions: false,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _sendResetCode(),
           decoration: const InputDecoration(
@@ -255,11 +261,13 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
               : const Text('Send Reset Code'),
         ),
       ],
+      ),
     );
   }
 
   Widget _buildResetForm(bool isDark) {
-    return Column(
+    return AutofillGroup(
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Countdown Timer
@@ -335,7 +343,10 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
           // New PIN
           TextField(
             controller: _newPinController,
+            autofillHints: const [AutofillHints.newPassword],
             obscureText: _obscurePin,
+            autocorrect: false,
+            enableSuggestions: false,
             keyboardType: TextInputType.number,
             maxLength: 6,
             decoration: InputDecoration(
@@ -353,7 +364,10 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
           // Confirm PIN
           TextField(
             controller: _confirmPinController,
+            autofillHints: const [AutofillHints.newPassword],
             obscureText: _obscureConfirmPin,
+            autocorrect: false,
+            enableSuggestions: false,
             keyboardType: TextInputType.number,
             maxLength: 6,
             decoration: InputDecoration(
@@ -392,6 +406,7 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
           ),
         ],
       ],
+      ),
     );
   }
 

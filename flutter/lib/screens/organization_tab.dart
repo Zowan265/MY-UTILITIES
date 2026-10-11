@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../utils/app_error.dart';
 import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import '../utils/utility_billers.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
 import 'buy_token_screen.dart';
@@ -27,6 +28,12 @@ class _OrganizationTabState extends State<OrganizationTab> {
   bool _loading = true;
   AppError? _error;
   final List<Map<String, dynamic>> _selectedMetersForPayment = [];
+
+  List<Map<String, dynamic>> get _chequeRequests {
+    return List<Map<String, dynamic>>.from(_orgDetails?['cheque_requests'] ?? []);
+  }
+
+  List<Provider> get _meterProviders => UtilityBillers.electricityAndWater(_providers);
 
   @override
   void initState() {
@@ -155,15 +162,20 @@ class _OrganizationTabState extends State<OrganizationTab> {
                   const SizedBox(height: 12),
                   _buildHouseholdGroups(isDark),
                   const SizedBox(height: 24),
-                  const FintechSectionLabel(title: 'Business / organisation'),
+                  const FintechSectionLabel(title: 'Property managers'),
                   const SizedBox(height: 12),
                   if (_organizations.isEmpty)
                     FintechCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          const Text(
+                            'Pay several meters in one request',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
                           Text(
-                            'Optional cheque bulk pay for a shop or company.',
+                            'Register the property, add each ESCOM or water meter, tick the ones due, and submit one payment for all of them.',
                             style: TextStyle(
                               color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                             ),
@@ -171,7 +183,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
                           const SizedBox(height: 12),
                           OutlinedButton(
                             onPressed: _showRegisterDialog,
-                            child: const Text('Register organisation'),
+                            child: const Text('Register property'),
                           ),
                         ],
                       ),
@@ -185,7 +197,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
           ? FloatingActionButton.extended(
               onPressed: () => _showChequeRequestDialog(),
               icon: const Icon(Icons.receipt_long),
-              label: Text('Request Cheque (${_selectedMetersForPayment.length})'),
+              label: Text('Pay ${_selectedMetersForPayment.length} meters'),
               backgroundColor: AppColors.primary,
             )
           : null,
@@ -377,21 +389,38 @@ class _OrganizationTabState extends State<OrganizationTab> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const FintechSectionLabel(title: 'Organization Meters'),
+                  const Expanded(
+                    child: FintechSectionLabel(title: 'Property meters'),
+                  ),
                   TextButton.icon(
                     onPressed: () => _showAddMeterDialog(),
                     icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Meter'),
+                    label: const Text('Add meter'),
                   ),
                 ],
               ),
+              const SizedBox(height: 4),
+              Text(
+                'Add every meter on the property. Tick the ones to pay, enter an amount for each, and submit them together.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                ),
+              ),
+              if ((_orgDetails?['organization']?['status'] ?? _selectedOrg?['status']) != 'approved') ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Combined payment opens after an admin approves this property. You can add the meters now.',
+                  style: TextStyle(fontSize: 12, color: AppColors.warning),
+                ),
+              ],
               const SizedBox(height: 12),
               _buildMetersList(isDark),
               const SizedBox(height: 24),
 
               // Pending Requests
-              if ((_orgDetails?['pending_requests'] as List?)?.isNotEmpty ?? false) ...[
-                const FintechSectionLabel(title: 'Pending Cheque Requests'),
+              if (_chequeRequests.isNotEmpty) ...[
+                const FintechSectionLabel(title: 'Combined payments'),
                 const SizedBox(height: 12),
                 _buildPendingRequests(isDark),
               ],
@@ -603,7 +632,7 @@ class _OrganizationTabState extends State<OrganizationTab> {
   }
 
   Widget _buildPendingRequests(bool isDark) {
-    final requests = List<Map<String, dynamic>>.from(_orgDetails?['pending_requests'] ?? []);
+    final requests = _chequeRequests;
 
     return Column(
       children: requests.map<Widget>((req) {
@@ -848,21 +877,22 @@ class _OrganizationTabState extends State<OrganizationTab> {
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: const Text('Add meter to group'),
-          content: Column(
+          content: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Name (e.g. House electricity)')),
               TextField(controller: meterCtrl, decoration: const InputDecoration(labelText: 'Meter number')),
               DropdownButtonFormField<String>(
                 initialValue: providerCode,
-                items: const [
-                  DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM')),
-                  DropdownMenuItem(value: 'LWB', child: Text('Lilongwe Water Board')),
-                  DropdownMenuItem(value: 'BWB', child: Text('Blantyre Water Board')),
-                ],
+                isExpanded: true,
+                items: _meterProviders
+                    .map((p) => DropdownMenuItem(value: p.code, child: Text(p.name)))
+                    .toList(),
                 onChanged: (v) => setDialogState(() => providerCode = v ?? 'ESCOM'),
               ),
             ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -937,16 +967,47 @@ class _OrganizationTabState extends State<OrganizationTab> {
                 final amount = double.tryParse(amountCtrl.text.trim());
                 if (amount == null || amount <= 0) return;
                 final parts = selected.split('|');
+                final members = List.from(group['members'] ?? []);
+                final myPhone = ApiService.currentUser?.phone ?? '';
+                final phones = members
+                    .map((m) => Map<String, dynamic>.from(m as Map)['phone']?.toString().trim() ?? '')
+                    .where((phone) => phone.isNotEmpty && phone != myPhone)
+                    .toSet()
+                    .toList();
+                if (phones.isEmpty) {
+                  messenger.showSnackBar(const SnackBar(
+                    content: Text('Add a person with their SmartPay phone before splitting'),
+                  ));
+                  return;
+                }
                 Navigator.pop(ctx);
-                final result = await ApiService.createGroupContribution(
-                  groupId: group['id'].toString(),
-                  meterNumber: parts[0],
-                  providerCode: parts.length > 1 ? parts[1] : 'ESCOM',
-                  totalAmount: amount,
+                final created = await ApiService.createSplitBillGroup(
+                  name: group['name']?.toString() ?? 'Household',
+                  memberPhones: phones,
                 );
                 if (!mounted) return;
-                if (result['success'] == true || result['contribution'] != null) {
-                  messenger.showSnackBar(const SnackBar(content: Text('Split created')));
+                if (created['success'] != true) {
+                  messenger.showSnackBar(SnackBar(content: Text(created['error']?.toString() ?? 'Could not start the split')));
+                  return;
+                }
+                final splitGroupId = (created['group'] as Map)['id'].toString();
+                final result = await ApiService.createSplitBill(
+                  groupId: splitGroupId,
+                  providerCode: parts.length > 1 ? parts[1] : 'ESCOM',
+                  accountNumber: parts[0],
+                  totalAmount: amount,
+                  description: group['name']?.toString(),
+                );
+                if (!mounted) return;
+                if (result['success'] == true) {
+                  final missing = (created['members_not_found'] as List?)?.map((e) => e.toString()).toList() ?? [];
+                  messenger.showSnackBar(SnackBar(
+                    content: Text(
+                      missing.isEmpty
+                          ? 'Split created. Each person pays their share from the wallet.'
+                          : 'Split created. These phones are not on SmartPay yet: ${missing.join(', ')}',
+                    ),
+                  ));
                   _loadHub();
                 } else {
                   messenger.showSnackBar(SnackBar(content: Text(result['error']?.toString() ?? 'Failed')));
@@ -1064,43 +1125,46 @@ class _OrganizationTabState extends State<OrganizationTab> {
     final meterNumberController = TextEditingController();
     final locationNameController = TextEditingController();
     final messenger = ScaffoldMessenger.of(context);
-    String providerCode = 'ESCOM';
-    String meterType = 'electricity';
+    final options = _meterProviders;
+    String providerCode = options.first.code;
+    String meterType = options.first.type;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Add Meter'),
-          content: Column(
+          title: const Text('Add meter'),
+          content: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextFormField(
                 controller: meterNumberController,
-                decoration: const InputDecoration(labelText: 'Meter Number'),
+                decoration: const InputDecoration(labelText: 'Meter or account number'),
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 initialValue: providerCode,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Provider'),
-                items: const [
-                  DropdownMenuItem(value: 'ESCOM', child: Text('ESCOM (Electricity)')),
-                  DropdownMenuItem(value: 'LLWB', child: Text('Lilongwe Water Board')),
-                  DropdownMenuItem(value: 'BWB', child: Text('Blantyre Water Board')),
-                ],
+                items: options
+                    .map((p) => DropdownMenuItem(value: p.code, child: Text(p.name)))
+                    .toList(),
                 onChanged: (value) {
+                  final picked = options.firstWhere((p) => p.code == value, orElse: () => options.first);
                   setDialogState(() {
-                    providerCode = value!;
-                    meterType = value.contains('ESCOM') ? 'electricity' : 'water';
+                    providerCode = picked.code;
+                    meterType = picked.type;
                   });
                 },
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: locationNameController,
-                decoration: const InputDecoration(labelText: 'Location Name (e.g., Head Office)'),
+                decoration: const InputDecoration(labelText: 'Location (e.g. Flat 2, Area 47)'),
               ),
             ],
+            ),
           ),
           actions: [
             TextButton(
@@ -1109,6 +1173,10 @@ class _OrganizationTabState extends State<OrganizationTab> {
             ),
             ElevatedButton(
               onPressed: () async {
+                if (meterNumberController.text.trim().isEmpty || locationNameController.text.trim().isEmpty) {
+                  messenger.showSnackBar(const SnackBar(content: Text('Enter the meter number and a location')));
+                  return;
+                }
                 final result = await ApiService.addOrganizationMeter(
                   _selectedOrg!['id'],
                   {
@@ -1123,7 +1191,11 @@ class _OrganizationTabState extends State<OrganizationTab> {
                 if (result['success'] == true) {
                   if (mounted) _loadOrgDetails(_selectedOrg!['id']);
                   messenger.showSnackBar(
-                    const SnackBar(content: Text('Meter added successfully')),
+                    const SnackBar(content: Text('Meter added. Tick it with the others when you pay them together.')),
+                  );
+                } else {
+                  messenger.showSnackBar(
+                    SnackBar(content: Text(result['error']?.toString() ?? result['detail']?.toString() ?? 'Could not add meter')),
                   );
                 }
               },
@@ -1256,7 +1328,11 @@ class _OrganizationTabState extends State<OrganizationTab> {
                             _loadOrgDetails(_selectedOrg!['id']);
                           }
                           messenger.showSnackBar(
-                            const SnackBar(content: Text('Cheque request submitted!')),
+                            const SnackBar(content: Text('Combined payment submitted. An admin approves it, then each meter is paid.')),
+                          );
+                        } else {
+                          messenger.showSnackBar(
+                            SnackBar(content: Text(result['error']?.toString() ?? 'Could not submit the payment')),
                           );
                         }
                       }

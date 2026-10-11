@@ -187,12 +187,12 @@ const RegisterPage = () => {
           {step === 1 ? (
             <>
               <GoogleOAuthSection onSuccess={handleOAuthSuccess} disabled={loading} />
-            <form onSubmit={handleRegister} className="space-y-5">
+            <form onSubmit={handleRegister} className="space-y-5" autoComplete="on">
               <div>
                 <label className="block text-sm font-medium mb-2 text-muted-foreground">Full Name</label>
                 <div className="relative">
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                  <input type="text" value={formData.fullName} onChange={(e) => setFormData(p => ({ ...p, fullName: e.target.value }))}
+                  <input type="text" name="name" autoComplete="name" value={formData.fullName} onChange={(e) => setFormData(p => ({ ...p, fullName: e.target.value }))}
                     placeholder="John Doe" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                     data-testid="fullname-input" />
                 </div>
@@ -202,7 +202,7 @@ const RegisterPage = () => {
                 <label className="block text-sm font-medium mb-2 text-muted-foreground">Email address</label>
                 <div className="relative">
                   <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                  <input type="email" value={formData.identifier} onChange={(e) => setFormData(p => ({ ...p, identifier: e.target.value }))}
+                  <input type="email" name="email" autoComplete="email" autoCapitalize="none" spellCheck={false} value={formData.identifier} onChange={(e) => setFormData(p => ({ ...p, identifier: e.target.value }))}
                     placeholder="you@example.com" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                     data-testid="identifier-input" />
                 </div>
@@ -214,7 +214,7 @@ const RegisterPage = () => {
                   <label className="block text-sm font-medium mb-2 text-muted-foreground">Create PIN</label>
                   <div className="relative">
                     <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                    <input type="password" inputMode="numeric" maxLength={6} value={formData.pin} 
+                    <input type="password" name="new-password" autoComplete="new-password" inputMode="numeric" maxLength={6} value={formData.pin} 
                       onChange={(e) => setFormData(p => ({ ...p, pin: e.target.value.replace(/\D/g, "") }))}
                       placeholder="4-6 digits" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all tracking-widest"
                       data-testid="pin-input" />
@@ -222,7 +222,7 @@ const RegisterPage = () => {
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-2 text-muted-foreground">Confirm PIN</label>
-                  <input type="password" inputMode="numeric" maxLength={6} value={formData.confirmPin}
+                  <input type="password" name="confirm-password" autoComplete="new-password" inputMode="numeric" maxLength={6} value={formData.confirmPin}
                     onChange={(e) => setFormData(p => ({ ...p, confirmPin: e.target.value.replace(/\D/g, "") }))}
                     placeholder="Repeat PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all tracking-widest"
                     data-testid="confirm-pin-input" />
@@ -261,7 +261,7 @@ const RegisterPage = () => {
 
               <div className="flex justify-center gap-2">
                 {otp.map((digit, i) => (
-                  <input key={i} id={`otp-${i}`} type="text" inputMode="numeric" maxLength={6} value={digit}
+                  <input key={i} id={`otp-${i}`} type="text" inputMode="numeric" autoComplete={i === 0 ? "one-time-code" : "off"} name={i === 0 ? "one-time-code" : undefined} maxLength={6} value={digit}
                     onChange={(e) => handleOtpChange(i, e.target.value.replace(/\D/g, ""))}
                     onPaste={(e) => handleOtpPaste(i, e)}
                     onKeyDown={(e) => handleOtpKeyDown(i, e)}

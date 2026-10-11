@@ -84,7 +84,7 @@ const LoginPage = () => {
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl" data-testid="login-card">
           <h2 className="text-xl font-semibold mb-6">Welcome back</h2>
           
-          <form onSubmit={handleLogin} className="space-y-5">
+          <form onSubmit={handleLogin} className="space-y-5" autoComplete="on">
             {/* Email/Phone Input */}
             <div>
               <label className="block text-sm font-medium mb-2 text-muted-foreground">Email or Phone Number</label>
@@ -92,6 +92,11 @@ const LoginPage = () => {
                 <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
                   type="text"
+                  name="username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="email@example.com or 0991234567"
@@ -108,6 +113,8 @@ const LoginPage = () => {
                 <Shield className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
                 <input
                   type="password"
+                  name="current-password"
+                  autoComplete="current-password"
                   inputMode="numeric"
                   maxLength={6}
                   value={pin}

@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/legal_urls.dart';
@@ -10,9 +11,11 @@ import '../utils/theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/countdown_timer.dart';
 import '../widgets/fintech_components.dart';
+import '../widgets/google_sign_in_section.dart';
 import '../widgets/lifestyle_photo.dart';
 import '../widgets/otp_input.dart';
 import 'main_screen.dart';
+import 'setup_pin_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -92,6 +95,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _loading = false);
 
       if (result['success'] == true) {
+        TextInput.finishAutofillContext(shouldSave: true);
         setState(() {
           _step = 2;
           _identifier = result['identifier'];
@@ -227,13 +231,24 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
+  void _openAfterGoogle(AuthProvider auth) {
+    final next = auth.needsPinSetup ? const SetupPinScreen() : const MainScreen();
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => next),
+      (route) => false,
+    );
+  }
+
   Widget _buildRegistrationForm() {
-    return Column(
+    return AutofillGroup(
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Full Name
         TextField(
           controller: _nameController,
+          autofillHints: const [AutofillHints.name],
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
@@ -247,8 +262,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         // Email (OTP sent here)
         TextField(
           controller: _emailController,
+          autofillHints: const [AutofillHints.email],
           keyboardType: TextInputType.emailAddress,
           autocorrect: false,
+          enableSuggestions: false,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
             labelText: 'Email Address',
@@ -262,7 +279,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         // Phone number (optional — add here or later in Profile)
         TextField(
           controller: _phoneController,
+          autofillHints: const [AutofillHints.telephoneNumber],
           keyboardType: TextInputType.phone,
+          autocorrect: false,
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
             labelText: 'Phone Number (optional)',
@@ -276,7 +295,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         // PIN
         TextField(
           controller: _pinController,
+          autofillHints: const [AutofillHints.newPassword],
           obscureText: _obscurePin,
+          autocorrect: false,
+          enableSuggestions: false,
           keyboardType: TextInputType.number,
           maxLength: 6,
           textInputAction: TextInputAction.next,
@@ -296,7 +318,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         // Confirm PIN
         TextField(
           controller: _confirmPinController,
+          autofillHints: const [AutofillHints.newPassword],
           obscureText: _obscureConfirmPin,
+          autocorrect: false,
+          enableSuggestions: false,
           keyboardType: TextInputType.number,
           maxLength: 6,
           textInputAction: TextInputAction.done,
@@ -328,6 +353,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
                 )
               : const Text('Create Account'),
+        ),
+        GoogleSignInSection(
+          enabled: !_loading,
+          onSuccess: _openAfterGoogle,
+          onError: _showError,
         ),
         const SizedBox(height: 16),
 
@@ -365,6 +395,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
         ),
       ],
+      ),
     );
   }
 

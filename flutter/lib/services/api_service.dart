@@ -860,17 +860,23 @@ class ApiService {
     }
   }
 
-  static Future<Map<String, bool>> getOAuthStatus() async {
+  /// Public OAuth client IDs from the API. Empty strings when Google is off.
+  static Future<Map<String, String>> fetchOAuthClientIds() async {
     try {
       final response = await http
           .get(Uri.parse('$baseUrl/auth/oauth/status'))
           .timeout(const Duration(seconds: 15));
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        return {'google': data['google'] == true};
+        if (data['google'] == true) {
+          return {
+            'server': (data['google_client_id'] as String?)?.trim() ?? '',
+            'ios': (data['google_ios_client_id'] as String?)?.trim() ?? '',
+          };
+        }
       }
     } catch (_) {}
-    return {'google': false};
+    return {'server': '', 'ios': ''};
   }
 
   static Future<void> launchOAuthUrl(String url) async {
@@ -2261,12 +2267,19 @@ class ApiService {
   static Future<Map<String, dynamic>> createChequeRequest(String orgId, Map<String, dynamic> data) async {
     try {
       final response = await http.post(
-        Uri.parse('$baseUrl/organizations/$orgId/cheque-request'),
+        Uri.parse('$baseUrl/organizations/$orgId/cheque-payment'),
         headers: await _authHeaders,
         body: jsonEncode(data),
       ).timeout(const Duration(seconds: 30));
-      
-      return jsonDecode(response.body);
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (response.statusCode == 200 && decoded['success'] == true) return decoded;
+        return {
+          'success': false,
+          'error': decoded['detail']?.toString() ?? decoded['error']?.toString() ?? 'Could not submit the payment',
+        };
+      }
+      return {'success': false, 'error': 'Could not submit the payment'};
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }
@@ -3678,6 +3691,35 @@ class ApiService {
       return [];
     } catch (_) {
       return [];
+    }
+  }
+
+  static Future<Map<String, dynamic>> getSplitBillGroup(String groupId) async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/split-bills/groups/$groupId'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      if (response.statusCode == 200) {
+        return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+      }
+      return {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<Map<String, dynamic>> paySplitBill(String billId) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/split-bills/bills/$billId/pay'),
+        headers: await _authHeaders,
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200) return Map<String, dynamic>.from(data as Map);
+      return {'success': false, 'error': _responseErrorDetail(data) ?? 'Could not pay the meter'};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
     }
   }
 

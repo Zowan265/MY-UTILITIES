@@ -136,12 +136,12 @@ const ForgotPINPage = () => {
 
         <div className="bg-card border border-border/50 rounded-2xl p-8 shadow-xl">
           {step === 1 ? (
-            <form onSubmit={handleSendCode} className="space-y-5">
+            <form onSubmit={handleSendCode} className="space-y-5" autoComplete="on">
               <div>
                 <label className="block text-sm font-medium mb-2 text-muted-foreground">Email or Phone Number</label>
                 <div className="relative">
                   <User className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
-                  <input type="text" value={identifier} onChange={(e) => setIdentifier(e.target.value)}
+                  <input type="text" name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={identifier} onChange={(e) => setIdentifier(e.target.value)}
                     placeholder="Enter your email or phone" className="w-full pl-12 pr-4 py-4 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                     data-testid="forgot-identifier-input" />
                 </div>
@@ -156,7 +156,7 @@ const ForgotPINPage = () => {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleResetPIN} className="space-y-5">
+            <form onSubmit={handleResetPIN} className="space-y-5" autoComplete="on">
               <button type="button" onClick={() => setStep(1)} className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-2">
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
@@ -177,7 +177,7 @@ const ForgotPINPage = () => {
 
               <div className="flex justify-center gap-2">
                 {otp.map((digit, i) => (
-                  <input key={i} id={`reset-otp-${i}`} type="text" inputMode="numeric" maxLength={6} value={digit}
+                  <input key={i} id={`reset-otp-${i}`} type="text" inputMode="numeric" autoComplete={i === 0 ? "one-time-code" : "off"} name={i === 0 ? "one-time-code" : undefined} maxLength={6} value={digit}
                     onChange={(e) => handleOtpChange(i, e.target.value.replace(/\D/g, ""))}
                     onPaste={(e) => handleOtpPaste(i, e)}
                     onKeyDown={(e) => handleOtpKeyDown(i, e)}
@@ -201,14 +201,14 @@ const ForgotPINPage = () => {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium mb-2 text-muted-foreground">New PIN</label>
-                  <input type="password" inputMode="numeric" maxLength={6} value={newPin}
+                  <input type="password" name="new-password" autoComplete="new-password" inputMode="numeric" maxLength={6} value={newPin}
                     onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ""))}
                     placeholder="4-6 digits" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl tracking-widest"
                     data-testid="new-pin-input" />
                 </div>
                 <div>
                   <label className="block text-sm font-medium mb-2 text-muted-foreground">Confirm PIN</label>
-                  <input type="password" inputMode="numeric" maxLength={6} value={confirmPin}
+                  <input type="password" name="confirm-password" autoComplete="new-password" inputMode="numeric" maxLength={6} value={confirmPin}
                     onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ""))}
                     placeholder="Repeat PIN" className="w-full px-4 py-4 bg-input/50 border border-border rounded-xl tracking-widest"
                     data-testid="confirm-new-pin-input" />

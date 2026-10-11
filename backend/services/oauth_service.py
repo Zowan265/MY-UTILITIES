@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 
-from utils.config import GOOGLE_CLIENT_ID
+from utils.config import GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID
 from utils.database import db
 from utils.user_crypto import (
     decrypt_user_for_api,
@@ -30,6 +30,8 @@ def oauth_status() -> dict[str, Any]:
     payload: dict[str, Any] = {"google": enabled}
     if enabled:
         payload["google_client_id"] = GOOGLE_CLIENT_ID
+    if GOOGLE_IOS_CLIENT_ID:
+        payload["google_ios_client_id"] = GOOGLE_IOS_CLIENT_ID
     return payload
 
 
