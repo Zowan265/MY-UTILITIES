@@ -6,6 +6,7 @@ import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart
 import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/escom_sms_import_service.dart';
 import '../utils/app_error.dart';
 import '../utils/theme.dart';
 import '../widgets/error_states.dart';
@@ -63,12 +64,15 @@ class _MonitoringTabState extends State<MonitoringTab> {
   final Map<String, Map<String, dynamic>> _liveMeters = {};
   bool _scanning = false;
   bool _scanLinkConsumed = false;
+  bool _smsOptIn = false;
+  bool _importingSms = false;
   final ImagePicker _imagePicker = ImagePicker();
 
   @override
   void initState() {
     super.initState();
     _loadInitialData();
+    _loadSmsOptIn();
     _fetchLiveMeters();
     _livePollTimer = Timer.periodic(kLivePollInterval, (_) => _fetchLiveMeters());
     // Re-render every second so the projected balance visibly decays
@@ -178,6 +182,186 @@ class _MonitoringTabState extends State<MonitoringTab> {
     } finally {
       await recognizer.close();
     }
+  }
+
+  Future<void> _loadSmsOptIn() async {
+    if (!EscomSmsImportService.isAndroidDevice) return;
+    final opted = await EscomSmsImportService.isOptedIn();
+    if (!mounted) return;
+    if (!opted) {
+      setState(() => _smsOptIn = false);
+      return;
+    }
+    final granted = await EscomSmsInbox.hasReadPermission();
+    if (!mounted) return;
+    if (!granted) {
+      await EscomSmsImportService.setOptIn(false);
+      if (!mounted) return;
+      setState(() => _smsOptIn = false);
+      return;
+    }
+    setState(() => _smsOptIn = true);
+    await _importDeviceSms(quiet: true);
+  }
+
+  Future<void> _setSmsOptIn(bool value) async {
+    setState(() => _importingSms = true);
+    final enabled = await EscomSmsImportService.setOptIn(value);
+    if (!mounted) return;
+    setState(() {
+      _smsOptIn = enabled;
+      _importingSms = false;
+    });
+    if (value && !enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('SMS access stays off until you allow it')),
+      );
+      return;
+    }
+    if (enabled) {
+      await _importDeviceSms(quiet: false);
+    }
+  }
+
+  Future<void> _refreshAfterSmsImport(String? meterNumber) async {
+    await _fetchLiveMeters();
+    try {
+      final dashboard = await ApiService.getMonitoringDashboard();
+      if (!mounted) return;
+      setState(() => _dashboard = dashboard);
+      final digits = (meterNumber ?? '').replaceAll(RegExp(r'\D'), '');
+      if (digits.isEmpty) return;
+      final meters = List<Map<String, dynamic>>.from(dashboard['meters'] ?? []);
+      Map<String, dynamic>? match;
+      for (final meter in meters) {
+        final number = (meter['meter_number'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+        if (number == digits) {
+          match = meter;
+          break;
+        }
+      }
+      final chosen = match;
+      if (chosen != null) {
+        setState(() {
+          _selectedMeter = chosen;
+          _selectedMeterKey = '${chosen['meter_number']}_${chosen['provider_code']}';
+        });
+        await _loadMeterHistory();
+      }
+    } catch (_) {}
+  }
+
+  String _smsImportSummary(Map<String, dynamic> result) {
+    if (result['success'] == false && result['error'] != null) {
+      return result['error'].toString();
+    }
+    if (result.containsKey('parsed')) {
+      final parsed = Map<String, dynamic>.from(result['parsed'] as Map? ?? {});
+      final meter = parsed['meter_number'] ?? '';
+      if (result['duplicate'] == true) {
+        return 'That token for meter $meter was already imported';
+      }
+      return 'Added ${parsed['units_kwh']} kWh to meter $meter';
+    }
+    final imported = result['imported'] ?? 0;
+    final duplicates = result['duplicates'] ?? 0;
+    final failed = result['failed'] ?? 0;
+    return 'Imported $imported, already saved $duplicates, could not read $failed';
+  }
+
+  Future<void> _pasteTokenSms() async {
+    final controller = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paste token SMS'),
+        content: TextField(
+          controller: controller,
+          minLines: 5,
+          maxLines: 10,
+          decoration: const InputDecoration(
+            hintText: 'ESCOM Prepaid…',
+            alignLabelWithHint: true,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Import token')),
+        ],
+      ),
+    );
+    final text = controller.text.trim();
+    controller.dispose();
+    if (confirmed != true || text.isEmpty) return;
+
+    setState(() => _importingSms = true);
+    final result = await ApiService.importEscomTokenSms(text);
+    if (!mounted) return;
+    setState(() => _importingSms = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_smsImportSummary(result))),
+    );
+    if (result['success'] == true) {
+      final parsed = result['parsed'];
+      final meter = parsed is Map ? parsed['meter_number']?.toString() : null;
+      await _refreshAfterSmsImport(meter);
+    }
+  }
+
+  Future<void> _importDeviceSms({required bool quiet}) async {
+    final bodies = await EscomSmsImportService.readEscomMessages();
+    if (!mounted) return;
+    if (bodies.isEmpty) {
+      if (!quiet) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No ESCOM token texts found')),
+        );
+      }
+      return;
+    }
+    setState(() => _importingSms = true);
+    final result = await ApiService.importEscomTokenSmsBatch(bodies);
+    if (!mounted) return;
+    setState(() => _importingSms = false);
+    final imported = result['imported'] as int? ?? 0;
+    if (!quiet || imported > 0 || result['success'] == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_smsImportSummary(result))),
+      );
+    }
+    if (imported > 0) {
+      await _refreshAfterSmsImport(null);
+    }
+  }
+
+  Widget _buildTokenSmsActions() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OutlinedButton.icon(
+          onPressed: _importingSms ? null : _pasteTokenSms,
+          icon: const Icon(Icons.content_paste_outlined, size: 18),
+          label: Text(_importingSms ? 'Importing…' : 'Paste token SMS'),
+        ),
+        if (EscomSmsImportService.isAndroidDevice) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Import ESCOM token SMS'),
+            subtitle: const Text(
+              'Off until you turn this on. Only texts from ESCOM senders are read, and only after you allow SMS access.',
+            ),
+            value: _smsOptIn,
+            onChanged: _importingSms ? null : _setSmsOptIn,
+          ),
+          if (_smsOptIn)
+            OutlinedButton.icon(
+              onPressed: _importingSms ? null : () => _importDeviceSms(quiet: false),
+              icon: const Icon(Icons.sms_outlined, size: 18),
+              label: const Text('Check ESCOM SMS'),
+            ),
+        ],
+      ],
+    );
   }
 
   Future<void> _scanMeterPhoto() async {
@@ -795,8 +979,11 @@ class _MonitoringTabState extends State<MonitoringTab> {
                 _buildUsageStats(isDark),
                 const SizedBox(height: 24),
                 _buildAlerts(isDark),
-              ] else
+              ] else ...[
                 _buildEmptySelection(isDark),
+                const SizedBox(height: 16),
+                _buildTokenSmsCard(isDark),
+              ],
             ],
           ),
         ),
@@ -879,6 +1066,27 @@ class _MonitoringTabState extends State<MonitoringTab> {
       icon: Icons.speed_outlined,
       title: 'Select a meter',
       subtitle: 'Select a meter above to view usage and alerts',
+    );
+  }
+
+  Widget _buildTokenSmsCard(bool isDark) {
+    return FintechCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const FintechSectionLabel(title: 'Token SMS'),
+          const SizedBox(height: 8),
+          Text(
+            'Paste an ESCOM purchase text so units bought outside the app update the estimate.',
+            style: TextStyle(
+              fontSize: 12,
+              color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildTokenSmsActions(),
+        ],
+      ),
     );
   }
 
@@ -974,6 +1182,8 @@ class _MonitoringTabState extends State<MonitoringTab> {
                 : const Icon(Icons.camera_alt_outlined, size: 18),
             label: Text(_scanning ? 'Scanning…' : 'Scan meter photo'),
           ),
+          const SizedBox(height: 8),
+          _buildTokenSmsActions(),
         ],
       ),
     );

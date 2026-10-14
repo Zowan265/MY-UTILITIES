@@ -24,6 +24,12 @@ from services.meter_engine import (
     resolve_meter_mode,
 )
 from services.meter_ocr import extract_meter_from_image, looks_like_image, parse_meter_display_text
+from services.escom_sms import (
+    EscomSmsParseError,
+    UnknownMeterError,
+    import_escom_token_sms,
+    import_escom_token_sms_batch,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +71,14 @@ class AlertCreate(BaseModel):
 
 class OcrTextParse(BaseModel):
     text: str
+
+
+class EscomSmsImport(BaseModel):
+    text: str
+
+
+class EscomSmsBatchImport(BaseModel):
+    messages: list[str]
 
 
 @router.get("/meters")
@@ -117,9 +131,12 @@ async def add_meter_for_monitoring(
         meter_mode=resolve_meter_mode(provider_code),
     )
 
-    await db.meter_readings.insert_one(reading.model_dump())
+    stored = reading.model_dump()
+    stored.pop("sms_token", None)
+    stored.pop("sms_purchase_date", None)
+    await db.meter_readings.insert_one(stored)
 
-    return {"success": True, "message": "Meter added for monitoring", "meter": reading.model_dump()}
+    return {"success": True, "message": "Meter added for monitoring", "meter": stored}
 
 
 @router.post("/meters/{meter_number}/reading")
@@ -232,6 +249,36 @@ async def confirm_meter_reading(
     except (ReadingConflict, ReadingRejected) as exc:
         raise _reading_http_error(exc) from exc
     return {"success": True, "reading": reading, "live": project_meter(reading)}
+
+
+@router.post("/escom/sms")
+async def import_escom_sms(
+    payload: EscomSmsImport,
+    current_user: dict = Depends(get_current_user),
+):
+    """Credit an ESCOM prepaid meter from a pasted token-purchase SMS.
+
+    The meter number in the text must already be saved or monitored by this
+    user. The same token on the same purchase date is stored once.
+    """
+    try:
+        return await import_escom_token_sms(current_user["id"], payload.text)
+    except EscomSmsParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except UnknownMeterError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/escom/sms/batch")
+async def import_escom_sms_batch(
+    payload: EscomSmsBatchImport,
+    current_user: dict = Depends(get_current_user),
+):
+    """Import several pasted ESCOM token texts. Each message is judged on its own."""
+    try:
+        return await import_escom_token_sms_batch(current_user["id"], payload.messages)
+    except EscomSmsParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.get("/meters/{meter_number}/history")

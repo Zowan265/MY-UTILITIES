@@ -2957,6 +2957,64 @@ class ApiService {
     }
   }
 
+  static String _responseDetail(http.Response response, String fallback) {
+    try {
+      final data = jsonDecode(response.body);
+      if (data is Map) {
+        final detail = data['detail'];
+        if (detail is String && detail.trim().isNotEmpty) return detail;
+        if (detail is Map && detail['message'] is String) return detail['message'] as String;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  static Future<Map<String, dynamic>> importEscomTokenSms(String text) async {
+    if (offlineMode) {
+      return {'success': false, 'error': 'Token SMS import needs a connection'};
+    }
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/monitoring/escom/sms'),
+        headers: await _authHeaders,
+        body: jsonEncode({'text': text}),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      return {
+        'success': false,
+        'error': _responseDetail(response, 'Could not import that SMS'),
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  static Future<Map<String, dynamic>> importEscomTokenSmsBatch(List<String> messages) async {
+    if (offlineMode) {
+      return {'success': false, 'error': 'Token SMS import needs a connection'};
+    }
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/monitoring/escom/sms/batch'),
+        headers: await _authHeaders,
+        body: jsonEncode({'messages': messages}),
+      ).timeout(const Duration(seconds: 30));
+      final data = jsonDecode(response.body);
+      if (response.statusCode == 200 && data is Map) {
+        return Map<String, dynamic>.from(data);
+      }
+      return {
+        'success': false,
+        'error': _responseDetail(response, 'Could not import ESCOM SMS'),
+      };
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
   static Future<void> markNotificationRead(String notificationId) async {
     if (offlineMode) return;
     
