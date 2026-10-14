@@ -16,11 +16,13 @@ import 'payment_screen.dart';
 class BuyTokenScreen extends StatefulWidget {
   final models.Provider provider;
   final String? prefilledAccount;
+  final double? prefilledAmount;
 
   const BuyTokenScreen({
     super.key,
     required this.provider,
     this.prefilledAccount,
+    this.prefilledAmount,
   });
 
   @override
@@ -38,6 +40,15 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
       _isTaxProvider ? 0 : widget.provider.minAmount;
 
   double get _maxAmount => widget.provider.maxAmount;
+
+  bool get _showsSuggestedAmount {
+    final suggested = widget.prefilledAmount;
+    if (suggested == null || suggested <= 0 || _isTaxProvider) return false;
+    final text = suggested == suggested.roundToDouble()
+        ? suggested.toInt().toString()
+        : suggested.toString();
+    return _amountController.text == text;
+  }
   
   int _step = 1; // 1: account entry, 2: amount/package, 3: confirm
   bool _loading = false;
@@ -60,6 +71,12 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
     super.initState();
     if (widget.prefilledAccount != null) {
       _accountController.text = widget.prefilledAccount!;
+    }
+    final suggested = widget.prefilledAmount;
+    if (suggested != null && suggested > 0) {
+      _amountController.text = suggested == suggested.roundToDouble()
+          ? suggested.toInt().toString()
+          : suggested.toString();
     }
     if (widget.provider.type == 'tv') {
       _loadPackages();
@@ -656,6 +673,7 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         controller: _amountController,
         keyboardType: TextInputType.number,
         textInputAction: TextInputAction.done,
+        onChanged: (_) => setState(() {}),
         onSubmitted: (_) => _validateAccount(),
         decoration: InputDecoration(
           labelText: 'Amount (MWK)',
@@ -670,6 +688,16 @@ class _BuyTokenScreenState extends State<BuyTokenScreen> {
         const SizedBox(height: 8),
         Text(
           'Use the exact duty/tax amount from your MRA PRN. Bank transfer is recommended.',
+          style: TextStyle(
+            fontSize: 12,
+            color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+          ),
+        ),
+      ],
+      if (_showsSuggestedAmount) ...[
+        const SizedBox(height: 8),
+        Text(
+          'Suggested for about 7 days of recent usage. You can change it.',
           style: TextStyle(
             fontSize: 12,
             color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,

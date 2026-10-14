@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, useEffect, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
@@ -167,7 +167,9 @@ export default function BuyTokenPage() {
   const [awaitingApproval, setAwaitingApproval] = useState(false);
   const [awaitingBankTransfer, setAwaitingBankTransfer] = useState(false);
   const pollCancelled = React.useRef(false);
+  const appliedBuyQuery = useRef("");
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   useEffect(() => () => { pollCancelled.current = true; }, []);
 
@@ -204,6 +206,31 @@ export default function BuyTokenPage() {
 
   useEffect(() => { fetchData(); }, []);
 
+  useEffect(() => {
+    if (!providers.length) return;
+    const key = searchParams.toString();
+    if (appliedBuyQuery.current === key) return;
+    appliedBuyQuery.current = key;
+    const providerCode = searchParams.get("provider");
+    if (!providerCode) return;
+    const provider = providers.find((p) => p.code === providerCode);
+    if (!provider) return;
+    const meter = searchParams.get("meter") || searchParams.get("account") || "";
+    const rawAmount = (searchParams.get("amount") || "").trim();
+    const parsedAmount = Number(rawAmount);
+    const amountValue = rawAmount && Number.isFinite(parsedAmount) && parsedAmount > 0 ? rawAmount : "";
+    setSelectedProvider(provider);
+    setStep(2);
+    setValidationResult(null);
+    setFormData((prev) => ({
+      ...prev,
+      account_number: meter,
+      amount: amountValue,
+      customer_name: null,
+      package: null,
+    }));
+  }, [providers, searchParams]);
+
   const fetchData = async () => {
     setLoading(true);
     setLoadError(null);
@@ -211,17 +238,6 @@ export default function BuyTokenPage() {
       const [providersRes, accountsRes] = await Promise.all([api.get("/providers"), api.get("/accounts")]);
       setProviders(providersRes.data);
       setSavedAccounts(accountsRes.data);
-      const params = new URLSearchParams(window.location.search);
-      const providerCode = params.get("provider");
-      const meter = params.get("meter") || params.get("account");
-      if (providerCode) {
-        const provider = providersRes.data.find((p) => p.code === providerCode);
-        if (provider) {
-          setSelectedProvider(provider);
-          setStep(2);
-          if (meter) setFormData((prev) => ({ ...prev, account_number: meter }));
-        }
-      }
     } catch (error) {
       const classified = classifyError(error);
       setLoadError(classified);
@@ -665,6 +681,11 @@ export default function BuyTokenPage() {
                   className="w-full px-4 py-3 bg-input/50 border border-border rounded-xl focus:border-primary focus:ring-1 focus:ring-primary transition-all" data-testid="amount-input" />
                 {copy.amountHint && (
                   <p className="text-xs text-primary mt-2">{copy.amountHint}</p>
+                )}
+                {!isPostpaidProvider(selectedProvider) && !isTaxProvider(selectedProvider) && searchParams.get("amount") && formData.amount === (searchParams.get("amount") || "").trim() && (
+                  <p className="text-xs text-muted-foreground mt-2" data-testid="suggested-amount-hint">
+                    Suggested for about 7 days of recent usage. You can change it.
+                  </p>
                 )}
                 <div className="flex flex-wrap gap-2 mt-2">
                   {(isTaxProvider(selectedProvider) ? [500, 1000, 5000, 10000, 25000] : [1000, 2000, 5000, 10000]).map((amt) => (

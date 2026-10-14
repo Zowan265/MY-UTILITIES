@@ -7,7 +7,9 @@ import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
 import '../utils/app_error.dart';
+import '../utils/app_navigation.dart';
 import '../utils/theme.dart';
+import 'buy_token_screen.dart';
 import '../widgets/error_states.dart';
 import '../widgets/fintech_components.dart';
 
@@ -158,6 +160,59 @@ class _MonitoringTabState extends State<MonitoringTab> {
         '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
     if (meter?['is_stale'] == true) return 'Confirmed $stamp · held';
     return 'Confirmed $stamp';
+  }
+
+  bool _isLowBalanceWarning(Map<String, dynamic>? meter) {
+    if (meter == null) return false;
+    final balance = _tickedBalance(meter);
+    final alerts = (_dashboard?['alerts'] as List? ?? const [])
+        .where((alert) =>
+            alert['alert_type'] == 'low_balance' &&
+            alert['meter_number'] == meter['meter_number']);
+    for (final alert in alerts) {
+      final threshold = (alert['threshold'] as num?)?.toDouble();
+      if (balance != null && threshold != null && balance < threshold) return true;
+    }
+    if (balance != null && balance < 50) return true;
+    if (meter['meter_mode'] == 'postpaid' || meter['buy_label'] == 'Pay bill') return false;
+    final days = (meter['projected_days_remaining'] as num?)?.toDouble();
+    return days != null && days < 7;
+  }
+
+  String _buyLabel(Map<String, dynamic>? meter) {
+    final label = meter?['buy_label']?.toString();
+    if (label != null && label.isNotEmpty) return label;
+    if (meter?['meter_mode'] == 'postpaid') return 'Pay bill';
+    return 'Buy units';
+  }
+
+  void _openBuy(Map<String, dynamic>? meter) {
+    if (meter == null) return;
+    final code = meter['provider_code']?.toString() ?? '';
+    Provider? provider;
+    for (final candidate in _providers) {
+      if (candidate.code == code) {
+        provider = candidate;
+        break;
+      }
+    }
+    final selected = provider;
+    if (selected == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This provider is not available for purchase')),
+      );
+      return;
+    }
+    final postpaid = meter['meter_mode'] == 'postpaid' || meter['buy_label'] == 'Pay bill';
+    final rawAmount = (meter['suggested_amount'] as num?)?.toDouble();
+    AppNavigation.push(
+      context,
+      BuyTokenScreen(
+        provider: selected,
+        prefilledAccount: meter['meter_number']?.toString(),
+        prefilledAmount: postpaid || rawAmount == null || rawAmount <= 0 ? null : rawAmount,
+      ),
+    );
   }
 
   String? _depletionLabel(Map<String, dynamic>? meter) {
@@ -962,6 +1017,34 @@ class _MonitoringTabState extends State<MonitoringTab> {
               ),
             ),
           ],
+          if (_isLowBalanceWarning(_selectedMeter)) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.warning.withAlpha(26),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _selectedMeter?['meter_mode'] == 'postpaid'
+                          ? 'Low balance — pay this bill before it lapses.'
+                          : 'Low balance — top up before the units run out.',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => _openBuy(_selectedMeter),
+                    child: Text(_buyLabel(_selectedMeter)),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _scanning ? null : _scanMeterPhoto,
@@ -1162,15 +1245,25 @@ class _MonitoringTabState extends State<MonitoringTab> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        isLowBalance ? 'Low Balance Alert' : 'High Usage Alert',
-                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isLowBalance ? 'Low Balance Alert' : 'High Usage Alert',
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                          Text(
+                            'Threshold: ${alert['threshold']}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ),
-                    Text(
-                      'Threshold: ${alert['threshold']}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    if (isLowBalance)
+                      TextButton(
+                        onPressed: () => _openBuy(_selectedMeter),
+                        child: Text(_buyLabel(_selectedMeter)),
+                      ),
                   ],
                 ),
               ),

@@ -62,6 +62,12 @@ def _env_int(name: str, default: int) -> int:
 # a real reading. One nudge per cooldown, so a quiet meter is not spammed.
 SCAN_NUDGE_AFTER_DAYS = _env_int("SCAN_NUDGE_AFTER_DAYS", 3)
 SCAN_NUDGE_COOLDOWN_HOURS = _env_int("SCAN_NUDGE_COOLDOWN_HOURS", 24)
+# A low-balance shortcut suggests enough money for about a week of recent use.
+TOPUP_COVER_DAYS = 7
+# MWK per unit when this meter has no recharge that pairs money with units.
+# Domestic-band stand-ins; the buy form leaves the figure editable.
+FALLBACK_MWK_PER_UNIT = {"electricity": 90.0, "water": 680.0}
+MAX_SUGGESTED_AMOUNT = 1_000_000
 # Usage above this daily rate is implausible when the meter has no history yet.
 # With history, the bar is IMPLAUSIBLE_RATE_MULTIPLIER times the usual rate.
 IMPLAUSIBLE_DAILY_WITHOUT_HISTORY = 120.0
@@ -612,6 +618,129 @@ async def _oldest_reading(user_id: str, meter_number: str, provider_code: str) -
     )
 
 
+async def _recent_unit_price(user_id: str, meter_number: str, provider_code: str) -> Optional[float]:
+    """MWK per unit from the latest priced recharge on this meter."""
+    row = await db.meter_readings.find_one(
+        {
+            "user_id": user_id,
+            "meter_number": meter_number,
+            "provider_code": provider_code,
+            "source": "recharge",
+            "balance_amount": {"$gt": 0},
+            "last_recharge_amount": {"$gt": 0},
+        },
+        {"_id": 0, "balance_amount": 1, "last_recharge_amount": 1},
+        sort=[("reading_date", -1)],
+    )
+    if not row:
+        return None
+    return unit_price_from_recharges([{"source": "recharge", **row}])
+
+
+async def _provider_for_meter(user_id: str, meter_number: str) -> tuple[Optional[str], Optional[str]]:
+    row = await db.meter_readings.find_one(
+        {"user_id": user_id, "meter_number": meter_number},
+        {"_id": 0, "provider_code": 1, "meter_mode": 1},
+        sort=[("reading_date", -1)],
+    )
+    if not row:
+        return None, None
+    return row.get("provider_code"), row.get("meter_mode")
+
+
+def round_topup_amount(amount: float) -> int:
+    """Round up to a note people actually buy, and keep an exact step as-is.
+
+    Under MWK 1,000 the step is 100. Under 10,000 it is 500. Above that it is
+    1,000. The floor is the platform minimum (100) and the ceiling is one million.
+    """
+    if amount <= 0:
+        return 0
+    if amount <= 100:
+        return 100
+    if amount < 1_000:
+        step = 100
+    elif amount < 10_000:
+        step = 500
+    else:
+        step = 1_000
+    steps = float(amount) / step
+    nearest = round(steps)
+    if abs(steps - nearest) < 1e-6:
+        rounded = int(nearest) * step
+    else:
+        rounded = int(math.ceil(steps - 1e-9)) * step
+    return min(max(rounded, 100), MAX_SUGGESTED_AMOUNT)
+
+
+def suggest_topup_amount(daily_average: float, unit_price: Optional[float]) -> Optional[int]:
+    """MWK for about seven days of recent usage. None when there is no rate or price."""
+    if not daily_average or daily_average <= 0:
+        return None
+    if not unit_price or unit_price <= 0:
+        return None
+    return round_topup_amount(float(daily_average) * TOPUP_COVER_DAYS * float(unit_price))
+
+
+def fallback_unit_price(provider_code: str) -> float:
+    """Stand-in MWK per unit when this meter has no priced recharge yet."""
+    if "escom" in (provider_code or "").lower():
+        return FALLBACK_MWK_PER_UNIT["electricity"]
+    return FALLBACK_MWK_PER_UNIT["water"]
+
+
+def unit_price_from_recharges(readings: list[dict]) -> Optional[float]:
+    """MWK per unit from the newest recharge that stored both money and units."""
+    recharges = [r for r in readings if (r.get("source") or "") == "recharge"]
+    recharges.sort(key=lambda row: row.get("reading_date") or "", reverse=True)
+    for row in recharges:
+        units = float(row.get("last_recharge_amount") or 0)
+        money = float(row.get("balance_amount") or 0)
+        if units > 0 and money > 0:
+            return money / units
+    return None
+
+
+def low_balance_purchase(
+    meter_number: str,
+    provider_code: str,
+    daily_average: float,
+    *,
+    meter_mode: Optional[str] = None,
+    unit_price: Optional[float] = None,
+) -> dict:
+    """Deep link into the existing buy flow.
+
+    Prepaid includes a suggested amount (editable on the form). Postpaid links
+    to bill payment and does not suggest an amount.
+    """
+    mode = resolve_meter_mode(provider_code, {"meter_mode": meter_mode} if meter_mode else None)
+    amount = None
+    if mode != "postpaid":
+        price = unit_price if unit_price and unit_price > 0 else fallback_unit_price(provider_code)
+        amount = suggest_topup_amount(daily_average, price)
+    meter_q = quote(str(meter_number), safe="")
+    provider_q = quote(str(provider_code), safe="")
+    query = f"meter={meter_q}&provider={provider_q}"
+    if amount:
+        query += f"&amount={amount}"
+    return {
+        "url": f"/buy?{query}",
+        "deep_link": f"myutilities://buy?{query}",
+        "suggested_amount": amount,
+        "buy_label": "Pay bill" if mode == "postpaid" else "Buy units",
+    }
+
+
+def _buy_fields(shortcut: dict) -> dict:
+    return {
+        "buy_url": shortcut["url"],
+        "buy_deep_link": shortcut["deep_link"],
+        "suggested_amount": shortcut["suggested_amount"],
+        "buy_label": shortcut["buy_label"],
+    }
+
+
 def _scan_links(meter_number: str, provider_code: str) -> dict:
     meter_q = quote(str(meter_number), safe="")
     provider_q = quote(str(provider_code), safe="")
@@ -768,6 +897,15 @@ async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
         rated = await _with_fresh_rate(raw, user_id)
         reals = await _sample_real_readings(user_id, raw["meter_number"], raw["provider_code"])
         projected = project_meter(rated, now, real_readings=reals)
+        price = await _recent_unit_price(user_id, projected["meter_number"], projected["provider_code"])
+        shortcut = low_balance_purchase(
+            projected["meter_number"],
+            projected["provider_code"],
+            float(projected.get("daily_average") or 0),
+            meter_mode=projected.get("meter_mode"),
+            unit_price=price,
+        )
+        projected = {**projected, **_buy_fields(shortcut)}
         meters.append(projected)
         if not evaluate_alerts:
             continue
@@ -781,6 +919,10 @@ async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
                 projected["meter_number"],
                 shown,
                 float(projected.get("daily_average") or 0) if projected.get("projection_active") else 0,
+                provider_code=projected.get("provider_code"),
+                meter_mode=projected.get("meter_mode"),
+                unit_price=price,
+                suggestion_daily_average=float(projected.get("daily_average") or 0),
             )
         nudge_rows = reals
         if not nudge_rows:
@@ -907,7 +1049,14 @@ async def record_reading(
 
         await db.meter_readings.insert_one(doc)
         if mode == "prepaid":
-            await check_meter_alerts(user_id, meter_number, resolved_balance or 0, daily_average)
+            await check_meter_alerts(
+                user_id,
+                meter_number,
+                resolved_balance or 0,
+                daily_average,
+                provider_code=provider_code,
+                meter_mode=mode,
+            )
         doc.pop("_id", None)
         return doc
 
@@ -1001,8 +1150,23 @@ async def credit_meter_from_transaction(tx: dict, token_units: Optional[float]) 
 
 # ============== ALERTS ==============
 
-async def check_meter_alerts(user_id: str, meter_number: str, balance_units: float, daily_average: float):
-    """Evaluate active alerts for a meter, honoring a cooldown between fires."""
+async def check_meter_alerts(
+    user_id: str,
+    meter_number: str,
+    balance_units: float,
+    daily_average: float,
+    provider_code: Optional[str] = None,
+    meter_mode: Optional[str] = None,
+    unit_price: Optional[float] = None,
+    suggestion_daily_average: Optional[float] = None,
+):
+    """Evaluate active alerts for a meter, honoring a cooldown between fires.
+
+    A low-balance push also carries a buy link. Extra data fields are added
+    beside the existing meter_number and alert_type. ``daily_average`` still
+    drives the high-usage check; the suggestion can use a separate rate when
+    the caller passes 0 so a held balance does not raise a high-usage alert.
+    """
     alerts = await db.meter_alerts.find({
         "user_id": user_id,
         "meter_number": meter_number,
@@ -1029,12 +1193,38 @@ async def check_meter_alerts(user_id: str, meter_number: str, balance_units: flo
         if not triggered:
             continue
 
+        data = {"meter_number": meter_number, "alert_type": alert["alert_type"]}
+        if alert["alert_type"] == "low_balance":
+            code = provider_code
+            mode = meter_mode
+            if not code:
+                code, stored_mode = await _provider_for_meter(user_id, meter_number)
+                mode = mode or stored_mode
+            if code:
+                price = unit_price
+                if price is None:
+                    price = await _recent_unit_price(user_id, meter_number, code)
+                usage = daily_average if suggestion_daily_average is None else suggestion_daily_average
+                shortcut = low_balance_purchase(
+                    meter_number,
+                    code,
+                    usage,
+                    meter_mode=mode,
+                    unit_price=price,
+                )
+                data["provider_code"] = code
+                data["url"] = shortcut["url"]
+                data["deep_link"] = shortcut["deep_link"]
+                data["buy_label"] = shortcut["buy_label"]
+                if shortcut["suggested_amount"] is not None:
+                    data["suggested_amount"] = shortcut["suggested_amount"]
+
         await create_and_deliver_notification(
             user_id=user_id,
             title=f"Meter Alert - {meter_number}",
             message=message,
             notification_type="meter_alert",
-            data={"meter_number": meter_number, "alert_type": alert["alert_type"]},
+            data=data,
         )
         await db.meter_alerts.update_one(
             {"id": alert["id"]},

@@ -7,6 +7,7 @@ import { API_URL } from '../config';
 import { ErrorState } from '../components/ErrorState';
 import { classifyError } from '../lib/apiError';
 import { extractTextFromMeterPhoto } from '../lib/meterOcr';
+import { buyLabel, buyPath, isLowBalanceMeter } from '../lib/buyShortcut';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
   Plus, TrendingUp, Loader2, ChevronDown, Activity, Camera
@@ -255,17 +256,19 @@ export default function RealTimeMonitoringPage() {
       for (const item of items) {
         if (item.type !== "meter_alert" || seenAlertIdsRef.current.has(item.id)) continue;
         seenAlertIdsRef.current.add(item.id);
-        const scanUrl = item.data?.alert_type === "scan_nudge" ? item.data?.url : null;
+        const alertType = item.data?.alert_type;
+        const actionUrl = (alertType === "scan_nudge" || alertType === "low_balance") ? item.data?.url : null;
+        const actionLabel = alertType === "scan_nudge" ? "Scan" : (item.data?.buy_label || "Buy units");
         toast.warning(item.message, {
           description: item.title,
-          action: scanUrl ? { label: "Scan", onClick: () => openScanNotification(scanUrl) } : undefined,
+          action: actionUrl ? { label: actionLabel, onClick: () => openScanNotification(actionUrl) } : undefined,
         });
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
           const notification = new Notification(item.title, { body: item.message, tag: item.id });
-          if (scanUrl) {
+          if (actionUrl) {
             notification.onclick = () => {
               window.focus();
-              window.location.assign(scanUrl);
+              window.location.assign(actionUrl);
             };
           }
         }
@@ -689,6 +692,28 @@ export default function RealTimeMonitoringPage() {
                 </div>
               </div>
 
+              {isLowBalanceMeter(
+                { ...selectedMeter, projected_balance_units: tickedBalance(selectedMeter, nowMs) ?? selectedMeter.projected_balance_units },
+                dashboard?.alerts,
+              ) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4 p-3 rounded-xl border border-orange-500/40 bg-orange-500/10" data-testid="low-balance-warning">
+                  <p className="text-sm flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-orange-500 shrink-0" />
+                    {selectedMeter.meter_mode === "postpaid"
+                      ? "Low balance — pay this bill before it lapses."
+                      : "Low balance — top up before the units run out."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(buyPath(selectedMeter))}
+                    className="px-3 py-2 text-sm font-medium rounded-lg bg-orange-500 text-white hover:bg-orange-600"
+                    data-testid="buy-units-btn"
+                  >
+                    {buyLabel(selectedMeter)}
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-2 mb-4 pb-4 border-b border-border/40">
                 <input
                   ref={fileInputRef}
@@ -755,12 +780,24 @@ export default function RealTimeMonitoringPage() {
               ) : (
                 <div className="space-y-2">
                   {dashboard?.alerts?.filter((a) => a.meter_number === selectedMeter.meter_number).map((alert) => (
-                    <div key={alert.id} className="flex items-center justify-between p-2 bg-muted/30 rounded-lg">
+                    <div key={alert.id} className="flex items-center justify-between gap-2 p-2 bg-muted/30 rounded-lg">
                       <div className="flex items-center gap-2">
                         {alert.alert_type === "low_balance" ? <AlertTriangle className="w-4 h-4 text-orange-500" /> : <TrendingUp className="w-4 h-4 text-red-500" />}
                         <span className="text-sm">{alert.alert_type === "low_balance" ? "Low Balance" : "High Usage"} Alert</span>
                       </div>
-                      <span className="text-sm text-muted-foreground">Threshold: {alert.threshold}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-muted-foreground">Threshold: {alert.threshold}</span>
+                        {alert.alert_type === "low_balance" && (
+                          <button
+                            type="button"
+                            onClick={() => navigate(buyPath(selectedMeter))}
+                            className="px-2 py-1 text-xs font-medium rounded-lg bg-orange-500 text-white hover:bg-orange-600"
+                            data-testid="buy-units-alert-btn"
+                          >
+                            {buyLabel(selectedMeter)}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -7,11 +7,16 @@ from services.meter_engine import (
     compute_daily_average,
     consumption_from_previous,
     describe_estimate,
+    fallback_unit_price,
+    low_balance_purchase,
     normalize_submitted_reading,
     project_meter,
     reading_age_phrase,
     rejection_for,
+    round_topup_amount,
     scan_nudge_decision,
+    suggest_topup_amount,
+    unit_price_from_recharges,
 )
 
 # Monday 20:19 and Thursday 19:00 in CAT (UTC+2), as reported by the user.
@@ -491,3 +496,73 @@ def test_enrollment_without_a_scan_starts_the_nudge_clock():
     )
     assert decision is not None
     assert decision["days_since_real_reading"] == 4
+
+
+def test_suggested_amount_covers_about_seven_days_and_rounds_up():
+    # 4 units/day * 7 * 88.78 MWK = 2485.84 → next 500.
+    assert suggest_topup_amount(4, 88.78) == 2500
+    # An exact step stays put.
+    assert suggest_topup_amount(5, 100) == 3500
+    assert round_topup_amount(10000) == 10000
+    assert suggest_topup_amount(0, 90) is None
+    assert suggest_topup_amount(4, 0) is None
+
+
+def test_unit_price_comes_from_the_newest_priced_recharge():
+    readings = [
+        {"source": "recharge", "reading_date": "2026-08-01T00:00:00+00:00", "balance_amount": 2000, "last_recharge_amount": 40},
+        {"source": "ocr", "reading_date": "2026-08-02T00:00:00+00:00", "balance_amount": 9000, "last_recharge_amount": 10},
+        {"source": "recharge", "reading_date": "2026-08-03T00:00:00+00:00", "balance_amount": 5000, "last_recharge_amount": 50},
+    ]
+    assert unit_price_from_recharges(readings) == pytest.approx(100)
+    assert unit_price_from_recharges([]) is None
+
+
+def test_prepaid_low_balance_link_prefills_meter_provider_and_amount():
+    link = low_balance_purchase(
+        "3728 19",
+        "ESCOM_PREPAID",
+        8,
+        meter_mode="prepaid",
+        unit_price=100,
+    )
+    assert link["buy_label"] == "Buy units"
+    assert link["suggested_amount"] == 6000
+    assert link["url"] == "/buy?meter=3728%2019&provider=ESCOM_PREPAID&amount=6000"
+    assert link["deep_link"] == "myutilities://buy?meter=3728%2019&provider=ESCOM_PREPAID&amount=6000"
+    # No priced recharge: fall back to the electricity stand-in (MWK 90/unit).
+    fallback = low_balance_purchase("12", "ESCOM", 10, unit_price=None)
+    assert fallback["suggested_amount"] == suggest_topup_amount(10, fallback_unit_price("ESCOM"))
+    assert "amount=" in fallback["url"]
+
+
+def test_prepaid_without_a_usage_rate_omits_the_amount():
+    link = low_balance_purchase("12", "ESCOM_PREPAID", 0, meter_mode="prepaid", unit_price=100)
+    assert link["suggested_amount"] is None
+    assert link["url"] == "/buy?meter=12&provider=ESCOM_PREPAID"
+    assert "amount" not in link["deep_link"]
+
+
+def test_postpaid_low_balance_links_to_bill_payment_without_an_amount():
+    link = low_balance_purchase(
+        "ACC-9",
+        "LWB",
+        3,
+        unit_price=450,
+    )
+    assert link["buy_label"] == "Pay bill"
+    assert link["suggested_amount"] is None
+    assert link["url"] == "/buy?meter=ACC-9&provider=LWB"
+    assert "amount" not in link["url"]
+    assert link["deep_link"] == "myutilities://buy?meter=ACC-9&provider=LWB"
+
+    explicit = low_balance_purchase(
+        "99",
+        "ESCOM_POSTPAID",
+        12,
+        meter_mode="postpaid",
+        unit_price=90,
+    )
+    assert explicit["suggested_amount"] is None
+    assert explicit["buy_label"] == "Pay bill"
+    assert "amount" not in explicit["deep_link"]
