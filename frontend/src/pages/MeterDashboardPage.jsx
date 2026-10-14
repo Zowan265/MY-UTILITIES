@@ -6,6 +6,7 @@ import axios from "axios";
 import { API_URL, BACKEND_URL } from '../config';
 import { ErrorState } from '../components/ErrorState';
 import { classifyError } from '../lib/apiError';
+import { buyLabel, buyPath, isLowBalanceMeter } from '../lib/buyShortcut';
 import {
   Zap, Droplets, Gauge, Activity, BarChart3, TrendingUp,
   ArrowUpRight, ArrowDownRight, Calendar, PieChart, Info,
@@ -59,6 +60,7 @@ export default function MeterDashboardPage() {
   const [error, setError] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState(null);
+  const [liveMeter, setLiveMeter] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => { fetchMeters(); }, []);
@@ -84,9 +86,18 @@ export default function MeterDashboardPage() {
     setSelectedMeter(meter);
     setDetailLoading(true);
     setDetailError(null);
+    setLiveMeter(null);
     try {
-      const response = await api.get(`/meters/dashboard/${meter.account_number}`);
+      const [response, liveRes] = await Promise.all([
+        api.get(`/meters/dashboard/${meter.account_number}`),
+        api.get("/monitoring/meters/live").catch(() => null),
+      ]);
       setMeterData(response.data);
+      const match = (liveRes?.data?.meters || []).find((row) =>
+        row.meter_number === meter.account_number &&
+        (!meter.provider_code || row.provider_code === meter.provider_code)
+      );
+      setLiveMeter(match || null);
     } catch (err) {
       const classified = classifyError(err);
       setDetailError(classified);
@@ -176,6 +187,25 @@ export default function MeterDashboardPage() {
         </div>
       ) : meterData ? (
         <>
+          {liveMeter && isLowBalanceMeter(liveMeter) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-orange-500/40 bg-orange-500/10" data-testid="low-balance-warning">
+              <p className="text-sm flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-orange-500 shrink-0" />
+                {liveMeter.meter_mode === "postpaid"
+                  ? "Low balance — pay this bill before it lapses."
+                  : "Low balance — top up before the units run out."}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate(buyPath(liveMeter))}
+                className="px-3 py-2 text-sm font-medium rounded-lg bg-orange-500 text-white hover:bg-orange-600"
+                data-testid="buy-units-btn"
+              >
+                {buyLabel(liveMeter)}
+              </button>
+            </div>
+          )}
+
           {/* Summary Cards */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="bg-card border border-border/50 rounded-xl p-6">

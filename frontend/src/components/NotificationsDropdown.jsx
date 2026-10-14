@@ -204,10 +204,13 @@ const NotificationsDropdown = () => {
                   }`}
                   onClick={() => {
                     if (!notification.is_read) markAsRead(notification.id);
-                    const scanUrl = notification.data?.alert_type === 'scan_nudge' ? notification.data?.url : null;
-                    if (scanUrl) {
+                    const alertType = notification.data?.alert_type;
+                    const actionUrl = (alertType === 'scan_nudge' || alertType === 'low_balance')
+                      ? notification.data?.url
+                      : null;
+                    if (actionUrl) {
                       setIsOpen(false);
-                      navigate(scanUrl);
+                      navigate(actionUrl);
                       return;
                     }
                     if (
