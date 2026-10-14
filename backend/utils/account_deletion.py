@@ -51,6 +51,7 @@ async def delete_user_account(user_id: str) -> None:
         ("scheduled_payments", {"user_id": uid}),
         ("reminders", {"user_id": uid}),
         ("due_dates", {"user_id": uid}),
+        ("whatsapp_sessions", {"user_id": uid}),
     ]
     for collection, query in personal_collections:
         try:

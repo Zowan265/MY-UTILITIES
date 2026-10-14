@@ -185,6 +185,8 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
                     "token": token,
                 },
             )
+            from services.whatsapp_bot import notify_whatsapp_payment
+            await notify_whatsapp_payment(tx, kind="success", token=token)
             logger.info("Transaction %s fulfilled (token=%s)", reference, bool(token))
             return "success"
 
@@ -212,6 +214,16 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
             notification_type="fulfillment_failed",
             data={"transaction_id": tx["id"], "reference": reference},
         )
+        from services.whatsapp_bot import notify_whatsapp_payment
+        await notify_whatsapp_payment(
+            tx,
+            kind="pending" if settling else "failed",
+            extra=(
+                "Payment received. We are still issuing your token — we will message you here."
+                if settling
+                else "Payment received but the token could not be issued yet. We will keep trying, or WhatsApp support with your receipt."
+            ),
+        )
         logger.error("Transaction %s fulfillment: %s", reference, err_msg)
 
         return new_status
@@ -227,6 +239,8 @@ async def _apply_payment_status_update(tx: dict, paychangu_status: str) -> str:
                 "amount": tx["amount"],
             },
         )
+        from services.whatsapp_bot import notify_whatsapp_payment
+        await notify_whatsapp_payment(tx, kind="failed")
 
     await db.transactions.update_one({"reference": reference}, {"$set": update_data})
     logger.info(

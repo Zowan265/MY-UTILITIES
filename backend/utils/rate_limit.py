@@ -29,6 +29,24 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def try_acquire_rate(key: str, limit: int, window_seconds: int) -> int:
+    """Sliding-window throttle for an arbitrary key.
+
+    Returns 0 if allowed, otherwise seconds until the caller may retry.
+    Does not raise — suitable for background WhatsApp handlers.
+    """
+    now = time.time()
+    cutoff = now - window_seconds
+    with _lock:
+        dq = _hits[key]
+        while dq and dq[0] < cutoff:
+            dq.popleft()
+        if len(dq) >= limit:
+            return int(dq[0] + window_seconds - now) + 1
+        dq.append(now)
+        return 0
+
+
 def enforce_ip_rate(request: Request, bucket: str, limit: int, window_seconds: int) -> None:
     """Sliding-window per-IP throttle. Raises HTTP 429 when exceeded."""
     key = f"{bucket}:{client_ip(request)}"

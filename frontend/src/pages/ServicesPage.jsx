@@ -10,7 +10,7 @@ const items = [
     icon: Zap,
     title: 'Prepaid electricity',
     photo: IMAGES.heroPower,
-    body: 'Buy ESCOM units anytime. Tokens land on your phone so the fridge, lights, and Wi-Fi come back together.',
+    body: 'Buy ESCOM units anytime. Tokens land on your phone so the fridge, lights, and Wi-Fi come back together. Same flow on WhatsApp.',
     providers: 'ESCOM',
   },
   {

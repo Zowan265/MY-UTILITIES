@@ -11,6 +11,10 @@ const faqs = [
     a: 'Most prepaid tokens show up on your phone within about 30 seconds after a successful payment. If something stalls, WhatsApp us with your receipt.',
   },
   {
+    q: 'Can I pay on WhatsApp?',
+    a: 'Yes. Message the same WhatsApp number and pick electricity, water, TV, or tax. You confirm Airtel Money / TNM Mpamba on your phone, or open a secure payment link. We never ask for your PIN in that chat — your token comes back as a message.',
+  },
+  {
     q: 'Which bills can I pay today?',
     a: 'ESCOM electricity, LWB / BWB / NRWB water, DStv, GOtv, and MRA tax. More household services are on the way.',
   },
@@ -53,7 +57,7 @@ export default function HelpPage() {
         <p className="text-center mt-10 text-muted-foreground">
           Still stuck?{' '}
           <a href={SUPPORT_WHATSAPP_URL} className="text-primary font-semibold hover:underline" target="_blank" rel="noopener noreferrer">
-            Message us on WhatsApp
+            Pay a bill on WhatsApp
           </a>
         </p>
       </section>
