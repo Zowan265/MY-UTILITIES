@@ -4,7 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SERVICE_ID="${RENDER_SERVICE_ID:-srv-d99q481o3t8c73fphtt0}"
+SERVICE_ID="${RENDER_SERVICE_ID:-}"
 GOOGLE_CLIENT_ID="${GOOGLE_CLIENT_ID:-85258223530-o1ckmnks10uguqkjp5kbv92o5e33bpuu.apps.googleusercontent.com}"
 
 if [ -z "${RENDER_API_KEY:-}" ] && [ -f "$ROOT/.env" ]; then
@@ -13,6 +13,11 @@ fi
 
 if [ -z "${RENDER_API_KEY:-}" ]; then
   echo "ERROR: Set RENDER_API_KEY in $ROOT/.env (from https://dashboard.render.com/settings#api-keys)"
+  exit 1
+fi
+
+if [ -z "$SERVICE_ID" ]; then
+  echo "ERROR: Set RENDER_SERVICE_ID to your service id (from https://dashboard.render.com/web/srv-……)."
   exit 1
 fi
 
