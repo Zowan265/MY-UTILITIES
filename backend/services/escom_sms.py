@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from services.meter_engine import project_meter, record_recharge
+from services.meter_engine import project_live, record_recharge
 from utils.database import db
 from utils.field_encryption import decrypt_value
 
@@ -352,7 +352,7 @@ async def import_escom_token_sms(user_id: str, text: str) -> dict:
             "duplicate": True,
             "parsed": parsed.as_dict(),
             "reading": existing,
-            "live": project_meter(existing),
+            "live": await project_live(existing),
         }
 
     reading = await record_recharge(
@@ -377,7 +377,7 @@ async def import_escom_token_sms(user_id: str, text: str) -> dict:
         "duplicate": False,
         "parsed": parsed.as_dict(),
         "reading": reading,
-        "live": project_meter(reading),
+        "live": await project_live(reading),
     }
 
 

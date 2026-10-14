@@ -995,3 +995,53 @@ async def complete_all_pending_transactions(
         "completed_count": len(completed),
         "errors": errors,
     }
+
+
+class LoadSheddingScheduleIn(BaseModel):
+    area: str
+    windows: list[dict] = Field(default_factory=list)
+    active: bool = True
+
+
+@router.get("/load-shedding")
+async def list_load_shedding_schedules(admin_user: dict = Depends(get_admin_user)):
+    """List admin-maintained outage schedules (area + local time windows)."""
+    rows = await db.load_shedding_schedules.find({}, {"_id": 0}).sort("area", 1).to_list(200)
+    return {"schedules": rows}
+
+
+@router.put("/load-shedding")
+async def upsert_load_shedding_schedule(
+    payload: LoadSheddingScheduleIn,
+    admin_user: dict = Depends(get_admin_user),
+):
+    """Create or replace the outage windows for one supply area."""
+    from services.meter_engine import clean_area, normalize_load_shedding_windows
+
+    try:
+        area = clean_area(payload.area)
+        windows = normalize_load_shedding_windows(payload.windows)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not area:
+        raise HTTPException(status_code=422, detail="area is required")
+    now = datetime.now(timezone.utc).isoformat()
+    stored = {
+        "id": area,
+        "area": area,
+        "windows": windows,
+        "active": payload.active,
+        "updated_at": now,
+    }
+    await db.load_shedding_schedules.update_one({"area": area}, {"$set": stored}, upsert=True)
+    return {"success": True, "schedule": stored}
+
+
+@router.delete("/load-shedding/{area}")
+async def delete_load_shedding_schedule(area: str, admin_user: dict = Depends(get_admin_user)):
+    """Remove one area's outage schedule. Meters in that area then use the flat rate."""
+    result = await db.load_shedding_schedules.delete_one({"area": area})
+    deleted = result["deleted_count"] if isinstance(result, dict) else result.deleted_count
+    if deleted == 0:
+        raise HTTPException(status_code=404, detail="Schedule not found")
+    return {"success": True, "area": area}

@@ -192,8 +192,26 @@ class MeterReading(BaseModel):
     source: str = "manual"  # manual, recharge, api, ocr, sms
     sms_token: Optional[str] = None
     sms_purchase_date: Optional[str] = None
+    area: Optional[str] = None  # load-shedding area, copied forward when set
     reading_date: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+class LoadSheddingWindow(BaseModel):
+    """One local outage window. ``weekdays`` omitted means every day (0=Monday)."""
+    start: str
+    end: str
+    weekdays: Optional[List[int]] = None
+
+
+class LoadSheddingSchedule(BaseModel):
+    """Admin-maintained outage schedule for one supply area."""
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    area: str
+    windows: List[LoadSheddingWindow] = Field(default_factory=list)
+    active: bool = True
+    updated_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
 
 class MeterAlert(BaseModel):
     model_config = ConfigDict(extra="ignore")

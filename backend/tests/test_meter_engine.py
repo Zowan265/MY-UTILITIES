@@ -1,13 +1,17 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from services.meter_engine import (
+    CAT,
+    _estimate_confidence,
     assess_reading,
     compute_daily_average,
     consumption_from_previous,
     describe_estimate,
     fallback_unit_price,
+    hours_until_threshold,
+    learn_usage_profile,
     low_balance_purchase,
     normalize_submitted_reading,
     project_meter,
@@ -595,3 +599,176 @@ def test_postpaid_low_balance_links_to_bill_payment_without_an_amount():
     assert explicit["suggested_amount"] is None
     assert explicit["buy_label"] == "Pay bill"
     assert "amount" not in explicit["deep_link"]
+
+
+# Monday 3 Aug 2026, local midnight. Each following midnight closes one weekday.
+_SERIES_START = datetime(2026, 8, 3, tzinfo=CAT)
+
+
+def _usage_series(span_days: int, source: str) -> list[dict]:
+    """Daily readings. Weekdays burn 20 units, weekends burn 4."""
+    rows = []
+    for offset in range(span_days + 1):
+        moment = _SERIES_START + timedelta(days=offset)
+        used = 0.0
+        if offset:
+            previous_dow = (moment - timedelta(days=1)).weekday()
+            used = 4.0 if previous_dow >= 5 else 20.0
+        rows.append({
+            "id": f"r{offset}",
+            "reading_date": moment.isoformat(),
+            "units_used": used,
+            "current_reading": 1000 + offset,
+            "balance_units": 100.0,
+            "source": source,
+        })
+    return rows
+
+
+def _prepaid_meter(balance: float, daily: float, when: datetime, profile: dict | None) -> dict:
+    meter = {
+        "id": "live",
+        "provider_code": "ESCOM_PREPAID",
+        "meter_mode": "prepaid",
+        "balance_units": balance,
+        "daily_average": daily,
+        "reading_date": when.isoformat(),
+        "source": "manual",
+        "current_reading": 50.0,
+        "units_used": 1.0,
+    }
+    if profile:
+        meter.update(profile)
+    return meter
+
+
+def test_thin_history_stays_on_the_flat_average():
+    rows = _usage_series(10, "manual")
+    profile = learn_usage_profile(rows)
+    assert profile["weekday_pattern_active"] is False
+    assert profile["weekday_factors"] == [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    assert profile["usage_pattern_readings"] > 0
+
+    daily = compute_daily_average(rows)
+    when = _SERIES_START + timedelta(days=10)
+    learned = project_meter(_prepaid_meter(30, daily, when, profile), now=when, real_readings=rows[:2])
+    flat = project_meter(_prepaid_meter(30, daily, when, None), now=when, real_readings=rows[:2])
+    assert learned["projected_days_remaining"] == flat["projected_days_remaining"]
+    assert learned["projected_balance_units"] == flat["projected_balance_units"]
+    assert learned["usage_per_hour"] == flat["usage_per_hour"]
+    assert learned["estimate_confidence"] == flat["estimate_confidence"]
+    assert learned["load_shedding_applied"] is False
+    assert learned["weekday_pattern_active"] is False
+
+
+@pytest.mark.parametrize("source", ["manual", "ocr", "sms", "recharge"])
+def test_weekday_pattern_is_learned_from_household_sources(source):
+    profile = learn_usage_profile(_usage_series(21, source))
+    assert profile["weekday_pattern_active"] is True
+    factors = profile["weekday_factors"]
+    assert factors[5] < 1 < factors[2]
+    assert factors[5] == pytest.approx(4 / (324 / 21), abs=0.01)
+    assert factors[0] == pytest.approx(20 / (324 / 21), abs=0.01)
+
+
+def test_api_feed_does_not_train_the_weekday_pattern():
+    profile = learn_usage_profile(_usage_series(21, "api"))
+    assert profile["usage_pattern_readings"] == 0
+    assert profile["weekday_pattern_active"] is False
+
+
+def test_weekday_pattern_changes_days_remaining_and_raises_confidence():
+    rows = _usage_series(21, "manual")
+    profile = learn_usage_profile(rows)
+    daily = compute_daily_average(rows)
+    saturday = datetime(2026, 8, 8, tzinfo=CAT)
+    wednesday = datetime(2026, 8, 5, tzinfo=CAT)
+    weekend = project_meter(_prepaid_meter(30, daily, saturday, profile), now=saturday, real_readings=[])
+    midweek = project_meter(_prepaid_meter(30, daily, wednesday, profile), now=wednesday, real_readings=[])
+    flat = project_meter(_prepaid_meter(30, daily, saturday, None), now=saturday, real_readings=[])
+
+    assert weekend["weekday_pattern_active"] is True
+    assert weekend["projected_days_remaining"] > flat["projected_days_remaining"]
+    assert midweek["projected_days_remaining"] < flat["projected_days_remaining"]
+    assert weekend["estimate_confidence"] > flat["estimate_confidence"]
+    assert "projected_days_remaining" in weekend
+    assert "estimate_confidence" in weekend
+    # Existing score is unchanged until a pattern is actually learned.
+    assert _estimate_confidence(1, 0.0) == flat["estimate_confidence"]
+    assert _estimate_confidence(1, 0.0, pattern_readings=5, pattern_active=True) < _estimate_confidence(
+        1, 0.0, pattern_readings=10, pattern_active=True
+    )
+
+
+def test_outage_window_holds_units_and_delays_the_low_balance_crossing():
+    start = datetime(2026, 8, 24, tzinfo=CAT)
+    windows = [{"start": "00:00", "end": "12:00"}]
+    meter = {
+        "provider_code": "ESCOM_PREPAID",
+        "meter_mode": "prepaid",
+        "balance_units": 10.0,
+        "daily_average": 10.0,
+        "reading_date": start.isoformat(),
+        "source": "manual",
+        "current_reading": 10.0,
+        "units_used": 0.0,
+    }
+    plain = project_meter(meter, now=start)
+    shed = project_meter(meter, now=start, schedule=windows)
+    assert plain["projected_days_remaining"] == pytest.approx(1.0)
+    assert plain["usage_per_hour"] == pytest.approx(10 / 24, abs=1e-4)
+    assert shed["projected_days_remaining"] == pytest.approx(2.0, abs=0.05)
+    assert shed["load_shedding_applied"] is True
+    assert plain["load_shedding_applied"] is False
+    assert plain["is_estimate"] is True
+    assert shed["projection_active"] is True
+
+    later = start + timedelta(hours=6)
+    held = project_meter(meter, now=later, schedule=windows)
+    decayed = project_meter(meter, now=later)
+    threshold = 8.0
+    assert held["projected_balance_units"] == pytest.approx(10.0)
+    assert held["usage_per_hour"] == 0
+    assert decayed["projected_balance_units"] == pytest.approx(7.5)
+    assert held["projected_balance_units"] >= threshold
+    assert decayed["projected_balance_units"] < threshold
+    assert hours_until_threshold(12, 10, start, 10, None, windows) > hours_until_threshold(12, 10, start, 10)
+
+
+def test_water_meter_does_not_pause_for_an_electricity_outage():
+    start = datetime(2026, 8, 24, tzinfo=CAT)
+    meter = {
+        "provider_code": "CUSTOM_WATER",
+        "reading_type": "water",
+        "meter_mode": "prepaid",
+        "balance_units": 10.0,
+        "daily_average": 10.0,
+        "reading_date": start.isoformat(),
+    }
+    windows = [{"start": "00:00", "end": "12:00"}]
+    plain = project_meter(meter, now=start)
+    shed = project_meter(meter, now=start, schedule=windows)
+    assert shed["projected_days_remaining"] == plain["projected_days_remaining"] == pytest.approx(1.0)
+    assert shed["load_shedding_applied"] is False
+
+
+def test_empty_schedule_matches_today_flat_projection():
+    reading_at = datetime(2026, 8, 20, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 21, tzinfo=timezone.utc)
+    meter = {
+        "provider_code": "ESCOM_PREPAID",
+        "meter_mode": "prepaid",
+        "balance_units": 80.0,
+        "daily_average": 10.0,
+        "reading_date": reading_at.isoformat(),
+        "source": "ocr",
+        "current_reading": 80.0,
+        "units_used": 10.0,
+    }
+    plain = project_meter(meter, now=now)
+    explicit = project_meter(meter, now=now, schedule=[])
+    assert explicit["projected_balance_units"] == plain["projected_balance_units"] == pytest.approx(70.0)
+    assert explicit["projected_days_remaining"] == plain["projected_days_remaining"] == pytest.approx(7.0)
+    assert explicit["usage_per_hour"] == plain["usage_per_hour"]
+    assert explicit["meter_mode"] == "prepaid"
+    assert explicit["load_shedding_applied"] is False
