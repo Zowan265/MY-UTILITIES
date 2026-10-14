@@ -87,9 +87,10 @@ This repo includes `render.yaml` for one-click deploy on [Render](https://render
 
 1. Push this branch, then **Render Dashboard → Blueprints → New Blueprint Instance** (or sync an existing service).
 2. On first deploy, fill in secrets prompted for `sync: false` vars (copy from your local `.env`).
-3. **Build arg / env:** `REACT_APP_BACKEND_URL=https://utilities.mw` (or `https://smartpay-utilities.onrender.com` until DNS is pointed).
+3. **Build arg / env:** `REACT_APP_BACKEND_URL=https://utilities.mw`.
 4. **Custom domain:** add `utilities.mw` in service Settings → point DNS CNAME to `*.onrender.com`.
 5. Nginx binds to Render's `PORT` automatically via `deployment/start.sh` — no manual `PORT=80` needed.
+6. **Login:** use `https://utilities.mw/login`. The default `*.onrender.com` host redirects there (except `/health`) so Google Sign-In does not hit `origin_mismatch`.
 
 See `render.yaml` for the full service definition (Frankfurt region, Starter plan, `/health` check).
 
