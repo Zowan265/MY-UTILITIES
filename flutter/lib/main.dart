@@ -53,6 +53,11 @@ class _MyUtilitiesAppState extends State<MyUtilitiesApp> {
   void initState() {
     super.initState();
     PaymentDeepLinkService.instance.init(rootNavigatorKey);
+    NotificationService.onPayload = (payload) {
+      final uri = Uri.tryParse(payload ?? '');
+      if (uri == null) return;
+      PaymentDeepLinkService.instance.openUri(uri);
+    };
     MeterAlertPoller.instance.start();
     ApiService.onUnauthorized = _handleSessionExpired;
   }

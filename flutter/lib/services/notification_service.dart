@@ -10,6 +10,9 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _notifications = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
 
+  /// Set by the app shell so a tapped notification can open the scan flow.
+  static void Function(String? payload)? onPayload;
+
   Future<void> initialize() async {
     if (_initialized) return;
     if (defaultTargetPlatform == TargetPlatform.macOS) {
@@ -40,8 +43,8 @@ class NotificationService {
   }
 
   void _onNotificationTapped(NotificationResponse response) {
-    // Handle notification tap - navigate to relevant screen
     debugPrint('Notification tapped: ${response.payload}');
+    onPayload?.call(response.payload);
   }
 
   Future<bool> requestPermissions() async {
@@ -116,6 +119,7 @@ class NotificationService {
     required String message,
     required String meterNumber,
     required String alertType,
+    String? deepLink,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final enabled = prefs.getBool('push_notifications') ?? true;
@@ -146,7 +150,9 @@ class NotificationService {
       title,
       message,
       details,
-      payload: 'meter_alert:$meterNumber:$alertType',
+      payload: (deepLink != null && deepLink.isNotEmpty)
+          ? deepLink
+          : 'meter_alert:$meterNumber:$alertType',
     );
   }
 

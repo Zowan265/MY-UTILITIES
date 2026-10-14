@@ -16,6 +16,7 @@ from utils.database import db
 from utils.auth import get_current_user
 from services.meter_engine import (
     ReadingConflict,
+    ReadingRejected,
     record_reading,
     get_live_snapshot,
     get_latest_meters,
@@ -39,6 +40,21 @@ class ReadingCreate(BaseModel):
     current_reading: Optional[float] = None
     balance_units: Optional[float] = None
     balance_amount: Optional[float] = None
+    # Set after the client has shown a flagged reading and the user confirms it.
+    acknowledge_anomaly: bool = False
+
+
+def _reading_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, ReadingRejected):
+        return HTTPException(
+            status_code=422,
+            detail={
+                "message": str(exc),
+                "code": exc.code,
+                "can_override": exc.can_override,
+            },
+        )
+    return HTTPException(status_code=409, detail=str(exc))
 
 
 class AlertCreate(BaseModel):
@@ -134,9 +150,10 @@ async def update_meter_reading(
             balance_units=balance_units,
             balance_amount=balance_amount,
             source="manual",
+            acknowledge_anomaly=bool(payload.acknowledge_anomaly) if payload else False,
         )
-    except ReadingConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ReadingConflict, ReadingRejected) as exc:
+        raise _reading_http_error(exc) from exc
     return {"success": True, "reading": reading, "live": project_meter(reading)}
 
 
@@ -210,9 +227,10 @@ async def confirm_meter_reading(
             balance_units=payload.balance_units,
             balance_amount=payload.balance_amount,
             source="ocr",
+            acknowledge_anomaly=payload.acknowledge_anomaly,
         )
-    except ReadingConflict as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ReadingConflict, ReadingRejected) as exc:
+        raise _reading_http_error(exc) from exc
     return {"success": True, "reading": reading, "live": project_meter(reading)}
 
 
