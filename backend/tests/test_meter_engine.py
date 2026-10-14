@@ -2,7 +2,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from services.meter_engine import compute_daily_average, consumption_from_previous, project_meter
+from services.meter_engine import (
+    assess_reading,
+    compute_daily_average,
+    consumption_from_previous,
+    describe_estimate,
+    normalize_submitted_reading,
+    project_meter,
+    reading_age_phrase,
+    rejection_for,
+    scan_nudge_decision,
+)
 
 # Monday 20:19 and Thursday 19:00 in CAT (UTC+2), as reported by the user.
 MONDAY = "2026-08-24T18:19:00+00:00"
@@ -181,3 +191,303 @@ def test_postpaid_projection_stays_still():
     assert projected["projection_active"] is False
     assert projected["usage_per_hour"] == 0
     assert projected["projected_balance_units"] == pytest.approx(40.0)
+    assert projected["is_estimate"] is False
+    assert "Last reading" in projected["estimate_label"]
+
+
+def _at(iso: str) -> datetime:
+    return datetime.fromisoformat(iso)
+
+
+def test_normal_prepaid_drop_is_accepted():
+    previous = {
+        "current_reading": 160.28,
+        "balance_units": 160.28,
+        "reading_date": MONDAY,
+        "source": "manual",
+    }
+    result = assess_reading(previous, [previous], 128.95, 128.95, "prepaid", _at(THURSDAY))
+    assert result["ok"] is True
+
+
+def test_register_moving_backwards_is_flagged():
+    previous = {
+        "current_reading": 12450.0,
+        "balance_units": 80.0,
+        "reading_date": MONDAY,
+        "source": "ocr",
+    }
+    result = assess_reading(previous, [previous], 12000.0, 70.0, "prepaid", _at(THURSDAY))
+    assert result["ok"] is False
+    assert result["code"] == "wrong_direction"
+    assert result["can_override"] is True
+    assert "12450.00" in result["message"]
+    assert rejection_for(result, acknowledge_anomaly=False) == result
+    assert rejection_for(result, acknowledge_anomaly=True) is None
+
+
+def test_negative_reading_cannot_be_overridden():
+    result = assess_reading(None, [], -5, None, "prepaid", _at(THURSDAY))
+    assert result["code"] == "invalid"
+    assert result["can_override"] is False
+    assert rejection_for(result, acknowledge_anomaly=True) == result
+
+
+def test_implausible_spike_is_flagged():
+    previous = {
+        "current_reading": 160.0,
+        "balance_units": 160.0,
+        "reading_date": MONDAY,
+        "source": "manual",
+    }
+    one_hour_later = "2026-08-24T19:19:00+00:00"
+    result = assess_reading(previous, [previous], 16.0, 16.0, "prepaid", _at(one_hour_later))
+    assert result["ok"] is False
+    assert result["code"] == "implausible_usage"
+    assert "Check the number" in result["message"]
+
+
+def test_unexplained_balance_jump_is_flagged():
+    previous = {
+        "current_reading": 40.0,
+        "balance_units": 40.0,
+        "reading_date": MONDAY,
+        "source": "manual",
+    }
+    result = assess_reading(previous, [previous], 400.0, 400.0, "prepaid", _at(THURSDAY))
+    assert result["code"] == "implausible_usage"
+    assert "without a recharge" in result["message"]
+
+
+def test_prepaid_lcd_does_not_reset_a_stored_register():
+    previous = {"current_reading": 12450.0, "balance_units": 80.0, "source": "ocr"}
+    reading, balance = normalize_submitted_reading(previous, 128.95, 128.95, "prepaid")
+    assert reading == pytest.approx(12450.0)
+    assert balance == pytest.approx(128.95)
+    result = assess_reading(previous, [previous], reading, balance, "prepaid", _at(THURSDAY))
+    assert result["ok"] is True
+
+
+def test_estimate_label_names_the_last_real_reading():
+    now = datetime(2026, 8, 5, tzinfo=timezone.utc)
+    older = {
+        "id": "old",
+        "source": "manual",
+        "reading_date": "2026-07-20T00:00:00+00:00",
+        "current_reading": 140.0,
+        "balance_units": 140.0,
+        "units_used": 0,
+    }
+    latest = {
+        "id": "new",
+        "source": "ocr",
+        "reading_date": "2026-08-01T00:00:00+00:00",
+        "current_reading": 80.0,
+        "balance_units": 80.0,
+        "units_used": 10,
+    }
+    recharge = {
+        "id": "topup",
+        "source": "recharge",
+        "reading_date": "2026-08-04T00:00:00+00:00",
+        "current_reading": 80.0,
+        "balance_units": 180.0,
+        "units_used": 0,
+    }
+    described = describe_estimate(recharge, [older, latest, recharge], now, is_estimate=True)
+    assert described["real_reading_count"] == 2
+    assert described["days_since_real_reading"] == pytest.approx(4.0, abs=0.1)
+    assert described["estimate_label"].startswith("Estimated, last reading 4 days ago")
+    assert described["estimate_confidence_level"] in ("low", "medium")
+    assert described["last_real_reading_at"].startswith("2026-08-01")
+    # A recharge today must not masquerade as a fresh meter observation.
+    assert "today" not in described["estimate_label"]
+
+
+def test_confidence_decays_with_age_and_thin_history():
+    fresh = {
+        "source": "ocr",
+        "reading_date": "2026-08-05T00:00:00+00:00",
+        "current_reading": 50.0,
+        "balance_units": 50.0,
+        "units_used": 0,
+    }
+    now = datetime(2026, 8, 5, tzinfo=timezone.utc)
+    one = describe_estimate(fresh, [fresh], now, is_estimate=True)
+    many = describe_estimate(
+        fresh,
+        [dict(fresh, id=str(i)) for i in range(3)],
+        now,
+        is_estimate=True,
+    )
+    aged = describe_estimate(
+        {**fresh, "reading_date": "2026-07-01T00:00:00+00:00"},
+        [{**fresh, "reading_date": "2026-07-01T00:00:00+00:00"}],
+        now,
+        is_estimate=True,
+    )
+    assert many["estimate_confidence"] > one["estimate_confidence"]
+    assert aged["estimate_confidence"] < one["estimate_confidence"]
+    assert aged["estimate_confidence_level"] == "low"
+    assert aged["estimate_label"].startswith("Estimated, last reading")
+    assert reading_age_phrase(4) == "4 days ago"
+
+
+def test_projected_meter_keeps_estimate_flag_and_adds_freshness():
+    meter = {
+        "id": "m1",
+        "provider_code": "ESCOM_PREPAID",
+        "meter_mode": "prepaid",
+        "balance_units": 80.0,
+        "daily_average": 10.0,
+        "reading_date": "2026-08-01T00:00:00+00:00",
+        "current_reading": 80.0,
+        "source": "ocr",
+        "units_used": 10,
+    }
+    older = {
+        "id": "m0",
+        "source": "manual",
+        "reading_date": "2026-07-28T00:00:00+00:00",
+        "current_reading": 110.0,
+        "balance_units": 110.0,
+        "units_used": 0,
+    }
+    projected = project_meter(
+        meter,
+        now=datetime(2026, 8, 5, tzinfo=timezone.utc),
+        real_readings=[older, meter],
+    )
+    assert projected["is_estimate"] is True
+    assert projected["projection_active"] is True
+    assert "Estimated, last reading 4 days ago" in projected["estimate_label"]
+    assert projected["real_reading_count"] == 2
+
+
+def test_scan_nudge_after_three_quiet_days():
+    now = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    readings = [{
+        "source": "ocr",
+        "reading_date": "2026-08-06T00:00:00+00:00",
+        "current_reading": 40.0,
+        "balance_units": 40.0,
+        "units_used": 5,
+    }]
+    decision = scan_nudge_decision(
+        meter_number="372819",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="prepaid",
+        readings=readings,
+        now=now,
+    )
+    assert decision is not None
+    assert decision["days_since_real_reading"] == 4
+    assert "372819" in decision["message"]
+    assert "Scan" in decision["title"]
+
+
+def test_scan_nudge_respects_cooldown_and_recent_scans():
+    now = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    readings = [{
+        "source": "manual",
+        "reading_date": "2026-08-09T00:00:00+00:00",
+        "current_reading": 40.0,
+        "balance_units": 40.0,
+        "units_used": 1,
+    }]
+    assert scan_nudge_decision(
+        meter_number="1",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="prepaid",
+        readings=readings,
+        now=now,
+    ) is None
+    stale = [{
+        "source": "ocr",
+        "reading_date": "2026-08-01T00:00:00+00:00",
+        "current_reading": 40.0,
+        "balance_units": 40.0,
+        "units_used": 1,
+    }]
+    assert scan_nudge_decision(
+        meter_number="1",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="prepaid",
+        readings=stale,
+        now=now,
+        last_nudged_at=datetime(2026, 8, 10, 6, tzinfo=timezone.utc),
+    ) is None
+
+
+def test_recharge_does_not_reset_the_scan_clock():
+    now = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    readings = [
+        {
+            "source": "ocr",
+            "reading_date": "2026-08-01T00:00:00+00:00",
+            "current_reading": 20.0,
+            "balance_units": 20.0,
+            "units_used": 4,
+        },
+        {
+            "source": "recharge",
+            "reading_date": "2026-08-09T12:00:00+00:00",
+            "current_reading": 20.0,
+            "balance_units": 80.0,
+            "units_used": 0,
+        },
+    ]
+    decision = scan_nudge_decision(
+        meter_number="99",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="prepaid",
+        readings=readings,
+        now=now,
+    )
+    assert decision is not None
+    assert decision["days_since_real_reading"] >= 3
+
+
+def test_postpaid_accounts_are_not_nudged():
+    now = datetime(2026, 8, 20, tzinfo=timezone.utc)
+    old = [{
+        "source": "manual",
+        "reading_date": "2026-07-01T00:00:00+00:00",
+        "current_reading": 1000.0,
+        "balance_units": None,
+        "units_used": 10,
+    }]
+    assert scan_nudge_decision(
+        meter_number="55",
+        provider_code="LWB",
+        meter_mode=None,
+        readings=old,
+        now=now,
+    ) is None
+    assert scan_nudge_decision(
+        meter_number="55",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="postpaid",
+        readings=old,
+        now=now,
+    ) is None
+
+
+def test_enrollment_without_a_scan_starts_the_nudge_clock():
+    now = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    seed = [{
+        "source": "manual",
+        "reading_date": "2026-08-06T00:00:00+00:00",
+        "current_reading": 0,
+        "balance_units": 0,
+        "units_used": 0,
+    }]
+    decision = scan_nudge_decision(
+        meter_number="12",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="prepaid",
+        readings=seed,
+        now=now,
+    )
+    assert decision is not None
+    assert decision["days_since_real_reading"] == 4

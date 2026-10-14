@@ -40,6 +40,7 @@ class MeterAlertPoller {
           message: item['message']?.toString() ?? 'Meter threshold reached',
           meterNumber: data['meter_number']?.toString() ?? '',
           alertType: data['alert_type']?.toString() ?? 'low_balance',
+          deepLink: data['deep_link']?.toString(),
         );
       }
     } catch (e, st) {

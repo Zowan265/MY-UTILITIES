@@ -2919,6 +2919,7 @@ class ApiService {
     required String providerCode,
     double? currentReading,
     double? balanceUnits,
+    bool acknowledgeAnomaly = false,
   }) async {
     if (offlineMode) {
       await Future.delayed(const Duration(milliseconds: 200));
@@ -2933,6 +2934,7 @@ class ApiService {
           'provider_code': providerCode,
           if (currentReading != null) 'current_reading': currentReading,
           if (balanceUnits != null) 'balance_units': balanceUnits,
+          if (acknowledgeAnomaly) 'acknowledge_anomaly': true,
         }),
       ).timeout(const Duration(seconds: 30));
 
@@ -2940,7 +2942,16 @@ class ApiService {
         return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
       }
       final data = jsonDecode(response.body);
-      return {'success': false, 'error': data['detail'] ?? 'Failed to save reading'};
+      final detail = data['detail'];
+      if (detail is Map) {
+        return {
+          'success': false,
+          'error': detail['message']?.toString() ?? 'Failed to save reading',
+          'code': detail['code'],
+          'can_override': detail['can_override'] == true,
+        };
+      }
+      return {'success': false, 'error': detail?.toString() ?? 'Failed to save reading'};
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }

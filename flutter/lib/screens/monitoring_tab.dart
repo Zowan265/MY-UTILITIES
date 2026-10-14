@@ -14,7 +14,17 @@ import '../widgets/fintech_components.dart';
 const Duration kLivePollInterval = Duration(seconds: 30);
 
 class MonitoringTab extends StatefulWidget {
-  const MonitoringTab({super.key});
+  /// When opened from a scan notification or `myutilities://monitoring/scan`.
+  final String? focusMeterNumber;
+  final String? focusProviderCode;
+  final bool openScan;
+
+  const MonitoringTab({
+    super.key,
+    this.focusMeterNumber,
+    this.focusProviderCode,
+    this.openScan = false,
+  });
 
   @override
   State<MonitoringTab> createState() => _MonitoringTabState();
@@ -52,6 +62,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
   Map<String, dynamic>? _liveSummary;
   final Map<String, Map<String, dynamic>> _liveMeters = {};
   bool _scanning = false;
+  bool _scanLinkConsumed = false;
   final ImagePicker _imagePicker = ImagePicker();
 
   @override
@@ -125,8 +136,16 @@ class _MonitoringTabState extends State<MonitoringTab> {
     }
     final value = _tickedBalance(meter);
     if (value == null) return 'No reading yet';
-    final prefix = _isProjecting(meter) ? 'Est. ' : '';
+    final hasFreshness = (meter?['estimate_label']?.toString() ?? '').isNotEmpty;
+    final prefix = (!hasFreshness && _isProjecting(meter)) ? 'Est. ' : '';
     return '$prefix${value.toStringAsFixed(2)} units';
+  }
+
+  String? _estimateLabel(Map<String, dynamic>? meter) {
+    final label = meter?['estimate_label']?.toString();
+    if (label != null && label.isNotEmpty) return label;
+    if (_isProjecting(meter)) return 'Estimated';
+    return null;
   }
 
   String? _confirmedLabel(Map<String, dynamic>? meter) {
@@ -209,107 +228,44 @@ class _MonitoringTabState extends State<MonitoringTab> {
   }
 
   Future<void> _showOcrConfirmDialog(Map<String, dynamic> result) async {
-    final detected = Map<String, dynamic>.from(result['detected'] ?? {});
-    final readingController = TextEditingController(
-      text: detected['current_reading']?.toString() ?? '',
-    );
-    final balanceController = TextEditingController(
-      text: detected['balance_units']?.toString() ?? '',
-    );
-
-    final rawText = (detected['raw_text'] ?? '').toString().trim();
-    final confirmed = await showDialog<bool>(
+    if (_selectedMeter == null) return;
+    final meterNumber = _selectedMeter!['meter_number']?.toString() ?? '';
+    final providerCode = _selectedMeter!['provider_code']?.toString() ?? '';
+    final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Confirm meter reading'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (rawText.isNotEmpty) ...[
-                Text(
-                  rawText,
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 12),
-              ],
-              TextField(
-                controller: readingController,
-                decoration: const InputDecoration(labelText: 'Cumulative reading (kWh)'),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: balanceController,
-                decoration: const InputDecoration(labelText: 'Prepaid balance (units)'),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
-        ],
+      builder: (ctx) => _OcrConfirmDialog(
+        result: result,
+        onSave: ({
+          required double? currentReading,
+          required double? balanceUnits,
+          required bool acknowledgeAnomaly,
+        }) {
+          return ApiService.confirmMeterReading(
+            meterNumber: meterNumber,
+            providerCode: providerCode,
+            currentReading: currentReading,
+            balanceUnits: balanceUnits,
+            acknowledgeAnomaly: acknowledgeAnomaly,
+          );
+        },
       ),
     );
 
-    final readingText = readingController.text.trim();
-    final balanceText = balanceController.text.trim();
-    readingController.dispose();
-    balanceController.dispose();
-
-    if (confirmed != true || _selectedMeter == null) return;
-
-    final reading = readingText.isEmpty ? null : double.tryParse(readingText);
-    final balance = balanceText.isEmpty ? null : double.tryParse(balanceText);
-    if ((readingText.isNotEmpty && reading == null) || (balanceText.isNotEmpty && balance == null)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Enter a valid reading')),
-        );
-      }
-      return;
-    }
-    if (reading == null && balance == null) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Enter the cumulative reading, the prepaid balance, or both')),
-        );
-      }
-      return;
-    }
-
-    final save = await ApiService.confirmMeterReading(
-      meterNumber: _selectedMeter!['meter_number'],
-      providerCode: _selectedMeter!['provider_code'],
-      currentReading: reading,
-      balanceUnits: balance,
+    if (saved != true || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Meter reading saved')),
     );
-
-    if (!mounted) return;
-    if (save['success'] == true) {
+    await _fetchLiveMeters();
+    try {
+      final dashboard = await ApiService.getMonitoringDashboard();
+      if (!mounted) return;
+      setState(() => _dashboard = dashboard);
+      await _loadMeterHistory();
+    } catch (e) {
+      if (!mounted) return;
+      final err = e is ApiException ? e.error : AppError.fromException(e);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Meter reading saved')),
-      );
-      await _fetchLiveMeters();
-      try {
-        final dashboard = await ApiService.getMonitoringDashboard();
-        if (!mounted) return;
-        setState(() => _dashboard = dashboard);
-        await _loadMeterHistory();
-      } catch (e) {
-        if (!mounted) return;
-        final err = e is ApiException ? e.error : AppError.fromException(e);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reading saved, but the dashboard could not refresh: ${err.message}')),
-        );
-      }
-    } else {
-      final err = AppError.fromApiResult(save['error']?.toString(), fallback: 'Failed to save reading');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(err.message)),
+        SnackBar(content: Text('Reading saved, but the dashboard could not refresh: ${err.message}')),
       );
     }
   }
@@ -347,12 +303,45 @@ class _MonitoringTabState extends State<MonitoringTab> {
         );
         _loading = false;
       });
+      await _consumeScanLink();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e is ApiException ? e.error : AppError.fromException(e);
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _consumeScanLink() async {
+    final meterNumber = widget.focusMeterNumber;
+    if (_scanLinkConsumed || meterNumber == null || meterNumber.isEmpty) return;
+    _scanLinkConsumed = true;
+
+    final provider = (widget.focusProviderCode ?? '').toUpperCase();
+    _MeterOption? match;
+    for (final option in _meterOptions) {
+      if (option.meterNumber != meterNumber) continue;
+      final code = option.providerCode.toUpperCase();
+      if (provider.isEmpty || code == provider || code.contains(provider) || provider.contains(code)) {
+        match = option;
+        break;
+      }
+    }
+    final focusProvider = widget.focusProviderCode;
+    if (match == null && focusProvider != null && focusProvider.isNotEmpty) {
+      match = _MeterOption(
+        meterNumber: meterNumber,
+        providerCode: focusProvider,
+        label: meterNumber,
+      );
+      setState(() => _meterOptions = [..._meterOptions, match!]);
+    }
+    if (match != null) {
+      await _onMeterSelected(match.key);
+    }
+    if (widget.openScan && mounted && _selectedMeter != null) {
+      await _scanMeterPhoto();
     }
   }
 
@@ -951,7 +940,7 @@ class _MonitoringTabState extends State<MonitoringTab> {
                         color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
                       ),
                     ),
-                  if (_confirmedLabel(_selectedMeter) != null)
+                  if (_estimateLabel(_selectedMeter) == null && _confirmedLabel(_selectedMeter) != null)
                     Text(
                       _confirmedLabel(_selectedMeter)!,
                       style: TextStyle(
@@ -963,6 +952,16 @@ class _MonitoringTabState extends State<MonitoringTab> {
               ),
             ],
           ),
+          if (_estimateLabel(_selectedMeter) != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _estimateLabel(_selectedMeter)!,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _scanning ? null : _scanMeterPhoto,
@@ -1257,6 +1256,194 @@ class _MonitoringTabState extends State<MonitoringTab> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _ScannedValue {
+  final String title;
+  final String subtitle;
+
+  const _ScannedValue(this.title, this.subtitle);
+}
+
+_ScannedValue? _scannedValue(Map<String, dynamic> detected) {
+  String? format(dynamic value) {
+    final number = value is num ? value.toDouble() : double.tryParse('${value ?? ''}');
+    if (number == null) return null;
+    return number.toStringAsFixed(2);
+  }
+
+  final balance = format(detected['balance_units']);
+  final reading = format(detected['current_reading']);
+  if (balance == null && reading == null) return null;
+  if (balance != null && (reading == null || balance == reading)) {
+    return _ScannedValue('$balance units', 'Prepaid balance read from the meter');
+  }
+  if (reading != null && balance == null) {
+    return _ScannedValue(reading, 'Cumulative reading');
+  }
+  return _ScannedValue('$balance units', 'Prepaid balance · register $reading');
+}
+
+class _OcrConfirmDialog extends StatefulWidget {
+  final Map<String, dynamic> result;
+  final Future<Map<String, dynamic>> Function({
+    required double? currentReading,
+    required double? balanceUnits,
+    required bool acknowledgeAnomaly,
+  }) onSave;
+
+  const _OcrConfirmDialog({required this.result, required this.onSave});
+
+  @override
+  State<_OcrConfirmDialog> createState() => _OcrConfirmDialogState();
+}
+
+class _OcrConfirmDialogState extends State<_OcrConfirmDialog> {
+  late final TextEditingController _readingController;
+  late final TextEditingController _balanceController;
+  late bool _editing;
+  String? _error;
+  bool _canOverride = false;
+  bool _saving = false;
+
+  Map<String, dynamic> get _detected => Map<String, dynamic>.from(widget.result['detected'] ?? {});
+
+  @override
+  void initState() {
+    super.initState();
+    _readingController = TextEditingController(text: _detected['current_reading']?.toString() ?? '');
+    _balanceController = TextEditingController(text: _detected['balance_units']?.toString() ?? '');
+    final parsed = widget.result['success'] == true ? _scannedValue(_detected) : null;
+    _editing = parsed == null;
+  }
+
+  @override
+  void dispose() {
+    _readingController.dispose();
+    _balanceController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit({required bool acknowledgeAnomaly}) async {
+    double? reading;
+    double? balance;
+    if (_editing) {
+      final readingText = _readingController.text.trim();
+      final balanceText = _balanceController.text.trim();
+      reading = readingText.isEmpty ? null : double.tryParse(readingText);
+      balance = balanceText.isEmpty ? null : double.tryParse(balanceText);
+      if ((readingText.isNotEmpty && reading == null) || (balanceText.isNotEmpty && balance == null)) {
+        setState(() => _error = 'Enter a valid meter reading');
+        return;
+      }
+      if (reading == null && balance == null) {
+        setState(() => _error = 'Enter the cumulative reading, the prepaid balance, or both');
+        return;
+      }
+    } else {
+      double? parseNum(dynamic value) {
+        if (value == null) return null;
+        if (value is num) return value.toDouble();
+        return double.tryParse(value.toString());
+      }
+
+      reading = parseNum(_detected['current_reading']);
+      balance = parseNum(_detected['balance_units']);
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final save = await widget.onSave(
+      currentReading: reading,
+      balanceUnits: balance,
+      acknowledgeAnomaly: acknowledgeAnomaly,
+    );
+    if (!mounted) return;
+    if (save['success'] == true) {
+      Navigator.pop(context, true);
+      return;
+    }
+    setState(() {
+      _saving = false;
+      _editing = true;
+      _canOverride = save['can_override'] == true;
+      _error = save['error']?.toString() ?? 'Failed to save reading';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = _scannedValue(_detected);
+    return AlertDialog(
+      title: const Text('Confirm meter reading'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!_editing && summary != null) ...[
+              Text(
+                summary.title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                summary.subtitle,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13),
+              ),
+            ] else ...[
+              Text(
+                widget.result['success'] == true
+                    ? 'Correct the number, then save.'
+                    : 'We could not auto-read the display. Type the values from the meter, then save.',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _readingController,
+                decoration: const InputDecoration(labelText: 'Cumulative reading (kWh)'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _balanceController,
+                decoration: const InputDecoration(labelText: 'Prepaid balance (units)'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: const TextStyle(color: Colors.red, fontSize: 13)),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        if (!_editing)
+          TextButton(
+            onPressed: _saving ? null : () => setState(() { _editing = true; _error = null; }),
+            child: const Text("That's not right"),
+          ),
+        if (_canOverride)
+          TextButton(
+            onPressed: _saving ? null : () => _submit(acknowledgeAnomaly: true),
+            child: const Text('Save anyway'),
+          ),
+        ElevatedButton(
+          onPressed: _saving ? null : () => _submit(acknowledgeAnomaly: false),
+          child: Text(_saving ? 'Saving…' : _editing ? 'Save' : 'Confirm'),
+        ),
+      ],
     );
   }
 }

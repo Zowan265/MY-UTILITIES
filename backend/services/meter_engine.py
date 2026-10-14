@@ -13,10 +13,17 @@ The daily rate is units used divided by the calendar span from the first real
 reading in the window to the latest. The live balance decays with that rate
 only after two real readings, and only while the latest reading is under
 30 days old. Otherwise the last confirmed balance is shown as-is.
+
+Every projection carries freshness: when the last manual or OCR reading was,
+and a confidence score that falls as that reading ages and when few readings
+exist. Prepaid meters with no real reading for several days get a scan nudge.
 """
 import logging
+import math
+import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+from urllib.parse import quote
 
 from models.schemas import MeterReading
 from utils.database import db
@@ -36,10 +43,47 @@ MIN_INTERVAL_SECONDS = 3600
 POSTPAID_PROVIDER_CODES = {
     "LWB", "BWB", "NRWB", "NRW", "LLWB", "MRA", "MASM", "DSTV", "GOTV", "STARTIMES",
 }
+# Manual, OCR, and a future utility feed. Recharges and enrollment seeds are not.
+REAL_READING_SOURCES = {"manual", "ocr", "api"}
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return max(int(raw), 1)
+    except ValueError:
+        logger.warning("Ignoring invalid %s=%r", name, raw)
+        return default
+
+
+# Remind a prepaid user to photograph the meter after this many days without
+# a real reading. One nudge per cooldown, so a quiet meter is not spammed.
+SCAN_NUDGE_AFTER_DAYS = _env_int("SCAN_NUDGE_AFTER_DAYS", 3)
+SCAN_NUDGE_COOLDOWN_HOURS = _env_int("SCAN_NUDGE_COOLDOWN_HOURS", 24)
+# Usage above this daily rate is implausible when the meter has no history yet.
+# With history, the bar is IMPLAUSIBLE_RATE_MULTIPLIER times the usual rate.
+IMPLAUSIBLE_DAILY_WITHOUT_HISTORY = 120.0
+IMPLAUSIBLE_RATE_MULTIPLIER = 8.0
+IMPLAUSIBLE_MIN_UNITS = 20.0
+# A prepaid balance that jumps by this much with no in-app recharge is flagged.
+UNEXPLAINED_RISE_UNITS = 200.0
+MAX_READING = 99_999_999.0
+MAX_PREPAID_BALANCE = 100_000.0
 
 
 class ReadingConflict(Exception):
     """Two saves both measured from the same previous reading."""
+
+
+class ReadingRejected(Exception):
+    """The submitted numbers disagree with this meter's recent history."""
+
+    def __init__(self, message: str, *, code: str, can_override: bool):
+        super().__init__(message)
+        self.code = code
+        self.can_override = can_override
 
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
@@ -83,6 +127,326 @@ def _is_seed_reading(row: dict) -> bool:
     used = float(row.get("units_used") or 0)
     balance = row.get("balance_units")
     return current == 0 and used == 0 and (balance is None or float(balance) == 0)
+
+
+def _is_real_reading(row: dict) -> bool:
+    """A person (or a utility feed) observed the meter. Recharges and seeds are not."""
+    source = row.get("source") or "manual"
+    if source not in REAL_READING_SOURCES:
+        return False
+    if _is_seed_reading(row):
+        return False
+    if row.get("balance_units") is None and not row.get("current_reading"):
+        return False
+    return True
+
+
+def _reading_age_days(when: datetime, now: datetime) -> float:
+    return max((now - when).total_seconds() / 86400.0, 0.0)
+
+
+def reading_age_phrase(age_days: float) -> str:
+    """'today', '1 day ago', '4 days ago'."""
+    if age_days < 1:
+        return "today"
+    rounded = max(1, int(round(age_days)))
+    if rounded == 1:
+        return "1 day ago"
+    return f"{rounded} days ago"
+
+
+def _elapsed_phrase(elapsed_days: float) -> str:
+    hours = elapsed_days * 24
+    if hours < 36:
+        rounded = max(1, int(round(hours)))
+        unit = "hour" if rounded == 1 else "hours"
+        return f"{rounded} {unit}"
+    rounded = max(1, int(round(elapsed_days)))
+    unit = "day" if rounded == 1 else "days"
+    return f"{rounded} {unit}"
+
+
+def _confidence_level(score: float) -> str:
+    if score >= 0.72:
+        return "high"
+    if score >= 0.4:
+        return "medium"
+    if score > 0:
+        return "low"
+    return "none"
+
+
+def _estimate_confidence(count: int, age_days: float) -> float:
+    """0–1. More confirmed readings raise it; age decays it with a ~10 day half-ish life.
+
+    One fresh reading is about 0.70 (medium). Three fresh readings are 1.0.
+    Four days later a two-reading meter is about 0.64. A single reading two
+    weeks old falls under 0.25 (low).
+    """
+    if count <= 0:
+        return 0.0
+    count_factor = min(1.0, 0.45 + 0.25 * count)
+    age_factor = math.exp(-max(age_days, 0.0) / 10.0)
+    return round(min(1.0, count_factor * age_factor), 2)
+
+
+def describe_estimate(
+    meter: dict,
+    real_readings: Optional[list[dict]],
+    now: datetime,
+    *,
+    is_estimate: bool,
+) -> dict:
+    """Freshness context for a projected or held balance.
+
+    ``real_readings`` is the meter's manual/OCR history. When omitted, only
+    ``meter`` itself is considered, so a just-saved reading still gets a label.
+    """
+    rows = list(real_readings) if real_readings is not None else []
+    if real_readings is None and meter.get("reading_date"):
+        rows = [meter]
+    elif meter.get("id") and not any(r.get("id") == meter.get("id") for r in rows):
+        if meter.get("reading_date"):
+            rows = rows + [meter]
+
+    reals = [r for r in rows if _is_real_reading(r)]
+    latest_at = None
+    for row in reals:
+        parsed = _parse_iso(row.get("reading_date"))
+        if parsed is not None and (latest_at is None or parsed > latest_at):
+            latest_at = parsed
+
+    count = len(reals)
+    age_days = _reading_age_days(latest_at, now) if latest_at is not None else None
+    score = _estimate_confidence(count, age_days or 0.0)
+    level = _confidence_level(score) if count else "none"
+
+    if count <= 0:
+        label = "Estimated, no meter reading yet" if is_estimate else "No meter reading yet"
+    else:
+        when = reading_age_phrase(age_days or 0.0)
+        if is_estimate:
+            label = f"Estimated, last reading {when}"
+        elif (age_days or 0) >= 1:
+            label = f"Last reading {when}"
+        elif count < 2:
+            label = "Last reading today"
+        else:
+            label = "Confirmed today"
+        if level in ("high", "medium", "low") and (is_estimate or (age_days or 0) >= 1):
+            label = f"{label} · {level} confidence"
+
+    return {
+        "last_real_reading_at": latest_at.isoformat() if latest_at is not None else None,
+        "days_since_real_reading": round(age_days, 1) if age_days is not None else None,
+        "real_reading_count": count,
+        "estimate_confidence": score,
+        "estimate_confidence_level": level,
+        "estimate_label": label,
+    }
+
+
+def normalize_submitted_reading(
+    previous: Optional[dict],
+    current_reading: Optional[float],
+    balance_units: Optional[float],
+    meter_mode: str,
+) -> tuple[Optional[float], Optional[float]]:
+    """Keep a cumulative register when a scan only captured the prepaid LCD.
+
+    OCR often copies the one number on the display into both fields. That
+    number is the remaining balance, not a register reset.
+    """
+    if previous is None or meter_mode == "postpaid" or current_reading is None:
+        return current_reading, balance_units
+    prev_reading = float(previous.get("current_reading") or 0)
+    if prev_reading <= PREPAID_DISPLAY_MAX or not _looks_like_prepaid(current_reading):
+        return current_reading, balance_units
+    if balance_units is None or abs(float(balance_units) - float(current_reading)) <= 0.05:
+        balance = float(balance_units) if balance_units is not None else float(current_reading)
+        return prev_reading, balance
+    return current_reading, balance_units
+
+
+def _ok_reading() -> dict:
+    return {"ok": True, "message": "", "code": "ok", "can_override": False}
+
+
+def _reject(message: str, code: str, *, can_override: bool) -> dict:
+    return {"ok": False, "message": message, "code": code, "can_override": can_override}
+
+
+def rejection_for(assessment: dict, acknowledge_anomaly: bool) -> Optional[dict]:
+    """The assessment to raise, or None when the save may proceed."""
+    if assessment.get("ok"):
+        return None
+    if acknowledge_anomaly and assessment.get("can_override"):
+        return None
+    return assessment
+
+
+def assess_reading(
+    previous: Optional[dict],
+    history: list[dict],
+    current_reading: Optional[float],
+    balance_units: Optional[float],
+    meter_mode: str,
+    now: datetime,
+) -> dict:
+    """Check a reading against this meter's history before it is stored.
+
+    Hard failures (negative, absurd magnitude) cannot be overridden. A register
+    that moves backwards, or usage that the recent rate cannot explain, is
+    flagged and can be saved once the user confirms the number is really what
+    the meter shows.
+    """
+    if current_reading is not None and float(current_reading) < 0:
+        return _reject("A meter reading cannot be negative.", "invalid", can_override=False)
+    if balance_units is not None and float(balance_units) < 0:
+        return _reject("A prepaid balance cannot be negative.", "invalid", can_override=False)
+    if current_reading is not None and float(current_reading) > MAX_READING:
+        return _reject(
+            "That reading is far outside a normal meter display. Check the number.",
+            "invalid",
+            can_override=False,
+        )
+    if balance_units is not None and float(balance_units) > MAX_PREPAID_BALANCE:
+        return _reject(
+            "That balance is too large to be a prepaid display. Check the number.",
+            "invalid",
+            can_override=False,
+        )
+    if previous is None:
+        return _ok_reading()
+
+    prev_reading = float(previous.get("current_reading") or 0)
+    observed_register = float(current_reading) if current_reading is not None else None
+    register_dropped = (
+        observed_register is not None
+        and prev_reading > 0
+        and observed_register + 0.5 < prev_reading
+    )
+    if register_dropped and meter_mode == "postpaid":
+        return _reject(
+            f"The meter reading went from {prev_reading:.2f} down to {observed_register:.2f}. "
+            "A postpaid register only increases — check that you read the right number.",
+            "wrong_direction",
+            can_override=True,
+        )
+    if register_dropped and meter_mode != "postpaid" and prev_reading > PREPAID_DISPLAY_MAX:
+        # A matching prepaid LCD is rewritten onto the balance before this runs.
+        # Anything still below the stored register is a backwards dial.
+        if _looks_like_prepaid(observed_register) and (
+            balance_units is None or abs(float(balance_units) - observed_register) <= 0.05
+        ):
+            return _reject(
+                f"This looks like a prepaid balance ({observed_register:.2f}), not the cumulative "
+                f"register ({prev_reading:.2f}). Enter it as the prepaid balance.",
+                "wrong_direction",
+                can_override=True,
+            )
+        return _reject(
+            f"The cumulative register went from {prev_reading:.2f} down to {observed_register:.2f}. "
+            "Registers only increase — check that you read the right number.",
+            "wrong_direction",
+            can_override=True,
+        )
+
+    units_used, _stored, resolved_balance = consumption_from_previous(
+        previous, current_reading, balance_units, meter_mode=meter_mode,
+    )
+    prev_at = _parse_iso(previous.get("reading_date"))
+    elapsed_days = None
+    if prev_at is not None:
+        elapsed_days = max((now - prev_at).total_seconds() / 86400.0, 1 / 24)
+
+    if units_used >= IMPLAUSIBLE_MIN_UNITS and elapsed_days is not None:
+        implied = units_used / elapsed_days
+        historical = compute_daily_average(history) if history else 0.0
+        limit = (
+            max(historical * IMPLAUSIBLE_RATE_MULTIPLIER, 40.0)
+            if historical > 0
+            else IMPLAUSIBLE_DAILY_WITHOUT_HISTORY
+        )
+        if implied > limit:
+            window = _elapsed_phrase(elapsed_days)
+            if historical > 0:
+                message = (
+                    f"This reading uses {units_used:.1f} units in {window}, about {implied:.0f} units/day. "
+                    f"This meter usually uses about {historical:.0f} units/day. Check the number on the display."
+                )
+            else:
+                message = (
+                    f"This reading uses {units_used:.1f} units in {window}, about {implied:.0f} units/day, "
+                    "which is far above a normal household meter. Check the number on the display."
+                )
+            return _reject(message, "implausible_usage", can_override=True)
+
+    if meter_mode != "postpaid" and resolved_balance is not None:
+        prev_balance = previous.get("balance_units")
+        baseline = float(prev_balance) if prev_balance is not None else None
+        if baseline is None and _looks_like_prepaid(prev_reading):
+            baseline = prev_reading
+        if baseline is not None and resolved_balance > baseline + 0.5:
+            rise = resolved_balance - baseline
+            steep = baseline >= 10 and rise > baseline * 3 and rise >= 40
+            if rise >= UNEXPLAINED_RISE_UNITS or steep:
+                return _reject(
+                    f"Balance rose from {baseline:.2f} to {resolved_balance:.2f} without a recharge in the app. "
+                    "Check the number, or save it if you loaded a token on the meter.",
+                    "implausible_usage",
+                    can_override=True,
+                )
+
+    return _ok_reading()
+
+
+def scan_nudge_decision(
+    *,
+    meter_number: str,
+    provider_code: str,
+    meter_mode: Optional[str],
+    readings: list[dict],
+    now: datetime,
+    last_nudged_at: Optional[datetime] = None,
+    after_days: int = SCAN_NUDGE_AFTER_DAYS,
+    cooldown_hours: int = SCAN_NUDGE_COOLDOWN_HOURS,
+) -> Optional[dict]:
+    """Return a scan reminder, or None when this meter should stay quiet.
+
+    Postpaid accounts are skipped: they have no prepaid balance to count down.
+    A recharge does not reset the clock — only a manual or OCR reading does.
+    With no real reading yet, the clock starts at enrollment.
+    """
+    mode = resolve_meter_mode(provider_code, {"meter_mode": meter_mode} if meter_mode else None)
+    if mode != "prepaid":
+        return None
+    if last_nudged_at is not None and (now - last_nudged_at) < timedelta(hours=cooldown_hours):
+        return None
+
+    reals = [r for r in readings if _is_real_reading(r)]
+    if reals:
+        dates = [_parse_iso(r.get("reading_date")) for r in reals]
+        anchor = max(d for d in dates if d is not None) if any(dates) else None
+    else:
+        dates = [_parse_iso(r.get("reading_date")) for r in readings]
+        parsed = [d for d in dates if d is not None]
+        anchor = min(parsed) if parsed else None
+    if anchor is None:
+        return None
+    age = now - anchor
+    if age < timedelta(days=after_days):
+        return None
+    days = max(int(age.total_seconds() // 86400), 1)
+    day_word = "day" if days == 1 else "days"
+    return {
+        "days_since_real_reading": days,
+        "title": "Scan your meter",
+        "message": (
+            f"No real reading on meter {meter_number} for {days} {day_word}. "
+            "Scan the display so the balance is not just an estimate."
+        ),
+    }
 
 
 def consumption_from_previous(
@@ -229,14 +593,106 @@ async def _latest_reading(user_id: str, meter_number: str, provider_code: str) -
     )
 
 
+async def _sample_real_readings(user_id: str, meter_number: str, provider_code: str) -> list[dict]:
+    """Newest manual/OCR observations, seeds removed."""
+    rows = await db.meter_readings.find({
+        "user_id": user_id,
+        "meter_number": meter_number,
+        "provider_code": provider_code,
+        "source": {"$in": sorted(REAL_READING_SOURCES)},
+    }, {"_id": 0}).sort("reading_date", -1).to_list(40)
+    return [row for row in rows if _is_real_reading(row)]
+
+
+async def _oldest_reading(user_id: str, meter_number: str, provider_code: str) -> Optional[dict]:
+    return await db.meter_readings.find_one(
+        {"user_id": user_id, "meter_number": meter_number, "provider_code": provider_code},
+        {"_id": 0},
+        sort=[("reading_date", 1)],
+    )
+
+
+def _scan_links(meter_number: str, provider_code: str) -> dict:
+    meter_q = quote(str(meter_number), safe="")
+    provider_q = quote(str(provider_code), safe="")
+    return {
+        "deep_link": f"myutilities://monitoring/scan?meter={meter_q}&provider={provider_q}",
+        "url": f"/monitoring?scan=1&meter={meter_q}&provider={provider_q}",
+    }
+
+
+async def maybe_nudge_meter_scan(
+    user_id: str,
+    meter: dict,
+    readings: list[dict],
+    now: Optional[datetime] = None,
+) -> Optional[dict]:
+    """Send one scan reminder when a prepaid meter has gone too long without a real reading."""
+    now = now or datetime.now(timezone.utc)
+    meter_number = meter.get("meter_number")
+    provider_code = meter.get("provider_code")
+    if not meter_number or not provider_code:
+        return None
+
+    stamp = await db.meter_scan_nudges.find_one({
+        "user_id": user_id,
+        "meter_number": meter_number,
+        "provider_code": provider_code,
+    }, {"_id": 0})
+    decision = scan_nudge_decision(
+        meter_number=meter_number,
+        provider_code=provider_code,
+        meter_mode=meter.get("meter_mode"),
+        readings=readings,
+        now=now,
+        last_nudged_at=_parse_iso((stamp or {}).get("last_nudged_at")),
+    )
+    if not decision:
+        return None
+
+    await db.meter_scan_nudges.update_one(
+        {"user_id": user_id, "meter_number": meter_number, "provider_code": provider_code},
+        {"$set": {
+            "user_id": user_id,
+            "meter_number": meter_number,
+            "provider_code": provider_code,
+            "last_nudged_at": now.isoformat(),
+        }},
+        upsert=True,
+    )
+    links = _scan_links(meter_number, provider_code)
+    await create_and_deliver_notification(
+        user_id=user_id,
+        title=decision["title"],
+        message=decision["message"],
+        notification_type="meter_alert",
+        data={
+            "meter_number": meter_number,
+            "provider_code": provider_code,
+            "alert_type": "scan_nudge",
+            "deep_link": links["deep_link"],
+            "url": links["url"],
+        },
+    )
+    logger.info("Scan nudge sent for meter %s (%s)", meter_number, provider_code)
+    return decision
+
+
 # ============== LIVE PROJECTION ==============
 
-def project_meter(meter: dict, now: Optional[datetime] = None) -> dict:
+def project_meter(
+    meter: dict,
+    now: Optional[datetime] = None,
+    real_readings: Optional[list[dict]] = None,
+) -> dict:
     """Project a prepaid balance forward, or hold the last confirmed reading.
 
     Decay runs only for a prepaid meter with a positive rate and a reading
     newer than ``STALE_AFTER_DAYS``. Postpaid accounts and a missing rate
     keep the last confirmed balance still.
+
+    ``is_estimate`` stays the projection flag. Freshness fields say when the
+    last real reading was and how much to trust the number.
     """
     now = now or datetime.now(timezone.utc)
     mode = resolve_meter_mode(meter.get("provider_code") or "", meter)
@@ -259,6 +715,7 @@ def project_meter(meter: dict, now: Optional[datetime] = None) -> dict:
         usage_per_hour = 0.0
         projected = float(balance) if balance is not None else None
 
+    freshness = describe_estimate(meter, real_readings, now, is_estimate=can_project)
     return {
         **meter,
         "meter_mode": mode,
@@ -272,6 +729,7 @@ def project_meter(meter: dict, now: Optional[datetime] = None) -> dict:
         "projection_active": can_project,
         "is_estimate": can_project,
         "last_confirmed_at": meter.get("reading_date"),
+        **freshness,
     }
 
 
@@ -307,22 +765,28 @@ async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
     now = datetime.now(timezone.utc)
     meters = []
     for raw in await get_latest_meters(user_id):
-        meters.append(project_meter(await _with_fresh_rate(raw, user_id), now))
-
-    if evaluate_alerts:
-        for meter in meters:
-            shown = meter.get("projected_balance_units")
-            if shown is None:
-                continue
+        rated = await _with_fresh_rate(raw, user_id)
+        reals = await _sample_real_readings(user_id, raw["meter_number"], raw["provider_code"])
+        projected = project_meter(rated, now, real_readings=reals)
+        meters.append(projected)
+        if not evaluate_alerts:
+            continue
+        shown = projected.get("projected_balance_units")
+        if shown is not None:
             # A held balance (no rate, or a stale reading) only alerts when the
             # last confirmed reading itself is low — not because a bad rate
             # counted the meter down to zero.
             await check_meter_alerts(
                 user_id,
-                meter["meter_number"],
+                projected["meter_number"],
                 shown,
-                float(meter.get("daily_average") or 0) if meter.get("projection_active") else 0,
+                float(projected.get("daily_average") or 0) if projected.get("projection_active") else 0,
             )
+        nudge_rows = reals
+        if not nudge_rows:
+            oldest = await _oldest_reading(user_id, raw["meter_number"], raw["provider_code"])
+            nudge_rows = [oldest] if oldest else []
+        await maybe_nudge_meter_scan(user_id, projected, nudge_rows, now)
 
     balances = [m["projected_balance_units"] for m in meters if m.get("projected_balance_units") is not None]
     depletions = [m["projected_days_remaining"] for m in meters if m.get("projected_days_remaining") is not None]
@@ -360,11 +824,14 @@ async def record_reading(
     balance_units: Optional[float] = None,
     balance_amount: Optional[float] = None,
     source: str = "manual",
+    acknowledge_anomaly: bool = False,
 ) -> dict:
     """Store a meter reading event and recompute consumption stats.
 
     A second save that still points at the same previous event is returned
     unchanged when the numbers match, and rejected when they do not.
+    Readings that go the wrong way or imply implausible usage raise
+    ``ReadingRejected`` unless the caller sets ``acknowledge_anomaly``.
     """
     if current_reading is None and balance_units is None:
         raise ValueError("current_reading or balance_units is required")
@@ -372,8 +839,11 @@ async def record_reading(
     for attempt in range(2):
         previous = await _latest_reading(user_id, meter_number, provider_code)
         mode = resolve_meter_mode(provider_code, previous)
+        reading_value, balance_value = normalize_submitted_reading(
+            previous, current_reading, balance_units, mode,
+        )
         units_used, resolved_reading, resolved_balance = consumption_from_previous(
-            previous, current_reading, balance_units, meter_mode=mode,
+            previous, reading_value, balance_value, meter_mode=mode,
         )
         clash = None
         if previous and previous.get("id"):
@@ -394,6 +864,25 @@ async def record_reading(
                 continue
             raise ReadingConflict("Another reading was just saved for this meter. Refresh and try again.")
 
+        history = await _recent_readings(user_id, meter_number, provider_code, days=30)
+        rejected = rejection_for(
+            assess_reading(
+                previous,
+                history,
+                reading_value,
+                balance_value,
+                mode,
+                datetime.now(timezone.utc),
+            ),
+            acknowledge_anomaly,
+        )
+        if rejected:
+            raise ReadingRejected(
+                rejected["message"],
+                code=rejected["code"],
+                can_override=bool(rejected["can_override"]),
+            )
+
         previous_reading = float(previous.get("current_reading") or 0) if previous else 0.0
         reading = MeterReading(
             user_id=user_id,
@@ -411,7 +900,6 @@ async def record_reading(
         )
         doc = reading.model_dump()
 
-        history = await _recent_readings(user_id, meter_number, provider_code, days=30)
         daily_average = compute_daily_average(history + [doc])
         doc["daily_average"] = round(daily_average, 2)
         if resolved_balance is not None and daily_average > 0 and mode == "prepaid":

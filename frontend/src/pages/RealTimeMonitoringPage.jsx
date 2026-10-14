@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import axios from "axios";
@@ -125,7 +126,58 @@ function formatDepletion(meter) {
   return `~${Math.round(days)} days left`;
 }
 
+function formatUnits(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return number.toFixed(2);
+}
+
+/** The number a successful scan should ask the user to confirm in one step. */
+function scannedSummary(detected) {
+  if (!detected) return null;
+  const balance = formatUnits(detected.balance_units);
+  const reading = formatUnits(detected.current_reading);
+  if (!balance && !reading) return null;
+  if (balance && (!reading || balance === reading)) {
+    return { title: `${balance} units`, subtitle: "Prepaid balance read from the meter" };
+  }
+  if (reading && !balance) {
+    return { title: reading, subtitle: "Cumulative reading" };
+  }
+  return { title: `${balance} units`, subtitle: `Prepaid balance · register ${reading}` };
+}
+
+function readingPayload(detectedOrForm, fromForm) {
+  if (!fromForm) {
+    const reading = detectedOrForm?.current_reading == null ? null : Number(detectedOrForm.current_reading);
+    const balance = detectedOrForm?.balance_units == null ? null : Number(detectedOrForm.balance_units);
+    const current = Number.isFinite(reading) ? reading : null;
+    const units = Number.isFinite(balance) ? balance : null;
+    if (current == null && units == null) return { error: "Enter a valid meter reading" };
+    return { current_reading: current, balance_units: units };
+  }
+  const readingText = String(detectedOrForm.current_reading ?? "").trim();
+  const balanceText = String(detectedOrForm.balance_units ?? "").trim();
+  const reading = readingText === "" ? null : Number(readingText);
+  const balance = balanceText === "" ? null : Number(balanceText);
+  if (readingText !== "" && !Number.isFinite(reading)) return { error: "Enter a valid meter reading" };
+  if (balanceText !== "" && !Number.isFinite(balance)) return { error: "Enter a valid prepaid balance" };
+  if (reading == null && balance == null) {
+    return { error: "Enter the cumulative reading, the prepaid balance, or both" };
+  }
+  return { current_reading: reading, balance_units: balance };
+}
+
+function freshnessText(meter) {
+  if (!meter) return null;
+  if (meter.estimate_label) return meter.estimate_label;
+  if (meter.is_estimate) return "Estimated";
+  return null;
+}
+
 export default function RealTimeMonitoringPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [dashboard, setDashboard] = useState(null);
   const [providers, setProviders] = useState([]);
   const [savedAccounts, setSavedAccounts] = useState([]);
@@ -145,7 +197,15 @@ export default function RealTimeMonitoringPage() {
   const [scanning, setScanning] = useState(false);
   const [ocrResult, setOcrResult] = useState(null);
   const [ocrForm, setOcrForm] = useState({ current_reading: "", balance_units: "" });
+  const [ocrEditing, setOcrEditing] = useState(false);
+  const [ocrError, setOcrError] = useState(null);
+  const [ocrCanOverride, setOcrCanOverride] = useState(false);
   const [confirmingReading, setConfirmingReading] = useState(false);
+  const [scanPrompt, setScanPrompt] = useState(false);
+  const scanLinkHandled = useRef("");
+  const beginScanRef = useRef(async () => {});
+  const pendingCamera = useRef(false);
+  const pendingScanKey = useRef("");
 
   const meterOptions = useMemo(
     () => buildMeterOptions(savedAccounts, providers, dashboard?.meters),
@@ -176,6 +236,18 @@ export default function RealTimeMonitoringPage() {
     return () => { clearInterval(poll); clearInterval(tick); };
   }, []);
 
+  const openScanNotification = (url) => {
+    if (!url) return;
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current === url) {
+      const params = new URLSearchParams(window.location.search);
+      beginScanRef.current(params.get("meter"), params.get("provider"));
+      return;
+    }
+    scanLinkHandled.current = "";
+    navigate(url);
+  };
+
   const fetchMeterAlerts = async () => {
     try {
       const response = await api.get("/notifications", { params: { unread_only: true, limit: 10 } });
@@ -183,9 +255,19 @@ export default function RealTimeMonitoringPage() {
       for (const item of items) {
         if (item.type !== "meter_alert" || seenAlertIdsRef.current.has(item.id)) continue;
         seenAlertIdsRef.current.add(item.id);
-        toast.warning(item.message, { description: item.title });
+        const scanUrl = item.data?.alert_type === "scan_nudge" ? item.data?.url : null;
+        toast.warning(item.message, {
+          description: item.title,
+          action: scanUrl ? { label: "Scan", onClick: () => openScanNotification(scanUrl) } : undefined,
+        });
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-          new Notification(item.title, { body: item.message, tag: item.id });
+          const notification = new Notification(item.title, { body: item.message, tag: item.id });
+          if (scanUrl) {
+            notification.onclick = () => {
+              window.focus();
+              window.location.assign(scanUrl);
+            };
+          }
         }
       }
     } catch (error) {
@@ -292,6 +374,35 @@ export default function RealTimeMonitoringPage() {
     }
   };
 
+  beginScanRef.current = async (meterNumber, providerCode) => {
+    if (!meterNumber || !providerCode) return;
+    pendingScanKey.current = meterKey(meterNumber, providerCode);
+    pendingCamera.current = true;
+    setScanPrompt(true);
+    await handleMeterSelect(pendingScanKey.current);
+  };
+
+  useEffect(() => {
+    if (!pendingCamera.current || !selectedMeter) return;
+    const key = meterKey(selectedMeter.meter_number, selectedMeter.provider_code);
+    if (pendingScanKey.current && key !== pendingScanKey.current) return;
+    pendingCamera.current = false;
+    fileInputRef.current?.click();
+  }, [selectedMeter, scanPrompt]);
+
+  useEffect(() => {
+    if (loading) return;
+    const params = new URLSearchParams(location.search);
+    if (params.get("scan") !== "1") return;
+    const meterNumber = params.get("meter");
+    const providerCode = params.get("provider");
+    if (!meterNumber || !providerCode) return;
+    const token = `${meterNumber}|${providerCode}|${location.search}`;
+    if (scanLinkHandled.current === token) return;
+    scanLinkHandled.current = token;
+    beginScanRef.current(meterNumber, providerCode);
+  }, [loading, location.search]);
+
   const createAlert = async () => {
     if (!selectedMeter) {
       toast.error("Select a meter first");
@@ -344,6 +455,9 @@ export default function RealTimeMonitoringPage() {
         current_reading: detected.current_reading != null ? String(detected.current_reading) : "",
         balance_units: detected.balance_units != null ? String(detected.balance_units) : "",
       });
+      setOcrEditing(!response.data?.success || !scannedSummary(detected));
+      setOcrError(null);
+      setOcrCanOverride(false);
       if (response.data?.ocr_message) {
         toast.message(response.data.ocr_message);
       } else if (!response.data?.success) {
@@ -358,6 +472,9 @@ export default function RealTimeMonitoringPage() {
           detected: { method: "manual", current_reading: null, balance_units: null },
         });
         setOcrForm({ current_reading: "", balance_units: "" });
+        setOcrEditing(true);
+        setOcrError(null);
+        setOcrCanOverride(false);
         toast.error(classifyError(err).message || "Could not read meter photo — enter readings manually.");
       }
     } finally {
@@ -365,30 +482,39 @@ export default function RealTimeMonitoringPage() {
     }
   };
 
-  const confirmOcrReading = async () => {
+  const confirmOcrReading = async (acknowledgeAnomaly = false) => {
     if (!selectedMeter) return;
-    const parsedReading = parseFloat(ocrForm.current_reading);
-    const balanceUnits = ocrForm.balance_units ? parseFloat(ocrForm.balance_units) : null;
-    const currentReading = Number.isNaN(parsedReading) ? balanceUnits : parsedReading;
-    if (currentReading == null || Number.isNaN(currentReading)) {
-      toast.error("Enter a valid meter reading");
+    const parsed = ocrEditing
+      ? readingPayload(ocrForm, true)
+      : readingPayload(ocrResult?.detected, false);
+    if (parsed.error) {
+      setOcrError(parsed.error);
+      setOcrEditing(true);
       return;
     }
 
     setConfirmingReading(true);
+    setOcrError(null);
     try {
       await api.post(`/monitoring/meters/${selectedMeter.meter_number}/reading/confirm`, {
         provider_code: selectedMeter.provider_code,
-        current_reading: currentReading,
-        balance_units: Number.isNaN(balanceUnits) ? null : balanceUnits,
+        current_reading: parsed.current_reading,
+        balance_units: parsed.balance_units,
+        acknowledge_anomaly: acknowledgeAnomaly,
       });
       toast.success("Meter reading saved");
       setOcrResult(null);
+      setScanPrompt(false);
       await fetchLiveMeters();
       await fetchDashboard();
       await fetchMeterHistory(selectedMeter);
     } catch (err) {
-      toast.error(classifyError(err).message || "Failed to save reading");
+      const detail = err.response?.data?.detail;
+      const structured = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : null;
+      const message = structured?.message || classifyError(err).message || "Failed to save reading";
+      setOcrError(message);
+      setOcrCanOverride(Boolean(structured?.can_override));
+      setOcrEditing(true);
     } finally {
       setConfirmingReading(false);
     }
@@ -413,14 +539,36 @@ export default function RealTimeMonitoringPage() {
           <h1 className="text-2xl font-bold">How much power you're using</h1>
           <p className="text-muted-foreground">Choose a meter to track usage, balance, and alerts</p>
         </div>
-        <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 text-xs font-medium">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+        {selectedMeter?.is_estimate ? (
+          <span className="px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-700 text-xs font-medium">
+            ESTIMATE
           </span>
-          LIVE
-        </span>
+        ) : (
+          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 text-xs font-medium">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            </span>
+            LIVE
+          </span>
+        )}
       </div>
+
+      {scanPrompt && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm">
+          <p className="font-medium">Scan this meter</p>
+          <p className="text-xs text-muted-foreground mt-1">
+            The balance is only an estimate until you photograph the display.
+          </p>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="mt-2 text-sm font-medium text-emerald-700 hover:underline"
+          >
+            Open camera
+          </button>
+        </div>
+      )}
 
       {/* Meter selector */}
       <div className="bg-card border border-border/50 rounded-xl p-4">
@@ -522,13 +670,19 @@ export default function RealTimeMonitoringPage() {
                   <p className="font-semibold">{selectedMeter.meter_number}</p>
                   <p className="text-sm text-muted-foreground">{selectedMeter.provider_code}</p>
                 </div>
-                <div className="ml-auto text-right text-sm">
+                <div className="ml-auto text-right text-sm max-w-[16rem]">
                   <p className="text-muted-foreground flex items-center justify-end gap-1">
-                    <Activity className="w-3 h-3 text-emerald-500" /> Live balance
+                    <Activity className={`w-3 h-3 ${selectedMeter.is_estimate ? "text-amber-500" : "text-emerald-500"}`} />
+                    {selectedMeter.is_estimate ? "Estimated balance" : "Balance"}
                   </p>
                   <p className="font-semibold text-base tabular-nums">
                     {(tickedBalance(selectedMeter, nowMs) ?? 0).toFixed(2)} units
                   </p>
+                  {freshnessText(selectedMeter) && (
+                    <p className="text-xs text-muted-foreground" data-testid="estimate-label">
+                      {freshnessText(selectedMeter)}
+                    </p>
+                  )}
                   {formatDepletion(selectedMeter) && (
                     <p className="text-xs text-muted-foreground">{formatDepletion(selectedMeter)}</p>
                   )}
@@ -652,42 +806,77 @@ export default function RealTimeMonitoringPage() {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
               <h3 className="text-lg font-semibold mb-2">Confirm meter reading</h3>
-              <p className="text-sm text-muted-foreground mb-4">
-                {ocrResult.success
-                  ? `Review detected values before saving. Method: ${ocrResult.detected?.method || "ocr"}`
-                  : "We could not auto-read the display — type the values from the meter, then save."}
-              </p>
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium mb-1">Cumulative reading (kWh)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={ocrForm.current_reading}
-                    onChange={(e) => setOcrForm({ ...ocrForm, current_reading: e.target.value })}
-                    className="w-full p-2 bg-background border border-border/50 rounded-lg"
-                  />
+              {!ocrEditing && scannedSummary(ocrResult.detected) ? (
+                <div className="mb-4 rounded-xl bg-muted/40 px-4 py-5 text-center">
+                  <p className="text-3xl font-bold tabular-nums">{scannedSummary(ocrResult.detected).title}</p>
+                  <p className="text-sm text-muted-foreground mt-1">{scannedSummary(ocrResult.detected).subtitle}</p>
                 </div>
-                <div>
-                  <label className="block text-sm font-medium mb-1">Prepaid balance (units)</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={ocrForm.balance_units}
-                    onChange={(e) => setOcrForm({ ...ocrForm, balance_units: e.target.value })}
-                    className="w-full p-2 bg-background border border-border/50 rounded-lg"
-                  />
+              ) : (
+                <p className="text-sm text-muted-foreground mb-4">
+                  {ocrResult.success
+                    ? "Correct the number, then save."
+                    : "We could not auto-read the display — type the values from the meter, then save."}
+                </p>
+              )}
+              {ocrEditing && (
+                <div className="space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Cumulative reading (kWh)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={ocrForm.current_reading}
+                      onChange={(e) => setOcrForm({ ...ocrForm, current_reading: e.target.value })}
+                      className="w-full p-2 bg-background border border-border/50 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium mb-1">Prepaid balance (units)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={ocrForm.balance_units}
+                      onChange={(e) => setOcrForm({ ...ocrForm, balance_units: e.target.value })}
+                      className="w-full p-2 bg-background border border-border/50 rounded-lg"
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="flex gap-2 mt-6">
-                <button onClick={() => setOcrResult(null)} className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
+              )}
+              {ocrError && (
+                <p className="mt-4 text-sm text-red-600" role="alert">{ocrError}</p>
+              )}
+              <div className="flex flex-col gap-2 mt-6">
                 <button
-                  onClick={confirmOcrReading}
+                  onClick={() => confirmOcrReading(false)}
                   disabled={confirmingReading}
-                  className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all disabled:opacity-50"
+                  className="w-full py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all disabled:opacity-50"
                 >
-                  {confirmingReading ? "Saving…" : "Save reading"}
+                  {confirmingReading
+                    ? "Saving…"
+                    : ocrEditing
+                      ? "Save corrected reading"
+                      : `Confirm ${scannedSummary(ocrResult.detected)?.title || "reading"}`}
                 </button>
+                {!ocrEditing && (
+                  <button
+                    type="button"
+                    onClick={() => { setOcrEditing(true); setOcrError(null); }}
+                    className="w-full py-2 text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    That's not right
+                  </button>
+                )}
+                {ocrCanOverride && (
+                  <button
+                    type="button"
+                    onClick={() => confirmOcrReading(true)}
+                    disabled={confirmingReading}
+                    className="w-full py-2 text-sm border border-border rounded-lg hover:bg-muted disabled:opacity-50"
+                  >
+                    Save anyway
+                  </button>
+                )}
+                <button onClick={() => setOcrResult(null)} className="w-full py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
               </div>
             </motion.div>
           </motion.div>

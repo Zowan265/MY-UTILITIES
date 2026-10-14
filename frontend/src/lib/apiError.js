@@ -54,6 +54,9 @@ function extractDetail(data) {
   if (!data || typeof data !== 'object') return null;
   const detail = data.detail;
   if (typeof detail === 'string' && detail.trim()) return detail;
+  if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.message === 'string' && detail.message.trim()) {
+    return detail.message;
+  }
   if (Array.isArray(detail) && detail.length && detail[0]?.msg) return String(detail[0].msg);
   if (typeof data.error === 'string' && data.error.trim()) return data.error;
   if (typeof data.message === 'string' && data.message.trim()) return data.message;

@@ -204,6 +204,12 @@ const NotificationsDropdown = () => {
                   }`}
                   onClick={() => {
                     if (!notification.is_read) markAsRead(notification.id);
+                    const scanUrl = notification.data?.alert_type === 'scan_nudge' ? notification.data?.url : null;
+                    if (scanUrl) {
+                      setIsOpen(false);
+                      navigate(scanUrl);
+                      return;
+                    }
                     if (
                       notification.type === 'payment_success' ||
                       notification.type === 'fulfillment_failed'
