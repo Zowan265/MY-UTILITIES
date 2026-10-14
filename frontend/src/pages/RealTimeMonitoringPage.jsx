@@ -10,7 +10,7 @@ import { extractTextFromMeterPhoto } from '../lib/meterOcr';
 import { buyLabel, buyPath, isLowBalanceMeter } from '../lib/buyShortcut';
 import {
   Zap, Droplets, Gauge, Wallet, AlertTriangle, Bell,
-  Plus, TrendingUp, Loader2, ChevronDown, Activity, Camera
+  Plus, TrendingUp, Loader2, ChevronDown, Activity, Camera, MessageSquare
 } from "lucide-react";
 
 const LIVE_POLL_MS = 30000;
@@ -203,6 +203,9 @@ export default function RealTimeMonitoringPage() {
   const [ocrCanOverride, setOcrCanOverride] = useState(false);
   const [confirmingReading, setConfirmingReading] = useState(false);
   const [scanPrompt, setScanPrompt] = useState(false);
+  const [showSmsPaste, setShowSmsPaste] = useState(false);
+  const [smsText, setSmsText] = useState("");
+  const [importingSms, setImportingSms] = useState(false);
   const scanLinkHandled = useRef("");
   const beginScanRef = useRef(async () => {});
   const pendingCamera = useRef(false);
@@ -320,6 +323,41 @@ export default function RealTimeMonitoringPage() {
     const response = await api.get("/monitoring/dashboard");
     setDashboard(response.data);
     return response.data;
+  };
+
+  const submitTokenSms = async () => {
+    const text = smsText.trim();
+    if (!text) {
+      toast.error("Paste the ESCOM token SMS");
+      return;
+    }
+    setImportingSms(true);
+    try {
+      const response = await api.post("/monitoring/escom/sms", { text });
+      const parsed = response.data?.parsed || {};
+      const meter = parsed.meter_number;
+      if (response.data?.duplicate) {
+        toast.message(`That token for meter ${meter} was already imported`);
+      } else {
+        toast.success(`Added ${parsed.units_kwh} kWh to meter ${meter}`);
+      }
+      setSmsText("");
+      setShowSmsPaste(false);
+      const dashboardData = await fetchDashboard();
+      await fetchLiveMeters();
+      const digits = String(meter || "").replace(/\D/g, "");
+      const match = (dashboardData?.meters || []).find(
+        (m) => String(m.meter_number || "").replace(/\D/g, "") === digits
+      );
+      if (match) {
+        setSelectedMeter(match);
+        await fetchMeterHistory(match);
+      }
+    } catch (err) {
+      toast.error(classifyError(err).message || "Could not import that SMS");
+    } finally {
+      setImportingSms(false);
+    }
   };
 
   const fetchMeterHistory = async (meter, period = historyPeriod) => {
@@ -732,7 +770,16 @@ export default function RealTimeMonitoringPage() {
                   {scanning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4" />}
                   {scanning ? "Scanning…" : "Scan meter photo"}
                 </button>
-                <p className="text-xs text-muted-foreground">Snap the display to update readings via OCR</p>
+                <button
+                  type="button"
+                  onClick={() => setShowSmsPaste(true)}
+                  className="flex items-center gap-2 px-3 py-2 text-sm rounded-lg bg-muted hover:bg-muted/80"
+                  data-testid="paste-token-sms"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  Paste token SMS
+                </button>
+                <p className="text-xs text-muted-foreground">Snap the display, or paste an ESCOM token text bought outside the app</p>
               </div>
 
               <div className="flex justify-between items-center mb-4">
@@ -808,6 +855,15 @@ export default function RealTimeMonitoringPage() {
           <div className="bg-card border border-border/50 rounded-xl p-8 text-center">
             <Gauge className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
             <p className="text-muted-foreground">Select a meter above to view usage and alerts</p>
+            <button
+              type="button"
+              onClick={() => setShowSmsPaste(true)}
+              className="mt-4 inline-flex items-center gap-2 px-3 py-2 text-sm rounded-lg bg-muted hover:bg-muted/80"
+              data-testid="paste-token-sms"
+            >
+              <MessageSquare className="w-4 h-4" />
+              Paste token SMS
+            </button>
           </div>
         )}
       </div>
@@ -835,6 +891,41 @@ export default function RealTimeMonitoringPage() {
               <div className="flex gap-2 mt-6">
                 <button onClick={() => setShowAddAlert(false)} className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all">Cancel</button>
                 <button onClick={createAlert} className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all">Create Alert</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+        {showSmsPaste && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+            <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} className="bg-card border border-border/50 rounded-xl p-6 max-w-md w-full">
+              <h3 className="text-lg font-semibold mb-2">Paste token SMS</h3>
+              <p className="text-sm text-muted-foreground mb-4">
+                Paste the full ESCOM purchase text. Units bought outside the app are added to that meter. The same token on the same day is imported once.
+              </p>
+              <textarea
+                value={smsText}
+                onChange={(e) => setSmsText(e.target.value)}
+                rows={8}
+                placeholder="ESCOM Prepaid…"
+                className="w-full p-3 bg-background border border-border/50 rounded-lg text-sm"
+                data-testid="token-sms-text"
+              />
+              <div className="flex gap-2 mt-6">
+                <button
+                  type="button"
+                  onClick={() => setShowSmsPaste(false)}
+                  className="flex-1 py-2 bg-muted rounded-lg hover:bg-muted/80 transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={submitTokenSms}
+                  disabled={importingSms}
+                  className="flex-1 py-2 bg-emerald-500 text-white rounded-lg hover:bg-emerald-600 transition-all disabled:opacity-50"
+                >
+                  {importingSms ? "Importing…" : "Import token"}
+                </button>
               </div>
             </motion.div>
           </motion.div>

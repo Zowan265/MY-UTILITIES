@@ -43,8 +43,10 @@ MIN_INTERVAL_SECONDS = 3600
 POSTPAID_PROVIDER_CODES = {
     "LWB", "BWB", "NRWB", "NRW", "LLWB", "MRA", "MASM", "DSTV", "GOTV", "STARTIMES",
 }
-# Manual, OCR, and a future utility feed. Recharges and enrollment seeds are not.
+# Manual, OCR, and a utility feed. Recharges, pasted ESCOM token SMS, and
+# enrollment seeds are not real scans, so they do not reset the scan-nudge clock.
 REAL_READING_SOURCES = {"manual", "ocr", "api"}
+CREDIT_SOURCES = {"recharge", "sms"}
 
 
 def _env_int(name: str, default: int) -> int:
@@ -125,9 +127,14 @@ def _looks_like_prepaid(value: Optional[float]) -> bool:
     return value is not None and 0 < float(value) <= PREPAID_DISPLAY_MAX
 
 
+def _is_credit_source(source: Optional[str]) -> bool:
+    """In-app recharges and imported ESCOM token SMS add units. They are not scans."""
+    return (source or "") in CREDIT_SOURCES
+
+
 def _is_seed_reading(row: dict) -> bool:
     """Enrollment placeholder (current=0, balance=0, no usage) — not a real scan."""
-    if (row.get("source") or "") == "recharge":
+    if _is_credit_source(row.get("source")):
         return False
     current = float(row.get("current_reading") or 0)
     used = float(row.get("units_used") or 0)
@@ -999,10 +1006,10 @@ async def record_reading(
                 {"_id": 0},
             )
         if clash:
-            if clash.get("source") != "recharge" and _same_observation(clash, resolved_reading, resolved_balance):
+            if not _is_credit_source(clash.get("source")) and _same_observation(clash, resolved_reading, resolved_balance):
                 return clash
             # A token credit landed first: measure this photo against the new balance.
-            if clash.get("source") == "recharge" and attempt == 0:
+            if _is_credit_source(clash.get("source")) and attempt == 0:
                 continue
             raise ReadingConflict("Another reading was just saved for this meter. Refresh and try again.")
 
@@ -1041,6 +1048,8 @@ async def record_reading(
             source=source,
         )
         doc = reading.model_dump()
+        doc.pop("sms_token", None)
+        doc.pop("sms_purchase_date", None)
 
         daily_average = compute_daily_average(history + [doc])
         doc["daily_average"] = round(daily_average, 2)
@@ -1070,9 +1079,20 @@ async def record_recharge(
     units: float,
     amount: Optional[float] = None,
     reference: Optional[str] = None,
+    source: str = "recharge",
+    sms_token: Optional[str] = None,
+    sms_purchase_date: Optional[str] = None,
+    purchased_at: Optional[str] = None,
 ) -> dict:
     """Credit purchased units onto the meter's live balance. Auto-enrolls the
-    meter for monitoring if it isn't tracked yet."""
+    meter for monitoring if it isn't tracked yet.
+
+    ``source`` is ``recharge`` for an in-app purchase and ``sms`` for an ESCOM
+    token text bought elsewhere. Both add units. Neither is a real scan, so
+    the scan-nudge clock stays on the last manual or OCR reading.
+    """
+    if source not in CREDIT_SOURCES:
+        raise ValueError("source must be recharge or sms")
     now = datetime.now(timezone.utc)
     previous = await _latest_reading(user_id, meter_number, provider_code)
 
@@ -1096,13 +1116,18 @@ async def record_recharge(
         balance_units=round(base_balance + float(units), 2),
         balance_amount=amount,
         daily_average=fresh_rate,
-        last_recharge_date=now.isoformat(),
+        last_recharge_date=purchased_at or now.isoformat(),
         last_recharge_amount=float(units),
         meter_mode=resolve_meter_mode(provider_code, previous),
         previous_event_id=previous.get("id") if previous else None,
-        source="recharge",
+        source=source,
+        sms_token=sms_token,
+        sms_purchase_date=sms_purchase_date,
     )
     doc = reading.model_dump()
+    if source != "sms":
+        doc.pop("sms_token", None)
+        doc.pop("sms_purchase_date", None)
     if reference:
         doc["recharge_reference"] = reference
 
@@ -1112,9 +1137,12 @@ async def record_recharge(
 
     await db.meter_readings.insert_one(doc)
     doc.pop("_id", None)
+    logged_ref = reference or "-"
+    if source == "sms" and sms_token:
+        logged_ref = f"sms …{sms_token[-4:]}"
     logger.info(
-        "Meter %s (%s) credited %.2f units from recharge %s",
-        meter_number, provider_code, float(units), reference or "-",
+        "Meter %s (%s) credited %.2f units from %s %s",
+        meter_number, provider_code, float(units), source, logged_ref,
     )
     return doc
 

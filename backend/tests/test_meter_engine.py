@@ -424,6 +424,35 @@ def test_scan_nudge_respects_cooldown_and_recent_scans():
     ) is None
 
 
+def test_sms_credit_does_not_reset_the_scan_clock():
+    now = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    readings = [
+        {
+            "source": "ocr",
+            "reading_date": "2026-08-01T00:00:00+00:00",
+            "current_reading": 20.0,
+            "balance_units": 20.0,
+            "units_used": 4,
+        },
+        {
+            "source": "sms",
+            "reading_date": "2026-08-09T12:00:00+00:00",
+            "current_reading": 20.0,
+            "balance_units": 80.0,
+            "units_used": 0,
+        },
+    ]
+    decision = scan_nudge_decision(
+        meter_number="99",
+        provider_code="ESCOM_PREPAID",
+        meter_mode="prepaid",
+        readings=readings,
+        now=now,
+    )
+    assert decision is not None
+    assert decision["days_since_real_reading"] >= 3
+
+
 def test_recharge_does_not_reset_the_scan_clock():
     now = datetime(2026, 8, 10, tzinfo=timezone.utc)
     readings = [
