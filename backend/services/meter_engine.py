@@ -1337,17 +1337,79 @@ def _area_from_history(meter: dict, history: list[dict]) -> Optional[str]:
     return None
 
 
+# A meter_areas document means the user set or cleared the area. Missing
+# document means "never chosen" — only then do older readings supply it.
+_AREA_UNSET = object()
+
+
+def _meter_area_id(user_id: str, provider_code: str, meter_number: str) -> str:
+    return f"{user_id}:{provider_code}:{meter_number}"
+
+
+async def _explicit_area(user_id: str, meter_number: str, provider_code: str):
+    """Stored area, or ``_AREA_UNSET`` when this meter has no explicit choice.
+
+    ``None`` is an explicit clear and must win over area values on older readings.
+    """
+    areas = getattr(db, "meter_areas", None)
+    if areas is None:
+        return _AREA_UNSET
+    doc = await areas.find_one(
+        {
+            "user_id": user_id,
+            "meter_number": meter_number,
+            "provider_code": provider_code,
+        },
+        {"_id": 0},
+    )
+    if not doc:
+        return _AREA_UNSET
+    return doc.get("area") or None
+
+
+async def save_meter_area(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+    area: Optional[str],
+) -> None:
+    """Remember an explicit area. ``None`` clears it for every later forecast."""
+    areas = getattr(db, "meter_areas", None)
+    if areas is None:
+        return
+    doc_id = _meter_area_id(user_id, provider_code, meter_number)
+    await areas.update_one(
+        {"id": doc_id},
+        {
+            "$set": {
+                "id": doc_id,
+                "user_id": user_id,
+                "meter_number": meter_number,
+                "provider_code": provider_code,
+                "area": area,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        },
+        upsert=True,
+    )
+
+
 async def _with_fresh_rate(meter: dict, user_id: str) -> dict:
     """Recompute the daily rate from stored events so one bad row cannot stick.
 
     Also attaches a weekday profile and any load-shedding windows for the
-    meter's area. Callers that only read ``daily_average`` are unchanged.
+    meter's area. An explicit clear drops the area even when older readings
+    still carry one. Callers that only read ``daily_average`` are unchanged.
     """
     history = await _recent_readings(user_id, meter["meter_number"], meter["provider_code"])
     if not any(r.get("id") == meter.get("id") for r in history):
         history = history + [meter]
     profile = learn_usage_profile(history)
-    area = _area_from_history(meter, history)
+    explicit = await _explicit_area(user_id, meter["meter_number"], meter["provider_code"])
+    if explicit is _AREA_UNSET:
+        area = _area_from_history(meter, history)
+    else:
+        area = explicit
     windows = await load_shedding_windows(area) if _meter_uses_load_shedding(meter) else []
     enriched = {
         **meter,
@@ -1357,6 +1419,8 @@ async def _with_fresh_rate(meter: dict, user_id: str) -> dict:
     }
     if area:
         enriched["area"] = area
+    elif explicit is not _AREA_UNSET:
+        enriched.pop("area", None)
     return enriched
 
 
@@ -1518,8 +1582,14 @@ async def record_reading(
 
         previous_reading = float(previous.get("current_reading") or 0) if previous else 0.0
         resolved_area = clean_area(area) if area else None
-        if resolved_area is None and previous:
-            resolved_area = previous.get("area") or None
+        if resolved_area is not None:
+            await save_meter_area(user_id, meter_number, provider_code, resolved_area)
+        else:
+            explicit = await _explicit_area(user_id, meter_number, provider_code)
+            if explicit is not _AREA_UNSET:
+                resolved_area = explicit
+            elif previous:
+                resolved_area = previous.get("area") or None
         reading = MeterReading(
             user_id=user_id,
             meter_number=meter_number,
@@ -1614,6 +1684,11 @@ async def record_recharge(
         projected = project_meter(rated, now).get("projected_balance_units")
         base_balance = float(projected or 0)
 
+    explicit = await _explicit_area(user_id, meter_number, provider_code)
+    if explicit is _AREA_UNSET:
+        copied_area = (previous or {}).get("area") or None
+    else:
+        copied_area = explicit
     reading = MeterReading(
         user_id=user_id,
         meter_number=meter_number,
@@ -1633,7 +1708,7 @@ async def record_recharge(
         source=source,
         sms_token=sms_token,
         sms_purchase_date=sms_purchase_date,
-        area=(previous or {}).get("area") or None,
+        area=copied_area,
     )
     doc = reading.model_dump()
     if source != "sms":

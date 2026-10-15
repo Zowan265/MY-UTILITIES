@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -772,3 +773,172 @@ def test_empty_schedule_matches_today_flat_projection():
     assert explicit["usage_per_hour"] == plain["usage_per_hour"]
     assert explicit["meter_mode"] == "prepaid"
     assert explicit["load_shedding_applied"] is False
+
+
+class _AreaDocs:
+    def __init__(self):
+        self.docs = []
+
+    def _matches(self, doc, query):
+        for key, expected in (query or {}).items():
+            actual = doc.get(key)
+            if isinstance(expected, dict):
+                if "$gte" in expected and (actual is None or actual < expected["$gte"]):
+                    return False
+                if "$lte" in expected and (actual is None or actual > expected["$lte"]):
+                    return False
+                if "$gt" in expected and (actual is None or not actual > expected["$gt"]):
+                    return False
+                if "$in" in expected and actual not in expected["$in"]:
+                    return False
+            elif actual != expected:
+                return False
+        return True
+
+    def find(self, query, projection=None):
+        rows = [doc for doc in self.docs if self._matches(doc, query)]
+
+        class _Cursor:
+            def sort(self, field, direction):
+                rows.sort(key=lambda row: row.get(field) or "", reverse=direction < 0)
+                return self
+
+            async def to_list(self, length=None):
+                chosen = rows if length is None else rows[:length]
+                return [dict(row) for row in chosen]
+
+        return _Cursor()
+
+    async def find_one(self, query, projection=None, **kwargs):
+        rows = [doc for doc in self.docs if self._matches(doc, query)]
+        sort = kwargs.get("sort")
+        if sort:
+            for field, direction in reversed(sort):
+                rows.sort(key=lambda row: row.get(field) or "", reverse=direction < 0)
+        return dict(rows[0]) if rows else None
+
+    async def insert_one(self, document):
+        self.docs.append(document)
+        return document
+
+    async def update_one(self, query, update, upsert=False):
+        for doc in self.docs:
+            if not self._matches(doc, query):
+                continue
+            if "$set" in update:
+                doc.update(update["$set"])
+            if "$unset" in update:
+                for key in update["$unset"]:
+                    doc.pop(key, None)
+            return {"matched_count": 1}
+        if not upsert:
+            return {"matched_count": 0}
+        created = {}
+        for key, value in (query or {}).items():
+            if not str(key).startswith("$") and not isinstance(value, dict):
+                created[key] = value
+        created.update(update.get("$set") or {})
+        self.docs.append(created)
+        return {"upserted_id": created.get("id")}
+
+
+class _AreaMemory:
+    def __init__(self):
+        self.meter_readings = _AreaDocs()
+        self.meter_areas = _AreaDocs()
+        self.load_shedding_schedules = _AreaDocs()
+
+
+def test_set_then_clear_meter_area_stops_the_outage_schedule(monkeypatch):
+    asyncio.run(_set_then_clear_meter_area(monkeypatch))
+
+
+async def _set_then_clear_meter_area(monkeypatch):
+    from routes.monitoring import MeterAreaUpdate, set_meter_area
+    from services.meter_engine import project_live, record_recharge
+
+    memory = _AreaMemory()
+    monkeypatch.setattr("services.meter_engine.db", memory)
+    monkeypatch.setattr("routes.monitoring.db", memory)
+
+    user_id = "user-1"
+    meter_number = "372819"
+    provider = "ESCOM_PREPAID"
+    area = "Lilongwe 1"
+    latest_at = datetime(2026, 10, 14, 6, 0, tzinfo=CAT)
+    now = datetime(2026, 10, 14, 10, 0, tzinfo=CAT)
+    older = {
+        "id": "older",
+        "user_id": user_id,
+        "meter_number": meter_number,
+        "provider_code": provider,
+        "reading_type": "electricity",
+        "meter_mode": "prepaid",
+        "reading_date": (latest_at - timedelta(days=2)).isoformat(),
+        "current_reading": 100.0,
+        "balance_units": 100.0,
+        "units_used": 0.0,
+        "source": "manual",
+        "area": area,
+    }
+    latest = {
+        "id": "latest",
+        "user_id": user_id,
+        "meter_number": meter_number,
+        "provider_code": provider,
+        "reading_type": "electricity",
+        "meter_mode": "prepaid",
+        "reading_date": latest_at.isoformat(),
+        "current_reading": 148.0,
+        "balance_units": 100.0,
+        "units_used": 48.0,
+        "source": "manual",
+    }
+    memory.meter_readings.docs.extend([older, latest])
+    memory.load_shedding_schedules.docs.append({
+        "area": area,
+        "active": True,
+        "windows": [{"start": "00:00", "end": "12:00"}],
+    })
+
+    # No explicit choice yet: the area on the older reading still schedules the outage.
+    fallback = await project_live(dict(latest), now=now, real_readings=[])
+    assert fallback["area"] == area
+    assert fallback["load_shedding_applied"] is True
+    assert fallback["usage_per_hour"] == 0
+    assert fallback["projected_balance_units"] == pytest.approx(100.0)
+
+    user = {"id": user_id}
+    set_result = await set_meter_area(
+        meter_number, MeterAreaUpdate(provider_code=provider, area=area), user
+    )
+    assert set_result["area"] == area
+    held = await project_live(dict(latest), now=now, real_readings=[])
+    assert held["area"] == area
+    assert held["load_shedding_applied"] is True
+    assert held["projected_balance_units"] == pytest.approx(100.0)
+
+    cleared_result = await set_meter_area(
+        meter_number, MeterAreaUpdate(provider_code=provider, area=None), user
+    )
+    assert cleared_result["area"] is None
+    stored = memory.meter_areas.docs[0]
+    assert stored["area"] is None
+    assert memory.meter_readings.docs[0]["area"] == area
+    assert "area" not in memory.meter_readings.docs[1]
+
+    # The cleared meter dict still carries the old area, and so does the older row.
+    stale = {**latest, "area": area}
+    cleared = await project_live(stale, now=now, real_readings=[])
+    assert cleared.get("area") is None
+    assert cleared["load_shedding_applied"] is False
+    assert cleared["usage_per_hour"] == pytest.approx(1.0, abs=1e-3)
+    assert cleared["projected_balance_units"] == pytest.approx(96.0, abs=0.05)
+
+    # A later credit must not copy the area back from the reading that still has it.
+    memory.meter_readings.docs[1]["area"] = area
+    recharge = await record_recharge(user_id, meter_number, provider, units=5)
+    assert recharge.get("area") is None
+    after_credit = await project_live(recharge, now=now, real_readings=[])
+    assert after_credit["load_shedding_applied"] is False
+    assert after_credit.get("area") is None

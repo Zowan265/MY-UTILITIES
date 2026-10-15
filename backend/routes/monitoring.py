@@ -19,6 +19,7 @@ from services.meter_engine import (
     ReadingRejected,
     clean_area,
     record_reading,
+    save_meter_area,
     get_live_snapshot,
     get_latest_meters,
     project_live,
@@ -165,7 +166,11 @@ async def set_meter_area(
     payload: MeterAreaUpdate,
     current_user: dict = Depends(get_current_user),
 ):
-    """Set or clear the load-shedding area on the latest event for this meter."""
+    """Set or clear this meter's load-shedding area.
+
+    The choice is stored on the meter, not only on the latest reading, so a
+    clear is not undone by an older event that still has an area.
+    """
     area = _optional_area(payload.area)
     latest = await db.meter_readings.find_one(
         {
@@ -178,6 +183,7 @@ async def set_meter_area(
     )
     if not latest:
         raise HTTPException(status_code=404, detail="Meter not found")
+    await save_meter_area(current_user["id"], meter_number, payload.provider_code, area)
     if area:
         await db.meter_readings.update_one({"id": latest["id"]}, {"$set": {"area": area}})
     else:
