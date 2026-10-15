@@ -10,20 +10,29 @@ token credits, to the balance on the next confirmed reading. A register
 contributes usage only when it increases.
 
 The daily rate is units used divided by the calendar span from the first real
-reading in the window to the latest. The live balance decays with that rate
-only after two real readings, and only while the latest reading is under
-30 days old. Otherwise the last confirmed balance is shown as-is.
+reading in the window to the latest. Once a meter has about two weeks of
+manual, OCR, SMS, and recharge history, that rate is scaled by a learned
+day-of-week factor. An optional per-area load-shedding schedule pauses
+expected consumption during outage hours. Thin history, or no schedule,
+keeps the flat daily rate.
+
+The live balance decays with that rate only after two real readings, and only
+while the latest reading is under 30 days old. Otherwise the last confirmed
+balance is shown as-is.
 
 Every projection carries freshness: when the last manual or OCR reading was,
 and a confidence score that falls as that reading ages and when few readings
-exist. Prepaid meters with no real reading for several days get a scan nudge.
+exist. A learned weekday pattern raises that same score. Prepaid meters with
+no real reading for several days get a scan nudge.
 """
 import logging
 import math
 import os
+import re
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 from models.schemas import MeterReading
 from utils.database import db
@@ -47,6 +56,15 @@ POSTPAID_PROVIDER_CODES = {
 # enrollment seeds are not real scans, so they do not reset the scan-nudge clock.
 REAL_READING_SOURCES = {"manual", "ocr", "api"}
 CREDIT_SOURCES = {"recharge", "sms"}
+# Day-of-week factors are learned from household events. A utility feed still
+# sits in the flat average, but it is not a pattern source.
+PATTERN_SOURCES = {"manual", "ocr", "sms", "recharge"}
+MIN_WEEKDAY_SPAN_DAYS = 14
+MIN_WEEKDAY_INTERVALS = 4
+FORECAST_HORIZON_DAYS = 120
+# Malawi has no daylight saving. Load-shedding windows are local civil time.
+CAT = ZoneInfo("Africa/Blantyre")
+_AREA_RE = re.compile(r"^[\w][\w ./-]{0,79}$", re.UNICODE)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -189,18 +207,32 @@ def _confidence_level(score: float) -> str:
     return "none"
 
 
-def _estimate_confidence(count: int, age_days: float) -> float:
+def _estimate_confidence(
+    count: int,
+    age_days: float,
+    *,
+    pattern_readings: int = 0,
+    pattern_active: bool = False,
+) -> float:
     """0–1. More confirmed readings raise it; age decays it with a ~10 day half-ish life.
 
     One fresh reading is about 0.70 (medium). Three fresh readings are 1.0.
     Four days later a two-reading meter is about 0.64. A single reading two
     weeks old falls under 0.25 (low).
+
+    Those numbers stay put when weekday history is thin. A learned pattern
+    adds a bonus that grows with the manual, OCR, SMS, and recharge events
+    behind it, still capped at 1.
     """
-    if count <= 0:
+    if count <= 0 and not pattern_active:
         return 0.0
-    count_factor = min(1.0, 0.45 + 0.25 * count)
+    observed = count if count > 0 else 1
+    count_factor = min(1.0, 0.45 + 0.25 * observed)
     age_factor = math.exp(-max(age_days, 0.0) / 10.0)
-    return round(min(1.0, count_factor * age_factor), 2)
+    score = min(1.0, count_factor * age_factor)
+    if pattern_active and pattern_readings > 0:
+        score = min(1.0, score + min(0.12, 0.01 * pattern_readings))
+    return round(score, 2)
 
 
 def describe_estimate(
@@ -209,6 +241,8 @@ def describe_estimate(
     now: datetime,
     *,
     is_estimate: bool,
+    pattern_readings: int = 0,
+    pattern_active: bool = False,
 ) -> dict:
     """Freshness context for a projected or held balance.
 
@@ -231,8 +265,13 @@ def describe_estimate(
 
     count = len(reals)
     age_days = _reading_age_days(latest_at, now) if latest_at is not None else None
-    score = _estimate_confidence(count, age_days or 0.0)
-    level = _confidence_level(score) if count else "none"
+    score = _estimate_confidence(
+        count,
+        age_days or 0.0,
+        pattern_readings=pattern_readings,
+        pattern_active=pattern_active,
+    )
+    level = _confidence_level(score) if count or pattern_active else "none"
 
     if count <= 0:
         label = "Estimated, no meter reading yet" if is_estimate else "No meter reading yet"
@@ -588,6 +627,350 @@ def compute_daily_average(readings: list[dict]) -> float:
     return total_units / (span_seconds / 86400)
 
 
+def _as_utc(moment: datetime) -> datetime:
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def _as_cat(moment: datetime) -> datetime:
+    return _as_utc(moment).astimezone(CAT)
+
+
+def _parse_hhmm(value) -> Optional[int]:
+    if not isinstance(value, str) or value.count(":") != 1:
+        return None
+    hour_text, minute_text = value.split(":", 1)
+    if not (hour_text.isdigit() and minute_text.isdigit()):
+        return None
+    hour, minute = int(hour_text), int(minute_text)
+    if hour > 23 or minute > 59 or len(hour_text) > 2 or len(minute_text) != 2:
+        return None
+    return hour * 60 + minute
+
+
+def _format_hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def clean_area(value: Optional[str]) -> Optional[str]:
+    """Optional meter area label. Blank clears it. Anything else must be short text."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if _AREA_RE.match(text) is None:
+        raise ValueError("area must be 1–80 characters (letters, numbers, spaces, . / -)")
+    return text
+
+
+def normalize_load_shedding_windows(windows) -> list[dict]:
+    """Canonical area windows. ``weekdays`` omitted means every day. Times are CAT HH:MM."""
+    if windows is None:
+        return []
+    if not isinstance(windows, list):
+        raise ValueError("windows must be a list")
+    if len(windows) > 16:
+        raise ValueError("At most 16 outage windows")
+    cleaned = []
+    for raw in windows:
+        if not isinstance(raw, dict):
+            raise ValueError("Each window needs start and end")
+        start = _parse_hhmm(str(raw.get("start") or ""))
+        end = _parse_hhmm(str(raw.get("end") or ""))
+        if start is None or end is None or start == end:
+            raise ValueError("Window start and end must be different HH:MM times")
+        weekdays = raw.get("weekdays")
+        if weekdays is not None:
+            if not isinstance(weekdays, (list, tuple)) or len(weekdays) == 0:
+                raise ValueError("weekdays must be a list of 0 (Monday) through 6 (Sunday)")
+            days = []
+            for day in weekdays:
+                if isinstance(day, bool) or not isinstance(day, int) or day < 0 or day > 6:
+                    raise ValueError("weekdays must be a list of 0 (Monday) through 6 (Sunday)")
+                days.append(day)
+            weekdays = sorted(set(days))
+        cleaned.append({"start": _format_hhmm(start), "end": _format_hhmm(end), "weekdays": weekdays})
+    return cleaned
+
+
+def _window_covers(minutes: int, start: int, end: int) -> bool:
+    if start < end:
+        return start <= minutes < end
+    return minutes >= start or minutes < end
+
+
+def _meter_uses_load_shedding(meter: Optional[dict]) -> bool:
+    """ESCOM outages pause electricity. A water meter keeps its own rate."""
+    if not meter:
+        return True
+    kind = (meter.get("reading_type") or "").lower()
+    if kind == "water":
+        return False
+    if kind == "electricity":
+        return True
+    provider = (meter.get("provider_code") or "").lower()
+    if "escom" in provider or not provider:
+        return True
+    return False
+
+
+def is_load_shedding(moment: datetime, windows: Optional[list[dict]]) -> bool:
+    """True when ``moment`` falls inside a local outage window."""
+    if not windows:
+        return False
+    local = _as_cat(moment)
+    minutes = local.hour * 60 + local.minute
+    weekday = local.weekday()
+    for window in windows:
+        days = window.get("weekdays")
+        if days is not None and weekday not in days:
+            continue
+        start = _parse_hhmm(window.get("start") or "")
+        end = _parse_hhmm(window.get("end") or "")
+        if start is None or end is None or start == end:
+            continue
+        if _window_covers(minutes, start, end):
+            return True
+    return False
+
+
+def _flat_factors() -> list[float]:
+    return [1.0] * 7
+
+
+def _coerce_factors(raw) -> list[float]:
+    factors = _flat_factors()
+    if isinstance(raw, list) and len(raw) == 7:
+        for index, value in enumerate(raw):
+            try:
+                factors[index] = float(value)
+            except (TypeError, ValueError):
+                factors[index] = 1.0
+        return factors
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            try:
+                index = int(key)
+                factors[index] = float(value)
+            except (TypeError, ValueError):
+                continue
+    return factors
+
+
+def _factors_are_flat(factors: list[float]) -> bool:
+    return all(abs(factor - 1.0) <= 1e-9 for factor in factors)
+
+
+def _is_pattern_reading(row: dict) -> bool:
+    if not _parse_iso(row.get("reading_date")) or _is_seed_reading(row):
+        return False
+    source = row.get("source") or "manual"
+    return source in PATTERN_SOURCES
+
+
+def _spread_interval(start: datetime, end: datetime, used: float, seconds: list[float], units: list[float]) -> None:
+    start_utc = _as_utc(start)
+    end_utc = _as_utc(end)
+    total = (end_utc - start_utc).total_seconds()
+    if total <= 0:
+        return
+    cursor = start_utc
+    while cursor < end_utc:
+        local = cursor.astimezone(CAT)
+        next_midnight = (local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
+        seg_end = min(end_utc, next_midnight)
+        seg = (seg_end - cursor).total_seconds()
+        if seg <= 0:
+            break
+        dow = local.weekday()
+        seconds[dow] += seg
+        units[dow] += used * (seg / total)
+        cursor = seg_end
+
+
+def learn_usage_profile(readings: list[dict]) -> dict:
+    """Per-weekday multipliers against the meter's own average.
+
+    History shorter than two weeks, or with fewer than four consumption
+    intervals, stays on the flat average (every factor is 1).
+    """
+    rows = [row for row in readings if _is_pattern_reading(row)]
+    rows.sort(key=lambda row: _parse_iso(row["reading_date"]))
+    flat = {
+        "weekday_factors": _flat_factors(),
+        "weekday_pattern_active": False,
+        "usage_pattern_readings": len(rows),
+    }
+    if len(rows) < 2:
+        return flat
+
+    span_days = (
+        _parse_iso(rows[-1]["reading_date"]) - _parse_iso(rows[0]["reading_date"])
+    ).total_seconds() / 86400.0
+    raw = []
+    for prev, curr in zip(rows, rows[1:]):
+        prev_at = _parse_iso(prev["reading_date"])
+        curr_at = _parse_iso(curr["reading_date"])
+        elapsed = (curr_at - prev_at).total_seconds()
+        if elapsed < MIN_INTERVAL_SECONDS:
+            continue
+        used = max(float(curr.get("units_used") or 0), 0.0)
+        raw.append({
+            "start": prev_at,
+            "end": curr_at,
+            "used": used,
+            "rate": used / (elapsed / 86400.0) if used > 0 else 0.0,
+        })
+
+    positive = [interval for interval in raw if interval["used"] > 0]
+    if len(positive) >= 2:
+        rates = sorted(interval["rate"] for interval in positive)
+        median = rates[(len(rates) - 1) // 2]
+        if median > 0:
+            filtered = [interval for interval in positive if interval["rate"] <= median * 3]
+            positive = filtered or positive
+    kept = {id(interval) for interval in positive}
+    accepted = [interval for interval in raw if interval["used"] <= 0 or id(interval) in kept]
+    if span_days < MIN_WEEKDAY_SPAN_DAYS or len(positive) < MIN_WEEKDAY_INTERVALS:
+        return flat
+
+    seconds = [0.0] * 7
+    units = [0.0] * 7
+    for interval in accepted:
+        _spread_interval(interval["start"], interval["end"], interval["used"], seconds, units)
+    total_units = sum(units)
+    total_seconds = sum(seconds)
+    if total_units <= 0 or total_seconds <= 0:
+        return flat
+    overall = total_units / total_seconds
+    factors = []
+    for dow in range(7):
+        if seconds[dow] <= 0:
+            factors.append(1.0)
+        else:
+            factors.append(round((units[dow] / seconds[dow]) / overall, 4))
+    if all(abs(factor - 1.0) <= 0.02 for factor in factors):
+        return flat
+    return {
+        "weekday_factors": factors,
+        "weekday_pattern_active": True,
+        "usage_pattern_readings": len(rows),
+    }
+
+
+def _next_boundary(moment: datetime, windows: list[dict]) -> datetime:
+    moment_utc = _as_utc(moment)
+    local = moment_utc.astimezone(CAT)
+    candidates = [
+        (local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
+    ]
+    for offset in (0, 1):
+        day = (local + timedelta(days=offset)).date()
+        for window in windows:
+            days = window.get("weekdays")
+            if days is not None and day.weekday() not in days:
+                continue
+            for key in ("start", "end"):
+                parsed = _parse_hhmm(window.get(key) or "")
+                if parsed is None:
+                    continue
+                boundary = datetime(
+                    day.year, day.month, day.day, parsed // 60, parsed % 60, tzinfo=CAT
+                ).astimezone(timezone.utc)
+                if boundary > moment_utc:
+                    candidates.append(boundary)
+    nxt = min(candidates)
+    if nxt <= moment_utc:
+        return moment_utc + timedelta(hours=1)
+    return nxt
+
+
+def _hourly_rate(moment: datetime, daily_average: float, factors: list[float], windows: list[dict]) -> float:
+    if daily_average <= 0 or is_load_shedding(moment, windows):
+        return 0.0
+    return (daily_average / 24.0) * factors[_as_cat(moment).weekday()]
+
+
+def days_until_depleted(
+    balance: float,
+    now: datetime,
+    daily_average: float,
+    factors=None,
+    windows: Optional[list[dict]] = None,
+) -> Optional[float]:
+    """Calendar days until ``balance`` units are consumed. None if it will not happen within the horizon."""
+    factors = _coerce_factors(factors)
+    windows = list(windows or [])
+    if balance <= 0:
+        return 0.0
+    if daily_average <= 0:
+        return None
+    if _factors_are_flat(factors) and not windows:
+        return float(balance) / float(daily_average)
+
+    remaining = float(balance)
+    cursor = _as_utc(now)
+    horizon = cursor + timedelta(days=FORECAST_HORIZON_DAYS)
+    while remaining > 1e-9 and cursor < horizon:
+        seg_end = min(_next_boundary(cursor, windows), horizon)
+        if seg_end <= cursor:
+            break
+        rate = _hourly_rate(cursor, daily_average, factors, windows)
+        hours = (seg_end - cursor).total_seconds() / 3600.0
+        if rate <= 0:
+            cursor = seg_end
+            continue
+        need_hours = remaining / rate
+        if need_hours <= hours + 1e-12:
+            cursor = cursor + timedelta(seconds=need_hours * 3600.0)
+            remaining = 0.0
+            break
+        remaining -= rate * hours
+        cursor = seg_end
+    if remaining > 1e-6:
+        return None
+    return (cursor - _as_utc(now)).total_seconds() / 86400.0
+
+
+def hours_until_threshold(
+    balance: float,
+    threshold: float,
+    now: datetime,
+    daily_average: float,
+    factors=None,
+    windows: Optional[list[dict]] = None,
+) -> Optional[float]:
+    """Hours until the balance falls to ``threshold``. 0 when it is already there."""
+    if balance is None or daily_average <= 0:
+        return None
+    gap = float(balance) - float(threshold)
+    if gap <= 0:
+        return 0.0
+    days = days_until_depleted(gap, now, daily_average, factors, windows)
+    if days is None:
+        return None
+    return days * 24.0
+
+
+async def load_shedding_windows(area: Optional[str]) -> list[dict]:
+    """Active outage windows for a meter area. Missing or invalid schedules count as none."""
+    if not area:
+        return []
+    schedules = getattr(db, "load_shedding_schedules", None)
+    if schedules is None:
+        return []
+    doc = await schedules.find_one({"area": area}, {"_id": 0})
+    if not doc or doc.get("active") is False:
+        return []
+    try:
+        return normalize_load_shedding_windows(doc.get("windows") or [])
+    except ValueError:
+        logger.warning("Ignoring invalid load-shedding schedule for area %s", area)
+        return []
+
+
 async def _recent_readings(user_id: str, meter_number: str, provider_code: str, days: int = 30) -> list[dict]:
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     return await db.meter_readings.find({
@@ -820,12 +1203,17 @@ def project_meter(
     meter: dict,
     now: Optional[datetime] = None,
     real_readings: Optional[list[dict]] = None,
+    schedule: Optional[list[dict]] = None,
 ) -> dict:
     """Project a prepaid balance forward, or hold the last confirmed reading.
 
     Decay runs only for a prepaid meter with a positive rate and a reading
     newer than ``STALE_AFTER_DAYS``. Postpaid accounts and a missing rate
     keep the last confirmed balance still.
+
+    With no weekday pattern and no load-shedding windows the balance still
+    falls at ``daily_average / 24``. Otherwise elapsed and forward hours use
+    the learned day-of-week factor and skip outage windows.
 
     ``is_estimate`` stays the projection flag. Freshness fields say when the
     last real reading was and how much to trust the number.
@@ -839,20 +1227,42 @@ def project_meter(
 
     balance = meter.get("balance_units")
     can_project = mode == "prepaid" and balance is not None and daily_average > 0 and not stale
+    factors = _coerce_factors(meter.get("weekday_factors"))
+    windows = schedule if schedule is not None else list(meter.get("load_shedding_windows") or [])
+    if not _meter_uses_load_shedding(meter):
+        windows = []
+    pattern_active = bool(meter.get("weekday_pattern_active")) and not _factors_are_flat(factors)
+    flat_clock = _factors_are_flat(factors) or not pattern_active
+    if not pattern_active:
+        factors = _flat_factors()
 
     days_remaining = None
     depletion_at = None
-    if can_project:
+    if can_project and flat_clock and not windows:
         usage_per_hour = daily_average / 24
         projected = max(float(balance) - usage_per_hour * hours_elapsed, 0.0)
         days_remaining = projected / daily_average
-        depletion_at = (now + timedelta(days=days_remaining)).isoformat()
+    elif can_project:
+        consumed = _units_between(reading_at, now, daily_average, factors, windows)
+        projected = max(float(balance) - consumed, 0.0)
+        usage_per_hour = _hourly_rate(now, daily_average, factors, windows)
+        days_remaining = days_until_depleted(projected, now, daily_average, factors, windows)
     else:
         usage_per_hour = 0.0
         projected = float(balance) if balance is not None else None
 
-    freshness = describe_estimate(meter, real_readings, now, is_estimate=can_project)
-    return {
+    if days_remaining is not None and can_project:
+        depletion_at = (now + timedelta(days=days_remaining)).isoformat()
+
+    freshness = describe_estimate(
+        meter,
+        real_readings,
+        now,
+        is_estimate=can_project,
+        pattern_readings=int(meter.get("usage_pattern_readings") or 0),
+        pattern_active=pattern_active,
+    )
+    projected_meter = {
         **meter,
         "meter_mode": mode,
         "projected_balance_units": round(projected, 2) if projected is not None else None,
@@ -865,8 +1275,39 @@ def project_meter(
         "projection_active": can_project,
         "is_estimate": can_project,
         "last_confirmed_at": meter.get("reading_date"),
+        "weekday_factors": [round(factor, 4) for factor in factors],
+        "weekday_pattern_active": pattern_active,
+        "load_shedding_applied": bool(windows),
+        "usage_pattern_readings": int(meter.get("usage_pattern_readings") or 0),
         **freshness,
     }
+    projected_meter.pop("load_shedding_windows", None)
+    return projected_meter
+
+
+def _units_between(
+    start: datetime,
+    end: datetime,
+    daily_average: float,
+    factors: list[float],
+    windows: list[dict],
+) -> float:
+    start_utc = _as_utc(start)
+    end_utc = _as_utc(end)
+    if end_utc <= start_utc or daily_average <= 0:
+        return 0.0
+    if _factors_are_flat(factors) and not windows:
+        return daily_average * (end_utc - start_utc).total_seconds() / 86400.0
+    total = 0.0
+    cursor = start_utc
+    while cursor < end_utc:
+        seg_end = min(_next_boundary(cursor, windows), end_utc)
+        if seg_end <= cursor:
+            break
+        hours = (seg_end - cursor).total_seconds() / 3600.0
+        total += _hourly_rate(cursor, daily_average, factors, windows) * hours
+        cursor = seg_end
+    return total
 
 
 async def get_latest_meters(user_id: str) -> list[dict]:
@@ -887,12 +1328,115 @@ async def get_latest_meters(user_id: str) -> list[dict]:
     return list(latest.values())
 
 
+def _area_from_history(meter: dict, history: list[dict]) -> Optional[str]:
+    if meter.get("area"):
+        return meter.get("area")
+    for row in reversed(history):
+        if row.get("area"):
+            return row.get("area")
+    return None
+
+
+# A meter_areas document means the user set or cleared the area. Missing
+# document means "never chosen" — only then do older readings supply it.
+_AREA_UNSET = object()
+
+
+def _meter_area_id(user_id: str, provider_code: str, meter_number: str) -> str:
+    return f"{user_id}:{provider_code}:{meter_number}"
+
+
+async def _explicit_area(user_id: str, meter_number: str, provider_code: str):
+    """Stored area, or ``_AREA_UNSET`` when this meter has no explicit choice.
+
+    ``None`` is an explicit clear and must win over area values on older readings.
+    """
+    areas = getattr(db, "meter_areas", None)
+    if areas is None:
+        return _AREA_UNSET
+    doc = await areas.find_one(
+        {
+            "user_id": user_id,
+            "meter_number": meter_number,
+            "provider_code": provider_code,
+        },
+        {"_id": 0},
+    )
+    if not doc:
+        return _AREA_UNSET
+    return doc.get("area") or None
+
+
+async def save_meter_area(
+    user_id: str,
+    meter_number: str,
+    provider_code: str,
+    area: Optional[str],
+) -> None:
+    """Remember an explicit area. ``None`` clears it for every later forecast."""
+    areas = getattr(db, "meter_areas", None)
+    if areas is None:
+        return
+    doc_id = _meter_area_id(user_id, provider_code, meter_number)
+    await areas.update_one(
+        {"id": doc_id},
+        {
+            "$set": {
+                "id": doc_id,
+                "user_id": user_id,
+                "meter_number": meter_number,
+                "provider_code": provider_code,
+                "area": area,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+        },
+        upsert=True,
+    )
+
+
 async def _with_fresh_rate(meter: dict, user_id: str) -> dict:
-    """Recompute the daily rate from stored events so one bad row cannot stick."""
+    """Recompute the daily rate from stored events so one bad row cannot stick.
+
+    Also attaches a weekday profile and any load-shedding windows for the
+    meter's area. An explicit clear drops the area even when older readings
+    still carry one. Callers that only read ``daily_average`` are unchanged.
+    """
     history = await _recent_readings(user_id, meter["meter_number"], meter["provider_code"])
     if not any(r.get("id") == meter.get("id") for r in history):
         history = history + [meter]
-    return {**meter, "daily_average": round(compute_daily_average(history), 2)}
+    profile = learn_usage_profile(history)
+    explicit = await _explicit_area(user_id, meter["meter_number"], meter["provider_code"])
+    if explicit is _AREA_UNSET:
+        area = _area_from_history(meter, history)
+    else:
+        area = explicit
+    windows = await load_shedding_windows(area) if _meter_uses_load_shedding(meter) else []
+    enriched = {
+        **meter,
+        "daily_average": round(compute_daily_average(history), 2),
+        **profile,
+        "load_shedding_windows": windows,
+    }
+    if area:
+        enriched["area"] = area
+    elif explicit is not _AREA_UNSET:
+        enriched.pop("area", None)
+    return enriched
+
+
+async def project_live(
+    meter: dict,
+    now: Optional[datetime] = None,
+    real_readings: Optional[list[dict]] = None,
+) -> dict:
+    """Project with this meter's stored history and area schedule."""
+    user_id = meter.get("user_id")
+    if not user_id or not meter.get("meter_number") or not meter.get("provider_code"):
+        return project_meter(meter, now, real_readings=real_readings)
+    rated = await _with_fresh_rate(meter, user_id)
+    if real_readings is None:
+        real_readings = await _sample_real_readings(user_id, meter["meter_number"], meter["provider_code"])
+    return project_meter(rated, now, real_readings=real_readings)
 
 
 async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
@@ -903,6 +1447,7 @@ async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
     for raw in await get_latest_meters(user_id):
         rated = await _with_fresh_rate(raw, user_id)
         reals = await _sample_real_readings(user_id, raw["meter_number"], raw["provider_code"])
+        shedding = list(rated.get("load_shedding_windows") or [])
         projected = project_meter(rated, now, real_readings=reals)
         price = await _recent_unit_price(user_id, projected["meter_number"], projected["provider_code"])
         shortcut = low_balance_purchase(
@@ -930,6 +1475,8 @@ async def get_live_snapshot(user_id: str, evaluate_alerts: bool = True) -> dict:
                 meter_mode=projected.get("meter_mode"),
                 unit_price=price,
                 suggestion_daily_average=float(projected.get("daily_average") or 0),
+                weekday_factors=projected.get("weekday_factors") if projected.get("weekday_pattern_active") else None,
+                schedule=shedding or None,
             )
         nudge_rows = reals
         if not nudge_rows:
@@ -974,6 +1521,7 @@ async def record_reading(
     balance_amount: Optional[float] = None,
     source: str = "manual",
     acknowledge_anomaly: bool = False,
+    area: Optional[str] = None,
 ) -> dict:
     """Store a meter reading event and recompute consumption stats.
 
@@ -1033,6 +1581,15 @@ async def record_reading(
             )
 
         previous_reading = float(previous.get("current_reading") or 0) if previous else 0.0
+        resolved_area = clean_area(area) if area else None
+        if resolved_area is not None:
+            await save_meter_area(user_id, meter_number, provider_code, resolved_area)
+        else:
+            explicit = await _explicit_area(user_id, meter_number, provider_code)
+            if explicit is not _AREA_UNSET:
+                resolved_area = explicit
+            elif previous:
+                resolved_area = previous.get("area") or None
         reading = MeterReading(
             user_id=user_id,
             meter_number=meter_number,
@@ -1046,15 +1603,35 @@ async def record_reading(
             meter_mode=mode,
             previous_event_id=previous.get("id") if previous else None,
             source=source,
+            area=resolved_area,
         )
         doc = reading.model_dump()
         doc.pop("sms_token", None)
         doc.pop("sms_purchase_date", None)
+        if not doc.get("area"):
+            doc.pop("area", None)
 
-        daily_average = compute_daily_average(history + [doc])
+        series = history + [doc]
+        profile = learn_usage_profile(series)
+        windows = []
+        if _meter_uses_load_shedding(doc):
+            windows = await load_shedding_windows(doc.get("area"))
+        daily_average = compute_daily_average(series)
         doc["daily_average"] = round(daily_average, 2)
         if resolved_balance is not None and daily_average > 0 and mode == "prepaid":
-            doc["estimated_days_remaining"] = int(float(resolved_balance) / daily_average)
+            if profile["weekday_pattern_active"] or windows:
+                reading_at = _parse_iso(doc["reading_date"]) or datetime.now(timezone.utc)
+                days = days_until_depleted(
+                    float(resolved_balance),
+                    reading_at,
+                    daily_average,
+                    profile["weekday_factors"] if profile["weekday_pattern_active"] else None,
+                    windows,
+                )
+                if days is not None:
+                    doc["estimated_days_remaining"] = int(days)
+            else:
+                doc["estimated_days_remaining"] = int(float(resolved_balance) / daily_average)
 
         await db.meter_readings.insert_one(doc)
         if mode == "prepaid":
@@ -1065,6 +1642,8 @@ async def record_reading(
                 daily_average,
                 provider_code=provider_code,
                 meter_mode=mode,
+                weekday_factors=profile["weekday_factors"] if profile["weekday_pattern_active"] else None,
+                schedule=windows or None,
             )
         doc.pop("_id", None)
         return doc
@@ -1098,12 +1677,18 @@ async def record_recharge(
 
     base_balance = 0.0
     fresh_rate = 0.0
+    rated = None
     if previous:
         rated = await _with_fresh_rate(previous, user_id)
         fresh_rate = float(rated.get("daily_average") or 0)
         projected = project_meter(rated, now).get("projected_balance_units")
         base_balance = float(projected or 0)
 
+    explicit = await _explicit_area(user_id, meter_number, provider_code)
+    if explicit is _AREA_UNSET:
+        copied_area = (previous or {}).get("area") or None
+    else:
+        copied_area = explicit
     reading = MeterReading(
         user_id=user_id,
         meter_number=meter_number,
@@ -1123,17 +1708,33 @@ async def record_recharge(
         source=source,
         sms_token=sms_token,
         sms_purchase_date=sms_purchase_date,
+        area=copied_area,
     )
     doc = reading.model_dump()
     if source != "sms":
         doc.pop("sms_token", None)
         doc.pop("sms_purchase_date", None)
+    if not doc.get("area"):
+        doc.pop("area", None)
     if reference:
         doc["recharge_reference"] = reference
 
     daily_average = float(doc.get("daily_average") or 0)
     if daily_average > 0:
-        doc["estimated_days_remaining"] = int(doc["balance_units"] / daily_average)
+        use_pattern = bool(rated and rated.get("weekday_pattern_active"))
+        windows = list((rated or {}).get("load_shedding_windows") or [])
+        if use_pattern or windows:
+            days = days_until_depleted(
+                float(doc["balance_units"]),
+                now,
+                daily_average,
+                rated.get("weekday_factors") if use_pattern else None,
+                windows,
+            )
+            if days is not None:
+                doc["estimated_days_remaining"] = int(days)
+        else:
+            doc["estimated_days_remaining"] = int(doc["balance_units"] / daily_average)
 
     await db.meter_readings.insert_one(doc)
     doc.pop("_id", None)
@@ -1187,6 +1788,8 @@ async def check_meter_alerts(
     meter_mode: Optional[str] = None,
     unit_price: Optional[float] = None,
     suggestion_daily_average: Optional[float] = None,
+    weekday_factors=None,
+    schedule: Optional[list[dict]] = None,
 ):
     """Evaluate active alerts for a meter, honoring a cooldown between fires.
 
@@ -1246,6 +1849,16 @@ async def check_meter_alerts(
                 data["buy_label"] = shortcut["buy_label"]
                 if shortcut["suggested_amount"] is not None:
                     data["suggested_amount"] = shortcut["suggested_amount"]
+            hours = hours_until_threshold(
+                balance_units,
+                float(alert["threshold"]),
+                now,
+                daily_average,
+                weekday_factors,
+                schedule,
+            )
+            if hours is not None:
+                data["hours_to_threshold"] = round(hours, 2)
 
         await create_and_deliver_notification(
             user_id=user_id,

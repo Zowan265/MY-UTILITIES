@@ -17,10 +17,12 @@ from utils.auth import get_current_user
 from services.meter_engine import (
     ReadingConflict,
     ReadingRejected,
+    clean_area,
     record_reading,
+    save_meter_area,
     get_live_snapshot,
     get_latest_meters,
-    project_meter,
+    project_live,
     resolve_meter_mode,
 )
 from services.meter_ocr import extract_meter_from_image, looks_like_image, parse_meter_display_text
@@ -39,6 +41,7 @@ router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 class MeterIdentity(BaseModel):
     meter_number: str
     provider_code: str
+    area: Optional[str] = None
 
 
 class ReadingCreate(BaseModel):
@@ -48,6 +51,19 @@ class ReadingCreate(BaseModel):
     balance_amount: Optional[float] = None
     # Set after the client has shown a flagged reading and the user confirms it.
     acknowledge_anomaly: bool = False
+    area: Optional[str] = None
+
+
+class MeterAreaUpdate(BaseModel):
+    provider_code: str
+    area: Optional[str] = None
+
+
+def _optional_area(value: Optional[str]) -> Optional[str]:
+    try:
+        return clean_area(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 def _reading_http_error(exc: Exception) -> HTTPException:
@@ -103,11 +119,13 @@ async def add_meter_for_monitoring(
     payload: Optional[MeterIdentity] = Body(None),
     meter_number: Optional[str] = None,
     provider_code: Optional[str] = None,
+    area: Optional[str] = None,
     current_user: dict = Depends(get_current_user),
 ):
     """Add a meter for real-time monitoring (accepts JSON body or query params)"""
     meter_number = (payload.meter_number if payload else meter_number)
     provider_code = (payload.provider_code if payload else provider_code)
+    area = _optional_area(payload.area if payload and payload.area else area)
     if not meter_number or not provider_code:
         raise HTTPException(status_code=422, detail="meter_number and provider_code are required")
 
@@ -129,14 +147,48 @@ async def add_meter_for_monitoring(
         balance_units=0,
         balance_amount=0,
         meter_mode=resolve_meter_mode(provider_code),
+        area=area,
     )
 
     stored = reading.model_dump()
     stored.pop("sms_token", None)
     stored.pop("sms_purchase_date", None)
+    if not stored.get("area"):
+        stored.pop("area", None)
     await db.meter_readings.insert_one(stored)
 
     return {"success": True, "message": "Meter added for monitoring", "meter": stored}
+
+
+@router.put("/meters/{meter_number}/area")
+async def set_meter_area(
+    meter_number: str,
+    payload: MeterAreaUpdate,
+    current_user: dict = Depends(get_current_user),
+):
+    """Set or clear this meter's load-shedding area.
+
+    The choice is stored on the meter, not only on the latest reading, so a
+    clear is not undone by an older event that still has an area.
+    """
+    area = _optional_area(payload.area)
+    latest = await db.meter_readings.find_one(
+        {
+            "user_id": current_user["id"],
+            "meter_number": meter_number,
+            "provider_code": payload.provider_code,
+        },
+        {"_id": 0},
+        sort=[("reading_date", -1)],
+    )
+    if not latest:
+        raise HTTPException(status_code=404, detail="Meter not found")
+    await save_meter_area(current_user["id"], meter_number, payload.provider_code, area)
+    if area:
+        await db.meter_readings.update_one({"id": latest["id"]}, {"$set": {"area": area}})
+    else:
+        await db.meter_readings.update_one({"id": latest["id"]}, {"$unset": {"area": ""}})
+    return {"success": True, "meter_number": meter_number, "provider_code": payload.provider_code, "area": area}
 
 
 @router.post("/meters/{meter_number}/reading")
@@ -147,6 +199,7 @@ async def update_meter_reading(
     current_reading: Optional[float] = None,
     balance_units: Optional[float] = None,
     balance_amount: Optional[float] = None,
+    area: Optional[str] = None,
     current_user: dict = Depends(get_current_user),
 ):
     """Record a meter reading (accepts JSON body or query params)"""
@@ -155,6 +208,8 @@ async def update_meter_reading(
         current_reading = payload.current_reading
         balance_units = payload.balance_units
         balance_amount = payload.balance_amount
+        area = payload.area
+    area = _optional_area(area)
     if not provider_code or (current_reading is None and balance_units is None):
         raise HTTPException(status_code=422, detail="provider_code and a reading or balance are required")
 
@@ -168,10 +223,11 @@ async def update_meter_reading(
             balance_amount=balance_amount,
             source="manual",
             acknowledge_anomaly=bool(payload.acknowledge_anomaly) if payload else False,
+            area=area,
         )
     except (ReadingConflict, ReadingRejected) as exc:
         raise _reading_http_error(exc) from exc
-    return {"success": True, "reading": reading, "live": project_meter(reading)}
+    return {"success": True, "reading": reading, "live": await project_live(reading)}
 
 
 @router.post("/ocr/parse")
@@ -245,10 +301,11 @@ async def confirm_meter_reading(
             balance_amount=payload.balance_amount,
             source="ocr",
             acknowledge_anomaly=payload.acknowledge_anomaly,
+            area=_optional_area(payload.area),
         )
     except (ReadingConflict, ReadingRejected) as exc:
         raise _reading_http_error(exc) from exc
-    return {"success": True, "reading": reading, "live": project_meter(reading)}
+    return {"success": True, "reading": reading, "live": await project_live(reading)}
 
 
 @router.post("/escom/sms")
